@@ -93,6 +93,15 @@ func Layout(doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLo
 	return out
 }
 
+// PageIndexOf returns the index of the page holding strip position y.
+func (r *Result) PageIndexOf(y float64) int {
+	i := sort.Search(len(r.Pages), func(k int) bool { return r.Pages[k].OffsetY > y+1e-7 }) - 1
+	if i < 0 {
+		return 0
+	}
+	return i
+}
+
 // fragmentTops maps each box to the strip position of its first
 // fragment.
 func fragmentTops(root *Fragment) map[*Box]float64 {
@@ -234,6 +243,7 @@ type pageSeq struct {
 	names    []string
 	blanks   []bool
 	reserves []float64 // space bottom page floats took on each page
+	topRes   []float64 // space top page floats took on each page
 	// state for the pages still to come
 	curName   string
 	nextFirst bool
@@ -258,6 +268,7 @@ func (s *pageSeq) materialise() {
 	s.names = append(s.names, s.curName)
 	s.blanks = append(s.blanks, s.nextBlank)
 	s.reserves = append(s.reserves, 0)
+	s.topRes = append(s.topRes, 0)
 	s.tops = append(s.tops, s.tops[n]+h)
 	s.nextFirst, s.nextBlank = false, false
 }
@@ -277,12 +288,19 @@ func (s *pageSeq) pageOf(y float64) int {
 
 func (s *pageSeq) nameAt(y float64) string { return s.names[s.pageOf(y)] }
 
+// ensure materialises pages up to and including i.
+func (s *pageSeq) ensure(i int) {
+	for len(s.styles) <= i {
+		s.materialise()
+	}
+}
+
 // truncate forgets page i and the pages after it, which hold nothing yet.
 func (s *pageSeq) truncate(i int) {
 	for len(s.styles) <= i {
 		s.materialise()
 	}
-	s.styles, s.names, s.blanks, s.reserves, s.tops = s.styles[:i], s.names[:i], s.blanks[:i], s.reserves[:i], s.tops[:i+1]
+	s.styles, s.names, s.blanks, s.reserves, s.topRes, s.tops = s.styles[:i], s.names[:i], s.blanks[:i], s.reserves[:i], s.topRes[:i], s.tops[:i+1]
 }
 
 // restart continues the sequence from page i with a named page and, when
@@ -303,6 +321,14 @@ func (s *pageSeq) reserveBottom(i int, h float64) {
 		s.materialise()
 	}
 	s.reserves[i] += h
+}
+
+// reserveTop keeps h points at the top of page i free of flow.
+func (s *pageSeq) reserveTop(i int, h float64) {
+	for len(s.topRes) <= i {
+		s.materialise()
+	}
+	s.topRes[i] += h
 }
 
 // parity moves the page top y to the next right (or left) page, marking

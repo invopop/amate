@@ -51,6 +51,28 @@ func TestRender(t *testing.T) {
 	}
 }
 
+// TestRenderScripting runs the Portuguese multipage invoice with its
+// script: the carried-forward footers and brought-forward headers the
+// script inserts add a page.
+func TestRenderScripting(t *testing.T) {
+	src, err := os.ReadFile("testdata/pt-multipage.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := merino.Render(context.Background(), src, merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scripted, err := merino.Render(context.Background(), src, merino.Options{Fetch: offline, CacheDir: t.TempDir(), Scripting: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	np, ns := len(pageObjects.FindAll(plain, -1)), len(pageObjects.FindAll(scripted, -1))
+	if np != 2 || ns != 3 {
+		t.Errorf("pages without/with scripting: %d/%d, want 2/3", np, ns)
+	}
+}
+
 func TestRenderCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

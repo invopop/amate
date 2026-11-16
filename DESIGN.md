@@ -193,6 +193,39 @@ Not implemented from those samples: footnotes (`float: footnote`,
 `transform` on HTML boxes, the fonts the reference ships with, crop marks
 and bleed.
 
+## Scripting
+
+`Options.Scripting` (CLI `-scripting`, or `javascript: true` in a job
+file) runs the document's `<script>` elements on goja, a JavaScript engine
+in Go, the way the reference does (`internal/script`): the scripts
+execute once against a small DOM (`document`, `getElementById`,
+`querySelector(All)`, `getElementsByTagName`, `cloneNode`, `insertBefore`,
+`appendChild`, `removeChild`, attributes, `style.x`, `dataset`,
+`textContent`, `innerHTML`) and the functions they pass to
+`Prince.registerPostLayoutFunc` run after each layout, with
+`element.getPrinceBoxes()` reporting the page number and page-relative
+rectangle of each fragment of the element. The document is laid out
+again after every round that changed the DOM or registered more
+functions, at most ten rounds. gobl.html's multipage template uses this
+to insert "Carried forward" / "Brought forward" blocks: clones of
+templates placed with `-prince-float-defer-page: n`, which deferred page
+floats honour (the block goes to the top or bottom of page n and the
+flow keeps clear of it). Page floats are pinned to their page and painted
+unclipped, so a footer may hang into the bottom margin as the reference
+lets it.
+
+## Fonts
+
+Precedence when matching a family: the document's `@font-face` rules,
+then the caller's fonts (`Options.FontDirs`: directories scanned for
+TrueType, OpenType, WOFF and WOFF2 files registered under the family,
+weight and style their own tables declare; `Options.Fonts`: files given
+in memory; CLI `-fonts dir`, repeatable, and `MERINO_FONTS` with
+colon-separated directories), then the bundled Liberation and Noto Sans
+Arabic faces, then system fonts when enabled. A family nobody provides
+falls back to the generic family's bundled face, so a document that
+names fonts only the reference ships with still renders, in Liberation.
+
 ## Resources
 
 `Options.Fetch` serves http(s) URLs and `Options.Base` resolves relative

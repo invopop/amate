@@ -12,7 +12,9 @@ type Style struct {
 	PageName       string
 	PageGroupStart bool
 	Float          Float
-	FloatDeferPage bool
+	// FloatDeferPage is the 0-based page a page float is deferred to
+	// (-prince-float-defer-page), or -1.
+	FloatDeferPage int
 	Clear          Clear
 	BoxSizing      BoxSizing
 	Visibility     bool // true = visible
@@ -122,6 +124,7 @@ func initial() *Style {
 		MinHeight:       Value{K: Auto},
 		MaxWidth:        Value{K: Auto},
 		ColumnWidth:     Value{K: Auto},
+		FloatDeferPage:  -1,
 		MaxHeight:       Value{K: Auto},
 		Color:           Black,
 		Background:      Transparent,

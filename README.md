@@ -17,7 +17,7 @@ rasterised ink:
 
 | corpus | passing |
 |---|---|
-| gobl.html examples (129) | 128 (the one failure needs the multipage JavaScript templates) |
+| gobl.html examples (129) | 129 |
 | production invoices (401) | 399 |
 
 Median word drift against the reference is 0.06 pt and median ink
@@ -34,9 +34,8 @@ and multi-column layout. Footnotes, hyphenation, named flows, CSS grid,
 `box-shadow`, gradients, `transform` on boxes, emoji and form controls are
 the gaps that remain; `DESIGN.md` lists them.
 
-Not done yet: the multipage header/footer templates gobl.html implements
-with the renderer's JavaScript API, full PDF/A-3a semantic tagging (the
-structure tree is one paragraph per line), and the pdf.go integration. See
+Not done yet: full PDF/A-3a semantic tagging (the structure tree is one
+paragraph per line), and the pdf.go integration. See
 `DESIGN.md` for the architecture and for every reference behaviour that was
 measured and mirrored.
 
@@ -62,15 +61,22 @@ images) against a local directory or an http(s) URL; the CLI sets it to the
 input's directory. Without it a document can only reach `data:` and http(s)
 URLs, which is the right default for a service.
 
+`Options.Scripting` runs the document's JavaScript (post-layout hooks such
+as gobl.html's multipage "carried forward" blocks); `Options.FontDirs` and
+`Options.Fonts` register your own font files by the family names they
+declare, ahead of the bundled Liberation and Noto fonts.
+
 CLI:
 
 ```
 mage build
-bin/merino [-debug] [-no-system-fonts] [-cpuprofile out.prof] <in.html> <out.pdf>
+bin/merino [-debug] [-scripting] [-fonts dir]... [-no-system-fonts] [-cpuprofile out.prof] <in.html> <out.pdf>
 ```
 
-`-debug` dumps the fragment tree. `MERINO_FLEXDBG=1` and `MERINO_TABLEDBG=1`
-print flex and table sizing decisions.
+`-debug` dumps the fragment tree. `-scripting` runs the document's scripts
+(a job directory's `javascript` field does the same). `-fonts` adds a
+directory of font files (`MERINO_FONTS=dir:dir` too). `MERINO_FLEXDBG=1` and
+`MERINO_TABLEDBG=1` print flex and table sizing decisions.
 
 ## Fonts
 

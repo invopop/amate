@@ -28,6 +28,7 @@ import (
 	"github.com/invopop/merino/internal/layout"
 	"github.com/invopop/merino/internal/paint"
 	"github.com/invopop/merino/internal/pdf"
+	"github.com/invopop/merino/internal/script"
 	"github.com/invopop/merino/internal/svg"
 	"github.com/invopop/merino/internal/text"
 )
@@ -42,6 +43,15 @@ type Attachment struct {
 	Relationship string // Data, Source, Alternative, Supplement
 	MIME         string
 	Data         []byte
+}
+
+// FontFile is a font given in memory, registered under its own family
+// name when Family is empty.
+type FontFile struct {
+	Family string
+	Weight int // 100–900; 400 when zero
+	Italic bool
+	Data   []byte // TrueType, OpenType, WOFF or WOFF2
 }
 
 // Fetcher retrieves an http(s) resource: a font, a stylesheet or an image.
@@ -61,6 +71,18 @@ type Options struct {
 	CacheDir string
 	// SystemFonts allows falling back to fonts installed on the machine.
 	SystemFonts bool
+	// FontDirs are directories of font files (TrueType, OpenType, WOFF,
+	// WOFF2) registered under the family, weight and style each file
+	// declares; a document's @font-face rules take precedence, then these,
+	// then the bundled Liberation and Noto fonts, then system fonts.
+	FontDirs []string
+	// Fonts are font files given in memory, with the same precedence.
+	Fonts []FontFile
+	// Scripting runs the document's <script> elements the way the reference
+	// renderer does: once before layout, then the functions they register
+	// with Prince.registerPostLayoutFunc after each layout, with
+	// getPrinceBoxes() reporting the pages elements landed on.
+	Scripting bool
 	// Title overrides the <title>.
 	Title   string
 	Creator string
@@ -104,11 +126,37 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 		res = css.NewResolver(doc, sheets...)
 	}
 
-	// Fonts.
+	// Fonts: the document's faces, then the caller's, then the bundled ones
+	// the matcher falls back to.
 	fonts := text.NewFonts(text.Options{CacheDir: o.CacheDir, Fetch: load, SystemFonts: o.SystemFonts})
 	for _, ff := range res.FontFaces() {
 		if err := fonts.AddFontFace(ff, ""); err != nil {
 			dbg("font: %v\n", err)
+		}
+	}
+	for _, dir := range o.FontDirs {
+		if n, err := fonts.AddFontDir(dir); err != nil {
+			dbg("fonts %s: %v\n", dir, err)
+		} else {
+			dbg("fonts %s: %d faces\n", dir, n)
+		}
+	}
+	for _, ff := range o.Fonts {
+		var err error
+		if ff.Family == "" {
+			err = fonts.AddFontFile(ff.Data)
+		} else {
+			w, st := ff.Weight, css.FontNormal
+			if w == 0 {
+				w = 400
+			}
+			if ff.Italic {
+				st = css.FontItalic
+			}
+			err = fonts.AddFontData(ff.Family, w, st, ff.Data)
+		}
+		if err != nil {
+			dbg("font %q: %v\n", ff.Family, err)
 		}
 	}
 
@@ -124,6 +172,9 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 	}
 
 	lay := layout.Layout(doc, res, fonts, images, lang)
+	if o.Scripting {
+		lay = runScripts(doc, sheets, fonts, images, lang, load, o.Debug, lay)
+	}
 	if o.Debug != nil {
 		dbg("pages: %d\n", len(lay.Pages))
 		dbg("%s", layout.DebugString(lay.Root, 0))
@@ -412,4 +463,77 @@ func loadImage(src string, load func(string) ([]byte, error)) *layout.Image {
 	}
 	img.W, img.H = float64(cfg.Width)*0.75, float64(cfg.Height)*0.75
 	return img
+}
+
+// runScripts executes the document's scripts and their post-layout
+// functions, laying the document out again after each round that changed
+// it or registered more work, and returns the final layout.
+func runScripts(doc *html.Node, sheets []*css.Stylesheet, fonts *text.Fonts, images layout.ImageLoader, lang string, load func(string) ([]byte, error), debug io.Writer, lay *layout.Result) *layout.Result {
+	var srcs []string
+	var walk func(n *html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode && n.Data == "script" {
+			typ := strings.ToLower(attr(n, "type"))
+			if typ == "" || strings.Contains(typ, "javascript") || typ == "module" {
+				if src := attr(n, "src"); src != "" {
+					if b, err := load(src); err == nil {
+						srcs = append(srcs, string(b))
+					}
+				} else {
+					var sb strings.Builder
+					for c := n.FirstChild; c != nil; c = c.NextSibling {
+						sb.WriteString(c.Data)
+					}
+					srcs = append(srcs, sb.String())
+				}
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	if len(srcs) == 0 {
+		return lay
+	}
+	eng := script.New(doc, debug)
+	for _, src := range srcs {
+		_ = eng.Run(src)
+	}
+	for round := 0; round < 10; round++ {
+		fns := eng.TakePostLayout()
+		if len(fns) == 0 {
+			break
+		}
+		eng.SetBoxes(elementBoxes(lay))
+		for _, fn := range fns {
+			eng.Call(fn)
+		}
+		if !eng.Dirty() && len(eng.TakePostLayoutPeek()) == 0 {
+			break
+		}
+		res := css.NewResolver(doc, sheets...)
+		lay = layout.Layout(doc, res, fonts, images, lang)
+	}
+	return lay
+}
+
+// elementBoxes maps every element to the page-relative boxes of its
+// fragments, as the scripting API reports them.
+func elementBoxes(lay *layout.Result) map[*html.Node][]script.Box {
+	out := map[*html.Node][]script.Box{}
+	var walk func(f *layout.Fragment)
+	walk = func(f *layout.Fragment) {
+		if f.Box != nil && f.Box.Node != nil && f.Box.Node.Type == html.ElementNode && f.Text == nil && !f.IsLine {
+			i := lay.PageIndexOf(f.Y)
+			pg := lay.Pages[i]
+			out[f.Box.Node] = append(out[f.Box.Node], script.Box{PageNum: i + 1,
+				X: f.X + pg.Margins[css.Left], Y: f.Y - pg.OffsetY + pg.Margins[css.Top], W: f.W, H: f.H})
+		}
+		for _, c := range f.Children {
+			walk(c)
+		}
+	}
+	walk(lay.Root)
+	return out
 }

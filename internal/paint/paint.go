@@ -21,6 +21,7 @@ type Painter struct {
 	offX, offY     float64 // flow → page translation
 	visTop, visBot float64 // visible flow range for culling
 	clipToVisible  bool
+	skipPinned     bool // body pass: page floats are painted in their own pass
 }
 
 type imageKey struct {
@@ -57,8 +58,19 @@ func (pt *Painter) Render(res *layout.Result) {
 		pt.visTop, pt.visBot = pg.OffsetY, pg.OffsetY+ch
 		pt.clipToVisible = true
 		p.Transform(1, 0, 0, 1, pt.offX, pt.offY)
+		pt.skipPinned = true
 		for _, f := range pg.Content {
 			pt.fragment(f)
+		}
+		p.Restore()
+		// Page floats pinned to this page: unclipped, so they may hang into
+		// the margin as the reference lets them.
+		pt.skipPinned = false
+		pt.clipToVisible = false
+		p.Save()
+		p.Transform(1, 0, 0, 1, pt.offX, pt.offY)
+		for _, f := range pg.Content {
+			pt.pinned(f, pg.Index)
 		}
 		p.Restore()
 		// Margin boxes and overlays are in page coordinates.
@@ -116,6 +128,9 @@ func (pt *Painter) visible(f *layout.Fragment) bool {
 
 // fragment paints a fragment and its children.
 func (pt *Painter) fragment(f *layout.Fragment) {
+	if f.Pinned && pt.skipPinned {
+		return
+	}
 	if f.Text != nil {
 		if pt.visible(f) {
 			pt.text(f)
@@ -547,4 +562,17 @@ func (pt *Painter) link(f *layout.Fragment) {
 		}
 	}
 	pt.page.Link(x, y, f.W, f.H, href)
+}
+
+// pinned paints the page floats pinned to page index among f's subtree.
+func (pt *Painter) pinned(f *layout.Fragment, index int) {
+	if f.Pinned {
+		if f.Page == index {
+			pt.fragment(f)
+		}
+		return
+	}
+	for _, c := range f.Children {
+		pt.pinned(c, index)
+	}
 }

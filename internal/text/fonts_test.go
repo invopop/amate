@@ -1,6 +1,8 @@
 package text
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/invopop/merino/internal/css"
@@ -21,5 +23,33 @@ func TestSystemFallback(t *testing.T) {
 		t.Logf("arabic fallback → %s", fb.Family)
 	} else {
 		t.Logf("no arabic fallback on this host")
+	}
+}
+
+// TestAddFontDir registers the font files of a directory under the names
+// they declare, so a document can ask for them by family.
+func TestAddFontDir(t *testing.T) {
+	dir := t.TempDir()
+	data, err := bundledFS.ReadFile("fonts/LiberationMono-Bold.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "mono-bold.ttf"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("not a font"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := NewFonts(Options{})
+	n, err := f.AddFontDir(dir)
+	if err != nil || n != 1 {
+		t.Fatalf("AddFontDir: %d faces, %v; want 1 and no error", n, err)
+	}
+	lf := f.bestDeclared("Liberation Mono", 700, css.FontNormal, -1)
+	if lf == nil || lf.decl.Weight[0] != 700 || lf.decl.Style != css.FontNormal {
+		t.Fatalf("the file should be declared as Liberation Mono 700 normal, got %+v", lf)
+	}
+	if face := f.Match([]string{"Liberation Mono"}, 700, css.FontNormal); face == nil || face.Weight != 700 {
+		t.Errorf("Match should find the registered face, got %+v", face)
 	}
 }

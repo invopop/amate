@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -630,4 +631,65 @@ func (f *Fonts) systemFace(family string, weight int, style css.FontStyle, r run
 	}
 	f.byKey[key] = face
 	return face
+}
+
+// AddFontDir registers every font file under dir (TrueType, OpenType,
+// WOFF and WOFF2) under the family, weight and style its own name and
+// OS/2 tables declare, so documents can ask for them by family name. It
+// returns how many faces were added; unreadable files are skipped.
+func (f *Fonts) AddFontDir(dir string) (int, error) {
+	n := 0
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".ttf", ".otf", ".woff", ".woff2":
+		default:
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		if f.AddFontFile(data) == nil {
+			n++
+		}
+		return nil
+	})
+	return n, err
+}
+
+// AddFontFile registers a font file under the family, weight and style
+// it declares.
+func (f *Fonts) AddFontFile(data []byte) error {
+	sfnt, err := toSFNT(data)
+	if err != nil {
+		return err
+	}
+	ld, err := ot.NewLoader(bytes.NewReader(sfnt))
+	if err != nil {
+		return err
+	}
+	ft, err := font.NewFont(ld)
+	if err != nil {
+		return err
+	}
+	desc := ft.Describe()
+	if desc.Family == "" {
+		return fmt.Errorf("font has no family name")
+	}
+	w := int(desc.Aspect.Weight)
+	if w <= 0 {
+		w = 400
+	}
+	style := css.FontNormal
+	if desc.Aspect.Style == font.StyleItalic {
+		style = css.FontItalic
+	}
+	lf := &loadedFace{decl: css.FontFace{Family: desc.Family, Weight: [2]int{w, w}, Style: style}, data: sfnt, parsed: ft, axes: hasWeightAxis(ft)}
+	f.mu.Lock()
+	f.faces = append(f.faces, lf)
+	f.mu.Unlock()
+	return nil
 }

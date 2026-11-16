@@ -231,7 +231,10 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 			st.Float = FloatBottom
 		}
 	case "-prince-float-defer-page":
-		st.FloatDeferPage = word != "none" && word != "never"
+		st.FloatDeferPage = -1
+		if t.Type == TokNumber && t.Num >= 0 {
+			st.FloatDeferPage = int(t.Num)
+		}
 	case "clear":
 		switch word {
 		case "none":

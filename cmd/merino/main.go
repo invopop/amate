@@ -29,6 +29,7 @@ type job struct {
 		Relationship string `json:"relationship"`
 	} `json:"attachments"`
 	PDFProfile string `json:"pdf_profile"`
+	Javascript bool   `json:"javascript"`
 	PDFXMP     string `json:"pdf_xmp"`
 	Creator    string `json:"creator"`
 }
@@ -36,6 +37,9 @@ type job struct {
 func main() {
 	debug := flag.Bool("debug", false, "dump the fragment tree to stderr")
 	noSys := flag.Bool("no-system-fonts", false, "do not fall back to system fonts")
+	scripting := flag.Bool("scripting", false, "run the document's JavaScript (post-layout hooks)")
+	var fontDirs multiFlag
+	flag.Var(&fontDirs, "fonts", "directory of font files to make available by family name (repeatable; MERINO_FONTS lists more, colon-separated)")
 	cpuProfile := flag.String("cpuprofile", "", "write a CPU profile to this file")
 	flag.Parse()
 	if *cpuProfile != "" {
@@ -53,7 +57,12 @@ func main() {
 		os.Exit(2)
 	}
 	in, out := flag.Arg(0), flag.Arg(1)
-	opts := merino.Options{SystemFonts: !*noSys}
+	opts := merino.Options{SystemFonts: !*noSys, Scripting: *scripting, FontDirs: fontDirs}
+	for _, d := range strings.Split(os.Getenv("MERINO_FONTS"), ":") {
+		if d != "" {
+			opts.FontDirs = append(opts.FontDirs, d)
+		}
+	}
 	if *debug {
 		opts.Debug = os.Stderr
 	}
@@ -74,6 +83,7 @@ func main() {
 				fail(fmt.Errorf("job.json: %w", err))
 			}
 			opts.PDFProfile = j.PDFProfile
+			opts.Scripting = opts.Scripting || j.Javascript
 			opts.Creator = j.Creator
 			if strings.HasPrefix(j.PDFXMP, "data:") {
 				if i := strings.IndexByte(j.PDFXMP, ','); i >= 0 {
@@ -117,3 +127,9 @@ func fail(err error) {
 	fmt.Fprintln(os.Stderr, "merino:", err)
 	os.Exit(1)
 }
+
+// multiFlag collects a repeatable string flag.
+type multiFlag []string
+
+func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
+func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }

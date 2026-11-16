@@ -113,7 +113,7 @@ func (p *pager) limit(y float64) float64 {
 }
 
 // usable is the height left for content on the page containing y.
-func (p *pager) usable(y float64) float64 { return p.limit(y) - p.top(y) }
+func (p *pager) usable(y float64) float64 { return p.limit(y) - p.flowTop(y) }
 
 // nextTop returns the top of the page after the one containing y, or y
 // itself when y already sits at a page top.
@@ -121,11 +121,24 @@ func (p *pager) nextTop(y float64) float64 {
 	if !p.active() {
 		return y
 	}
-	if math.Abs(y-p.top(y)) < 0.01 {
+	if math.Abs(y-p.flowTop(y)) < 0.01 {
 		return y
 	}
-	return p.bottom(y)
+	b := p.bottom(y)
+	return b + p.topReserve(b)
 }
+
+// topReserve is the space a top page float keeps at the top of the page
+// containing y.
+func (p *pager) topReserve(y float64) float64 {
+	if p != nil && p.seq != nil {
+		return p.seq.topRes[p.seq.pageOf(y)]
+	}
+	return 0
+}
+
+// flowTop is where flow content may start on the page containing y.
+func (p *pager) flowTop(y float64) float64 { return p.top(y) + p.topReserve(y) }
 
 // fit returns where an atomic box of height h starting at y should go:
 // unchanged when it fits on its page, else the next page top.
@@ -133,8 +146,13 @@ func (p *pager) fit(y, h float64) float64 {
 	if !p.active() || h > p.usable(y) {
 		return y
 	}
+	if ft := p.flowTop(y); y < ft-0.01 {
+		// Under a top page float: start below it.
+		y = ft
+	}
 	if y+h > p.limit(y)+0.01 {
-		return p.bottom(y)
+		b := p.bottom(y)
+		return b + p.topReserve(b)
 	}
 	return y
 }
@@ -1089,6 +1107,25 @@ func (d *Doc) pageBreakBefore(c *Box, pg *pager, y float64) (float64, bool) {
 // the next page when it does not fit) and the page keeps that space.
 func (d *Doc) pageFloat(c *Box, pg *pager, curY *float64, childP *margins, contentX, cw, fh float64, innerKnown bool) *Fragment {
 	y0 := *curY + childP.value()
+	if n := c.Style.FloatDeferPage; n >= 0 {
+		// Deferred to a given page: placed at that page's top or bottom
+		// and the space kept free before the flow gets there.
+		pg.seq.ensure(n)
+		trial := d.layoutBlockBox(c, contentX, 0, cw, fh, innerKnown, &floatCtx{}, nil, &margins{}, layoutOpts{forceW: -1, forceH: -1})
+		e := resolveEdges(c.Style, cw)
+		h := trial.H + e.margin[css.Top] + e.margin[css.Bottom]
+		var fy float64
+		if c.Style.Float == css.FloatTop {
+			fy = pg.seq.tops[n] + pg.seq.topRes[n]
+			pg.seq.reserveTop(n, h)
+		} else {
+			fy = pg.seq.tops[n+1] - pg.seq.reserves[n] - h
+			pg.seq.reserveBottom(n, h)
+		}
+		cf := d.layoutBlockBox(c, contentX, fy, cw, fh, innerKnown, &floatCtx{}, nil, &margins{}, layoutOpts{forceW: -1, forceH: -1})
+		cf.Pinned, cf.Page = true, n
+		return cf
+	}
 	if c.Style.Float == css.FloatTop {
 		if math.Abs(y0-pg.top(y0)) > 0.01 {
 			y0 = pg.nextTop(y0)
@@ -1096,6 +1133,7 @@ func (d *Doc) pageFloat(c *Box, pg *pager, curY *float64, childP *margins, conte
 		childP.reset()
 		cf := d.layoutBlockBox(c, contentX, y0, cw, fh, innerKnown, &floatCtx{}, pg, childP, layoutOpts{forceW: -1, forceH: -1, noTopMargin: true})
 		*curY = cf.Y + cf.H
+		cf.Pinned, cf.Page = true, pg.pageOf(y0)
 		return cf
 	}
 	trial := d.layoutBlockBox(c, contentX, 0, cw, fh, innerKnown, &floatCtx{}, nil, &margins{}, layoutOpts{forceW: -1, forceH: -1})
@@ -1108,6 +1146,7 @@ func (d *Doc) pageFloat(c *Box, pg *pager, curY *float64, childP *margins, conte
 	fy := pg.limit(py) - h
 	cf := d.layoutBlockBox(c, contentX, fy, cw, fh, innerKnown, &floatCtx{}, nil, &margins{}, layoutOpts{forceW: -1, forceH: -1})
 	pg.seq.reserveBottom(pg.pageOf(fy), h)
+	cf.Pinned, cf.Page = true, pg.pageOf(fy)
 	return cf
 }
 

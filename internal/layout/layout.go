@@ -36,6 +36,10 @@ type Fragment struct {
 	CellBorders *[4]css.Border
 	// Transform applies to overlay fragments (watermark).
 	Transform []css.Transform
+	// Pinned fragments (page floats) belong to page Page: they are painted
+	// there only, unclipped, so a footer may hang into the page margin.
+	Pinned bool
+	Page   int
 	// selfCollapsing marks empty blocks whose margins passed through.
 	selfCollapsing bool
 }
