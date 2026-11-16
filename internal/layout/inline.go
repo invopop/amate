@@ -76,13 +76,19 @@ func (d *Doc) flatten(b *Box, cbW float64) *paragraph {
 				if len(it.runes) == 0 {
 					continue
 				}
-				it.nowrap = !c.Style.WhiteSpace.Wraps() || c.Style.TextWrap == css.TextWrapNoWrap
-				it.start = len(p.text)
-				p.text = append(p.text, it.runes...)
-				for range it.runes {
-					p.owner = append(p.owner, len(p.items))
+				items := []*item{it}
+				if c.Style.FontVariantCaps {
+					items = d.smallCapsItems(it)
 				}
-				p.items = append(p.items, it)
+				for _, it := range items {
+					it.nowrap = !c.Style.WhiteSpace.Wraps() || c.Style.TextWrap == css.TextWrapNoWrap
+					it.start = len(p.text)
+					p.text = append(p.text, it.runes...)
+					for range it.runes {
+						p.owner = append(p.owner, len(p.items))
+					}
+					p.items = append(p.items, it)
+				}
 			case InlineBox:
 				if c.Style.Float != css.FloatNone {
 					p.items = append(p.items, &item{kind: itemFloat, box: c, style: c.Style})
@@ -125,6 +131,11 @@ func (d *Doc) flatten(b *Box, cbW float64) *paragraph {
 	walk(b)
 	// Trailing collapsible space of the paragraph is removed at line end.
 	p.breaks = text.Breaks(p.text)
+	for _, it := range p.items {
+		if it.kind == itemText && it.style.Hyphens == css.HyphensAuto {
+			p.breaks = text.Hyphenate(p.breaks, p.text, it.start, it.start+len(it.runes), text.HyphenatorFor(d.lang))
+		}
+	}
 	// word-break: break-all adds an opportunity at every grapheme boundary.
 	extra := false
 	for _, it := range p.items {
@@ -287,6 +298,9 @@ type line struct {
 	pieces []piece
 	// vertical metrics
 	ascent, descent float64
+	// align is the line's text-align with inside/outside resolved for
+	// its page.
+	align css.TextAlign
 }
 
 // piece is an item slice placed on a line.
@@ -295,14 +309,23 @@ type piece struct {
 	from, to int // rune range within item (text)
 	w        float64
 	rtl      bool // resolved bidi direction of the piece
+	// hyphAt marks a piece ending at a hyphenation point; hyphen says the
+	// line ends there and the piece shows the hyphen (w includes it).
+	hyphAt, hyphen bool
 }
 
-// runEnd returns the end (exclusive) of the shaped run containing rune
-// index pos of a text item, and whether that run is right-to-left.
+// runEnd returns the end (exclusive) of the shaped runs that continue in
+// one direction from rune index pos of a text item, and whether they are
+// right-to-left: pieces are cut per direction, not per shaping run, so a
+// word keeps the space after it in its fragment.
 func (it *item) runEnd(pos int) (int, bool) {
-	for _, r := range it.runs {
+	for i, r := range it.runs {
 		if pos >= r.Start && pos < r.End {
-			return r.End, r.RTL
+			end := r.End
+			for j := i + 1; j < len(it.runs) && it.runs[j].Start == end && it.runs[j].RTL == r.RTL; j++ {
+				end = it.runs[j].End
+			}
+			return end, r.RTL
 		}
 	}
 	return len(it.runes), false
@@ -334,10 +357,20 @@ func (d *Doc) layoutInline(b *Box, x, y, width float64, fl *floatCtx, pg *pager)
 		}
 		ln.left, ln.width = left, avail
 		if len(frags) == 0 {
-			ln.left += indent
-			ln.width -= indent
+			// The first line is indented, and extends left over an outside
+			// marker's width so the marker hangs beside it.
+			ln.left += indent - b.Hang
+			ln.width += b.Hang - indent
 		}
 		ln.ascent, ln.descent = strutA, strutD
+		ln.align = st.TextAlign
+		if ln.align == css.AlignInside || ln.align == css.AlignOutside {
+			left := d.lastLeft
+			if pg.active() {
+				left = leftPageAt(pg, curY)
+			}
+			ln.align = alignFor(ln.align, left)
+		}
 	}
 	newLine()
 	lineWidth := func() float64 {
@@ -353,6 +386,12 @@ func (d *Doc) layoutInline(b *Box, x, y, width float64, fl *floatCtx, pg *pager)
 	forceLine := false
 
 	flushLine := func(last bool) {
+		// A line ending at a hyphenation point shows the hyphen.
+		if n := len(ln.pieces); n > 0 && ln.pieces[n-1].hyphAt && !last {
+			pc := &ln.pieces[n-1]
+			pc.hyphen = true
+			pc.w += d.hyphen(pc.it.style).w
+		}
 		// Drop trailing collapsible spaces.
 		for len(ln.pieces) > 0 {
 			pc := &ln.pieces[len(ln.pieces)-1]
@@ -391,6 +430,9 @@ func (d *Doc) layoutInline(b *Box, x, y, width float64, fl *floatCtx, pg *pager)
 		// Pagination: a line is atomic.
 		if pg != nil {
 			ny := pg.fit(frag.Y, frag.H)
+			if fns := lineFootnotes(ln); len(fns) > 0 {
+				ny = d.placeFootnotes(pg, ny, frag.H, fns)
+			}
 			if ny != frag.Y {
 				shiftFragment(frag, 0, ny-frag.Y)
 			}
@@ -442,7 +484,7 @@ func (d *Doc) layoutInline(b *Box, x, y, width float64, fl *floatCtx, pg *pager)
 					// against the reference renderer).
 					flushLine(false)
 				}
-				fl.place(d, it.box, curY, x, width)
+				fl.place(d, it.box, curY, x, width, pg)
 				l, r := fl.available(curY, maxf(ln.ascent+ln.descent, 1), x, width)
 				ln.left, ln.width = l, r-l
 			}
@@ -469,6 +511,7 @@ func (d *Doc) layoutInline(b *Box, x, y, width float64, fl *floatCtx, pg *pager)
 				// Segment [pos, segEnd) up to the next break opportunity.
 				segEnd := n
 				mandatory := false
+				hyph := false
 				absPos := it.start + pos
 				for _, br := range p.breaks {
 					if br.Pos > absPos {
@@ -476,6 +519,7 @@ func (d *Doc) layoutInline(b *Box, x, y, width float64, fl *floatCtx, pg *pager)
 						if rel < n {
 							segEnd = rel
 							mandatory = br.Mandatory
+							hyph = br.Hyphen && it.style.Hyphens != css.HyphensNone
 						} else {
 							segEnd = n
 							mandatory = br.Mandatory && br.Pos == it.start+n
@@ -501,7 +545,13 @@ func (d *Doc) layoutInline(b *Box, x, y, width float64, fl *floatCtx, pg *pager)
 					measEnd--
 				}
 				segW := it.width(pos, measEnd)
-				if lineWidth()+segW > ln.width+0.01 && hasContent(ln) {
+				need := segW
+				if hyph {
+					// A segment ending at a hyphenation point must leave
+					// room for the hyphen it may end the line with.
+					need += d.hyphen(it.style).w
+				}
+				if lineWidth()+need > ln.width+0.01 && hasContent(ln) {
 					flushLine(false)
 				}
 				if segW > ln.width+0.01 && !hasContent(ln) && it.style.WhiteSpace.Wraps() {
@@ -533,7 +583,7 @@ func (d *Doc) layoutInline(b *Box, x, y, width float64, fl *floatCtx, pg *pager)
 					if re <= sp {
 						re = segEnd
 					}
-					addPiece(piece{it: it, from: sp, to: re, w: it.width(sp, re), rtl: rtl})
+					addPiece(piece{it: it, from: sp, to: re, w: it.width(sp, re), rtl: rtl, hyphAt: hyph && re == segEnd})
 					sp = re
 				}
 				pos = segEnd
@@ -599,7 +649,7 @@ func (d *Doc) buildLine(b *Box, ln *line, strutA, strutD float64, last bool) *Fr
 				shift = baselineShift(pc.it.style, d, st)
 			}
 			infos[i] = vinfo{a, dd, shift}
-			if va != css.VAlignTop && va != css.VAlignBottom {
+			if va != css.VAlignTop && va != css.VAlignBottom && !pc.it.style.LineHeightNone {
 				ascent = maxf(ascent, a+shift)
 				descent = maxf(descent, dd-shift)
 			}
@@ -622,12 +672,14 @@ func (d *Doc) buildLine(b *Box, ln *line, strutA, strutD float64, last bool) *Fr
 			case css.VAlignLength:
 				shift = it.style.VerticalAlignLength.Resolve(d.lineHeight(st), 0)
 			case css.VAlignSub:
-				shift = -st.FontSize * 0.2
+				_, pd := d.fontExtent(st)
+				shift = -pd / 2
 			case css.VAlignSuper:
-				shift = st.FontSize * 0.35
+				pa, _ := d.fontExtent(st)
+				shift = pa / 2
 			}
 			infos[i] = vinfo{a, dd, shift}
-			if it.style.VerticalAlign != css.VAlignTop && it.style.VerticalAlign != css.VAlignBottom {
+			if it.style.VerticalAlign != css.VAlignTop && it.style.VerticalAlign != css.VAlignBottom && !it.style.LineHeightNone {
 				ascent = maxf(ascent, a+shift)
 				descent = maxf(descent, dd-shift)
 			}
@@ -639,7 +691,7 @@ func (d *Doc) buildLine(b *Box, ln *line, strutA, strutD float64, last bool) *Fr
 		if pc.it.style == st && pc.it.kind == itemText {
 			va = css.VAlignBaseline
 		}
-		if va == css.VAlignTop || va == css.VAlignBottom {
+		if (va == css.VAlignTop || va == css.VAlignBottom) && !pc.it.style.LineHeightNone {
 			h := infos[i].a + infos[i].d
 			if h > ascent+descent {
 				if va == css.VAlignTop {
@@ -659,7 +711,7 @@ func (d *Doc) buildLine(b *Box, ln *line, strutA, strutD float64, last bool) *Fr
 		total += pc.w
 	}
 	free := ln.width - total
-	align := st.TextAlign
+	align := ln.align
 	rtl := st.Direction == css.RTL
 	switch align {
 	case css.AlignStart:
@@ -778,6 +830,9 @@ func (d *Doc) buildLine(b *Box, ln *line, strutA, strutD float64, last bool) *Fr
 				continue
 			}
 			tf := d.textFragment(it, pc.from, pc.to, justifyExtra, pc.rtl)
+			if pc.hyphen {
+				d.addHyphen(tf, it.style)
+			}
 			shift := infos[idx].shift
 			var top float64
 			a, dd := infos[idx].a, infos[idx].d
@@ -900,13 +955,17 @@ func visualOrder(pieces []piece, paraRTL bool) []int {
 }
 
 // baselineShift returns how far an inline item's baseline moves up for
-// vertical-align values other than top/bottom.
+// vertical-align values other than top/bottom. `super` raises by half the
+// parent font's ascent and `sub` lowers by half its descent (measured
+// against the reference with two fonts and two sizes).
 func baselineShift(st *css.Style, d *Doc, parent *css.Style) float64 {
 	switch st.VerticalAlign {
 	case css.VAlignSub:
-		return -parent.FontSize * 0.2
+		_, pd := d.fontExtent(parent)
+		return -pd / 2
 	case css.VAlignSuper:
-		return parent.FontSize * 0.35
+		pa, _ := d.fontExtent(parent)
+		return pa / 2
 	case css.VAlignLength:
 		return st.VerticalAlignLength.Resolve(d.lineHeight(st), 0)
 	case css.VAlignMiddle:
@@ -922,6 +981,16 @@ func baselineShift(st *css.Style, d *Doc, parent *css.Style) float64 {
 		return dd - pd
 	}
 	return 0
+}
+
+// fontExtent returns the ascent and descent of a style's font at its size,
+// without leading.
+func (d *Doc) fontExtent(st *css.Style) (ascent, descent float64) {
+	if f := d.face(st); f != nil {
+		m := f.Metrics(st.FontSize)
+		return m.Ascent, m.Descent
+	}
+	return st.FontSize * 0.8, st.FontSize * 0.2
 }
 
 func (d *Doc) xHeight(st *css.Style) float64 {
@@ -1207,4 +1276,85 @@ func minInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// smallCapsItems splits a small-caps text item into runs: lowercase
+// letters become capitals at 80% of the size, the rest keeps the style
+// (measured against the reference: the spaces keep their full width).
+func (d *Doc) smallCapsItems(it *item) []*item {
+	small := d.smallCaps[it.style]
+	if small == nil {
+		small = it.style.Clone()
+		small.FontSize = it.style.FontSize * 0.8
+		small.FontVariantCaps = false
+		// The smaller letters stay in their inline box's line: they add
+		// nothing to the line height (measured).
+		small.LineHeightNone = true
+		if d.smallCaps == nil {
+			d.smallCaps = map[*css.Style]*css.Style{}
+		}
+		d.smallCaps[it.style] = small
+	}
+	var out []*item
+	start := 0
+	flush := func(end int, lower bool) {
+		if end <= start {
+			return
+		}
+		n := &item{kind: itemText, box: it.box, style: it.style}
+		runes := append([]rune(nil), it.runes[start:end]...)
+		if lower {
+			n.style = small
+			for i, r := range runes {
+				runes[i] = unicode.ToUpper(r)
+			}
+		}
+		n.runes = runes
+		out = append(out, n)
+		start = end
+	}
+	lower := false
+	for i, r := range it.runes {
+		l := unicode.IsLower(r)
+		if i > 0 && l != lower {
+			flush(i, lower)
+		}
+		lower = l
+	}
+	flush(len(it.runes), lower)
+	return out
+}
+
+// hyphen returns the hyphen glyph of a style's font.
+func (d *Doc) hyphen(st *css.Style) hyphenGlyph {
+	if g, ok := d.hyphenGlyphs[st]; ok {
+		return g
+	}
+	var g hyphenGlyph
+	runs := d.fonts.Shape(text.Item{Text: []rune{'-'}, Families: st.FontFamily, Weight: st.FontWeight,
+		Style: st.FontStyle, Size: st.FontSize, Lang: d.lang})
+	if len(runs) > 0 && len(runs[0].Glyphs) > 0 {
+		g = hyphenGlyph{face: runs[0].Face, gid: runs[0].Glyphs[0].GID, w: runs[0].Glyphs[0].Advance}
+	}
+	if d.hyphenGlyphs == nil {
+		d.hyphenGlyphs = map[*css.Style]hyphenGlyph{}
+	}
+	d.hyphenGlyphs[st] = g
+	return g
+}
+
+// addHyphen appends the hyphen a line break inside a word shows.
+func (d *Doc) addHyphen(tf *TextFrag, st *css.Style) {
+	g := d.hyphen(st)
+	if g.face == nil {
+		return
+	}
+	tf.Glyphs = append(tf.Glyphs, PlacedGlyph{GID: g.gid, X: tf.Width, Text: "-"})
+	if tf.Face == nil {
+		tf.Face = g.face
+	} else if g.face != tf.Face {
+		tf.mixed = append(tf.mixed, mixedGlyph{len(tf.Glyphs) - 1, g.face})
+	}
+	tf.Width += g.w
+	tf.Runes = append(append([]rune(nil), tf.Runes...), '-')
 }

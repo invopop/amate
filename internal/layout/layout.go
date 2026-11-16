@@ -36,6 +36,9 @@ type Fragment struct {
 	CellBorders *[4]css.Border
 	// Transform applies to overlay fragments (watermark).
 	Transform []css.Transform
+	// OutOfFlow marks floats and positioned boxes, whose overhang past the
+	// last page's bottom does not add a page.
+	OutOfFlow bool
 	// Pinned fragments (page floats) belong to page Page: they are painted
 	// there only, unclipped, so a footer may hang into the page margin.
 	Pinned bool
@@ -143,9 +146,34 @@ type Doc struct {
 	pageNumbers []int
 	curPage     int
 	strings     map[string][]stringAssign
+	// fnPage holds the footnote area fragments of each page, in order;
+	// pinned collects every fragment pinned to a page for the root.
+	fnPage map[int][]*Fragment
+	pinned []*Fragment
 	// contentMax is the lowest strip position content has reached, so a
 	// forced break on a page that holds nothing yet makes no blank page.
 	contentMax float64
+	// lastLeft is the side of the last page layout reached, for boxes laid
+	// out without a pager (floats, cells) that depend on the page side.
+	lastLeft bool
+	// smallCaps caches the 80% style used for the lowercase runs of
+	// small-caps text, per original style.
+	smallCaps map[*css.Style]*css.Style
+	// floats carries the top float reservations between layout rounds.
+	floats *floatPlan
+	// hyphenGlyphs caches the hyphen glyph of each style's font.
+	hyphenGlyphs map[*css.Style]hyphenGlyph
+	// lineHeight12 is the `@prince-quirks line-height-12` quirk: normal
+	// line height is 1.2 times the font size, whatever the font says.
+	lineHeight12 bool
+}
+
+// hyphenGlyph is the "-" of a font, drawn when a line breaks inside a
+// word.
+type hyphenGlyph struct {
+	face *text.Face
+	gid  uint32
+	w    float64
 }
 
 // stringAssign is one string-set assignment: the page it happens on and
@@ -273,6 +301,9 @@ func (d *Doc) face(st *css.Style) *text.Face {
 func (d *Doc) lineHeight(st *css.Style) float64 {
 	if st.LineHeight.K != css.Auto {
 		return st.LineHeightPt(0)
+	}
+	if d.lineHeight12 {
+		return st.FontSize * 1.2
 	}
 	f := d.face(st)
 	if f == nil {

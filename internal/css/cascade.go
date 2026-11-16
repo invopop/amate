@@ -67,7 +67,12 @@ type Resolver struct {
 	pcache    map[pseudoKey]*Style
 	pageCache map[PageSelector]*PageStyle
 	order     int
+	quirks    map[string]bool
 }
+
+// Quirk reports whether a stylesheet asked for a `@prince-quirks` name
+// ("line-height-12": normal line height is 1.2 times the font size).
+func (r *Resolver) Quirk(name string) bool { return r.quirks[name] }
 
 // NewResolver builds a resolver over the user agent stylesheet followed by
 // the given author sheets, in cascade order.
@@ -90,6 +95,12 @@ func (r *Resolver) AddSheet(sh *Stylesheet) {
 }
 
 func (r *Resolver) add(sh *Stylesheet, o origin) {
+	for _, q := range sh.Quirks {
+		if r.quirks == nil {
+			r.quirks = map[string]bool{}
+		}
+		r.quirks[q] = true
+	}
 	for i := range sh.Rules {
 		rule := &sh.Rules[i]
 		for _, s := range rule.Selectors {
@@ -214,19 +225,23 @@ func (r *Resolver) compute(parent *Style, decls []declRef, n *html.Node, isRoot 
 	} else {
 		c.rootFontSize = r.rootFontSize()
 	}
-	// font-size before anything that may use em.
+	// font-size first, so that em in other properties resolves against the
+	// element's own size; the font shorthand is applied again below, in
+	// cascade order, so that a user agent longhand (h1 { font-weight: bold })
+	// does not override an author shorthand that comes after it.
 	for _, d := range decls {
 		if d.d.Name == "font-size" || d.d.Name == "font" {
 			c.apply(st, d.d.Name, substitute(d.d.Value, st.Custom, 0))
 		}
 	}
 	c.fontSize = st.FontSize
+	c.sizeFixed = true
 	if isRoot {
 		c.rootFontSize = st.FontSize
 	}
 	for _, d := range decls {
 		name := d.d.Name
-		if name == "font-size" || name == "font" || strings.HasPrefix(name, "--") {
+		if strings.HasPrefix(name, "--") {
 			continue
 		}
 		c.apply(st, name, substitute(d.d.Value, st.Custom, 0))

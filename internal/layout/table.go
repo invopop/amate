@@ -459,6 +459,31 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 		return f
 	}
 
+	// Collapsed borders (measured against the reference): the border on
+	// each horizontal grid line is the widest of the borders meeting
+	// there; a row is that border plus its content, the content sitting
+	// a full border below the line; the last line closes the table.
+	var lineBorder []float64
+	if collapse {
+		lineBorder = make([]float64, len(g.rows)+1)
+		for _, gc := range g.cells {
+			be := resolveEdges(gc.box.Style, cbW)
+			lineBorder[gc.row] = maxf(lineBorder[gc.row], be.border[css.Top])
+			if end := gc.row + gc.rs; end < len(lineBorder) {
+				lineBorder[end] = maxf(lineBorder[end], be.border[css.Bottom])
+			}
+		}
+		// Rows and the table collapse their borders into the lines too.
+		for i, r := range g.rows {
+			re := resolveEdges(r.Style, cbW)
+			lineBorder[i] = maxf(lineBorder[i], re.border[css.Top])
+			lineBorder[i+1] = maxf(lineBorder[i+1], re.border[css.Bottom])
+		}
+		if n := len(g.rows); n > 0 {
+			lineBorder[0] = maxf(lineBorder[0], e.border[css.Top])
+			lineBorder[n] = maxf(lineBorder[n], e.border[css.Bottom])
+		}
+	}
 	// Lay out rows. Each row: cells at column widths, height = max.
 	type rowResult struct {
 		frag   *Fragment
@@ -487,6 +512,19 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 		cf.X = cellX
 		cf.W = width
 		inner := cf.H
+		if collapse {
+			// The cell was laid out with its own borders; move its content
+			// to a full grid-line border below the line and count that
+			// border alone in the row (the next line carries the bottom).
+			be := resolveEdges(cb.Style, cbW)
+			if dy := lineBorder[gc.row] - be.border[css.Top]; dy != 0 {
+				for _, c := range cf.Children {
+					shiftFragment(c, 0, dy)
+				}
+			}
+			inner = cf.H - be.border[css.Top] - be.border[css.Bottom] + lineBorder[gc.row]
+			cf.H = inner
+		}
 		return cf, inner
 	}
 	layoutRow := func(ri int, rowY float64) rowResult {
@@ -542,7 +580,14 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 	for ri := 0; ri < len(g.rows); ri++ {
 		rr := layoutRow(ri, curY)
 		if pg != nil {
-			ny := pg.fit(curY, rr.height)
+			// A row must fit with the border below it (measured: the
+			// reference breaks before a row whose bottom border would not
+			// fit), although the next row is placed from the shared line.
+			fitH := rr.height
+			if collapse {
+				fitH += lineBorder[ri+1]
+			}
+			ny := pg.fit(curY, fitH)
 			if ny != curY {
 				// Move to the next page, repeating header rows first.
 				curY = ny
@@ -576,6 +621,8 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 	h := curY - contentY
 	if len(g.rows) == 0 {
 		h = 0
+	} else if collapse {
+		h += lineBorder[len(g.rows)]
 	}
 	if fh := contentHeight(st, &e, cbH, cbHKnown); fh > h {
 		h = fh

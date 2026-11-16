@@ -30,14 +30,17 @@ func Layout(doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLo
 		rootFrag *Fragment
 		pages    int
 	)
-	for pass := 0; pass < 2; pass++ {
+	plan := newFloatPlan()
+	for pass := 0; pass < 6; pass++ {
+		plan.frozen = pass == 5
 		root, running := buildTree(doc, res, images, targets)
 		ids := assignCounters(root)
 		for _, rb := range running {
 			assignCounters(rb)
 		}
 		d = &Doc{fonts: fonts, res: res, page: ps, root: root, running: running, lang: lang,
-			counters: map[string]int{}}
+			counters: map[string]int{}, fnPage: map[int][]*Fragment{}, floats: plan,
+			lineHeight12: res.Quirk("line-height-12")}
 		seq = newPageSeq(d)
 		// The flow keeps the width of the first page's content box (left
 		// and right pages mirror their margins; the width stays).
@@ -45,14 +48,16 @@ func Layout(doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLo
 		d.cw = first.Width - first.Margin[css.Left] - first.Margin[css.Right]
 		d.ch = first.Height - first.Margin[css.Top] - first.Margin[css.Bottom]
 		pg := &pager{seq: seq}
-		P := &margins{truncate: true}
+		// The margin at the top of the first page is truncated unless a top
+		// margin box with content sits above it (measured).
+		P := &margins{truncate: !hasTopMarginBox(first)}
 		fl := &floatCtx{}
 		rootFrag = d.layoutBlockBox(root, 0, 0, d.cw, d.ch, true, fl, pg, P, layoutOpts{forceW: -1, forceH: -1})
 		bottom := rootFrag.Y + rootFrag.H
-		bottom = maxf(bottom, fl.bottom())
 		// Floats placed directly in the page's formatting context (the root
 		// and body are not BFC roots of their own) are painted with the root.
 		rootFrag.Children = append(rootFrag.Children, fl.frags...)
+		rootFrag.Children = append(rootFrag.Children, d.pinned...)
 		bottom = maxf(bottom, deepestBottom(rootFrag))
 		// A point of overhang does not make a page.
 		pages = seq.pageOf(maxf(bottom-1, 0)) + 1
@@ -60,7 +65,14 @@ func Layout(doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLo
 		tops := fragmentTops(rootFrag)
 		d.pageNumbers = pageNumbers(root, tops, seq, pages)
 		d.strings = stringAssignments(doc, res, root, tops, seq)
-		if !resolveTargetPages(root, ids, tops, seq, d.pageNumbers, targets) {
+		again := resolveTargetPages(root, ids, tops, seq, d.pageNumbers, targets)
+		if plan.changed {
+			// A top float asked for space at the top of its page or column:
+			// lay out again with that space kept free.
+			plan.changed = false
+			again = true
+		}
+		if !again {
 			break
 		}
 	}
@@ -268,7 +280,7 @@ func (s *pageSeq) materialise() {
 	s.names = append(s.names, s.curName)
 	s.blanks = append(s.blanks, s.nextBlank)
 	s.reserves = append(s.reserves, 0)
-	s.topRes = append(s.topRes, 0)
+	s.topRes = append(s.topRes, s.d.floats.pageRes[n])
 	s.tops = append(s.tops, s.tops[n]+h)
 	s.nextFirst, s.nextBlank = false, false
 }
@@ -349,6 +361,11 @@ func (s *pageSeq) parity(y float64, right bool) float64 {
 // deepestBottom finds the lowest fragment edge (lines moved to later
 // pages can extend past their parent's computed height).
 func deepestBottom(f *Fragment) float64 {
+	if f.OutOfFlow || f.Pinned {
+		// Floats and positioned boxes may hang off the page; they do not
+		// make one.
+		return 0
+	}
 	b := f.Y + f.H
 	for _, c := range f.Children {
 		b = maxf(b, deepestBottom(c))
@@ -410,18 +427,41 @@ func (d *Doc) marginArea(ps *css.PageStyle, name string) (x, y, w, h float64, ok
 // counters, in page coordinates.
 func (d *Doc) layoutMarginBoxes(ps *css.PageStyle) []*Fragment {
 	var out []*Fragment
+	// A lone box along an edge takes the whole edge (measured: a single
+	// @top-right with text-align: left starts at the content's left).
+	edgeCount := map[string]int{}
+	for name, mst := range ps.MarginBoxes {
+		if mst != nil && mst.ContentSet && len(mst.Content) > 0 {
+			edgeCount[edgeOf(name)]++
+		}
+	}
 	for name, mst := range ps.MarginBoxes {
 		x, y, w, h, ok := d.marginArea(ps, name)
 		if !ok {
 			continue
 		}
+		if edge := edgeOf(name); (edge == "top" || edge == "bottom") && edgeCount[edge] == 1 {
+			x, w = ps.Margin[css.Left], ps.Width-ps.Margin[css.Left]-ps.Margin[css.Right]
+		}
 		box := d.marginBoxContent(mst)
 		if box == nil {
 			continue
 		}
+		// A box's own text-align and vertical-align (CSS Paged Media
+		// §7.2): left, center and right boxes align that way, side boxes
+		// centre and sit at their top, middle or bottom, corner boxes
+		// align towards the content.
+		if box.Style.TextAlign == css.AlignStart {
+			box.Style.TextAlign = marginBoxAlign(name)
+		}
+		if box.Style.VerticalAlign == css.VAlignBaseline {
+			box.Style.VerticalAlign = marginBoxVAlign(name)
+		}
+		// Margins move the box's edges: a negative margin-right lets a
+		// right-aligned running head reach into the margin (measured).
 		e := resolveEdges(box.Style, w)
 		P := &margins{}
-		frag := d.layoutBlockBox(box, x, y, w, h, true, nil, nil, P, layoutOpts{forceW: w - e.bpHorizontal(), forceH: -1})
+		frag := d.layoutBlockBox(box, x, y, w, h, true, nil, nil, P, layoutOpts{forceW: w - e.horizontal(), forceH: -1})
 		// Vertical alignment inside the margin area: middle by default.
 		total := frag.H + e.margin[css.Top] + e.margin[css.Bottom]
 		dy := 0.0
@@ -590,4 +630,52 @@ func itoa(i int64) string {
 		i /= 10
 	}
 	return string(buf[n:])
+}
+
+// hasTopMarginBox reports whether a page has a @top-left, @top-center or
+// @top-right box with generated content.
+func hasTopMarginBox(ps *css.PageStyle) bool {
+	for _, name := range []string{"top-left", "top-center", "top-right"} {
+		if mst := ps.MarginBoxes[name]; mst != nil && mst.ContentSet && len(mst.Content) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// edgeOf names the page edge a margin box sits on.
+func edgeOf(name string) string {
+	switch {
+	case strings.HasSuffix(name, "-corner"):
+		return "corner"
+	case strings.HasPrefix(name, "top-"):
+		return "top"
+	case strings.HasPrefix(name, "bottom-"):
+		return "bottom"
+	case strings.HasPrefix(name, "left-"):
+		return "left"
+	case strings.HasPrefix(name, "right-"):
+		return "right"
+	}
+	return name
+}
+
+func marginBoxAlign(name string) css.TextAlign {
+	switch name {
+	case "top-center", "bottom-center", "left-top", "left-middle", "left-bottom", "right-top", "right-middle", "right-bottom":
+		return css.AlignCenter
+	case "top-right", "bottom-right", "top-left-corner", "bottom-left-corner":
+		return css.AlignRight
+	}
+	return css.AlignLeft
+}
+
+func marginBoxVAlign(name string) css.VerticalAlign {
+	switch name {
+	case "left-top", "right-top":
+		return css.VAlignTop
+	case "left-bottom", "right-bottom":
+		return css.VAlignBottom
+	}
+	return css.VAlignMiddle
 }

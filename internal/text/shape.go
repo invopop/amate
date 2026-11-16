@@ -1,6 +1,7 @@
 package text
 
 import (
+	"sort"
 	"unicode"
 
 	"github.com/go-text/typesetting/di"
@@ -88,13 +89,22 @@ func (f *Fonts) Shape(it Item) []Run {
 	}
 	// The reference shapes each unbreakable segment on its own, so no kerning
 	// (or ligature) applies across a line-break opportunity: "L-T" keeps
-	// the L- pair but not the -T one. Split runs at the opportunities.
+	// the L- pair but not the -T one. Split runs at the opportunities, and
+	// before a run of spaces too: a space keeps its full advance after a
+	// letter it has a kerning pair with (measured: "A x" in Liberation
+	// Sans, where the font kerns A and space).
 	var brk []int
 	for _, b := range Breaks(it.Text) {
 		if b.Pos > 0 && b.Pos < len(it.Text) {
 			brk = append(brk, b.Pos)
 		}
 	}
+	for i := 1; i < len(it.Text); i++ {
+		if it.Text[i] == ' ' && it.Text[i-1] != ' ' {
+			brk = append(brk, i)
+		}
+	}
+	sort.Ints(brk)
 	for _, br := range spans {
 		for _, fr := range f.faceRuns(it.Text, br.start, br.end, primary, it) {
 			for _, sr := range scriptRuns(it.Text, fr.start, fr.end) {
@@ -313,6 +323,9 @@ func fixedToFloat(v fixed.Int26_6) float64 { return float64(v) / 64 }
 type Break struct {
 	Pos       int
 	Mandatory bool
+	// Hyphen marks an opportunity inside a word (a soft hyphen, or a
+	// hyphenation point): a line ending there shows a hyphen.
+	Hyphen bool
 }
 
 // Breaks returns the UAX#14 break opportunities of a paragraph.
@@ -330,9 +343,46 @@ func Breaks(text []rune) []Break {
 		if end == len(text) && (len(text) == 0 || text[len(text)-1] != '\n') {
 			mandatory = false
 		}
-		out = append(out, Break{Pos: end, Mandatory: mandatory})
+		// A break right after a soft hyphen shows a hyphen when taken.
+		out = append(out, Break{Pos: end, Mandatory: mandatory, Hyphen: end > 0 && text[end-1] == '\u00ad'})
 	}
 	return tailorBreaks(text, out)
+}
+
+// Hyphenate adds the hyphenation points of the words in text[from:to]
+// to the break opportunities. Words are runs of letters; a point is a
+// Hyphen break before the letter it precedes.
+func Hyphenate(breaks []Break, text []rune, from, to int, h *Hyphenator) []Break {
+	if h == nil {
+		return breaks
+	}
+	have := map[int]bool{}
+	for _, b := range breaks {
+		have[b.Pos] = true
+	}
+	added := false
+	for i := from; i < to; {
+		if !unicode.IsLetter(text[i]) {
+			i++
+			continue
+		}
+		j := i
+		for j < to && unicode.IsLetter(text[j]) {
+			j++
+		}
+		for _, p := range h.Points(text[i:j]) {
+			if !have[i+p] {
+				breaks = append(breaks, Break{Pos: i + p, Hyphen: true})
+				have[i+p] = true
+				added = true
+			}
+		}
+		i = j
+	}
+	if added {
+		sort.Slice(breaks, func(a, b int) bool { return breaks[a].Pos < breaks[b].Pos })
+	}
+	return breaks
 }
 
 // Graphemes returns the start index of every grapheme cluster plus the

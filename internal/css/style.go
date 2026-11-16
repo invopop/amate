@@ -12,6 +12,19 @@ type Style struct {
 	PageName       string
 	PageGroupStart bool
 	Float          Float
+	// MarginOutside and MarginInside (`margin-outside`, `margin-inside`)
+	// replace the right or left margin depending on the page side the box
+	// lands on; the Set flags say they were given.
+	MarginOutside, MarginInside       Value
+	MarginOutsideSet, MarginInsideSet bool
+	// PageFloat marks `float: page top | bottom`, a page float even inside
+	// columns.
+	PageFloat bool
+	// FootnoteInside is `footnote-style-position: inside`: the footnote
+	// marker starts the first line instead of hanging left of it.
+	FootnoteInside bool
+	// ColumnFloat marks `float: column top | bottom | footnote`.
+	ColumnFloat bool
 	// FloatDeferPage is the 0-based page a page float is deferred to
 	// (-prince-float-defer-page), or -1.
 	FloatDeferPage int
@@ -46,6 +59,14 @@ type Style struct {
 	FontWeight int
 	FontStyle  FontStyle
 	LineHeight Value // Auto = normal, Number = multiple, Length = points
+	// Hyphens says where words may break with a hyphen.
+	Hyphens Hyphens
+	// FontVariantCaps is `font-variant: small-caps`, synthesised from
+	// capitals at 80% of the size (measured against the reference).
+	FontVariantCaps bool
+	// LineHeightNone is the reference's `line-height: none`: the inline box
+	// contributes nothing to the height of its line (footnote calls).
+	LineHeightNone bool
 
 	TextAlign           TextAlign
 	TextTransform       TextTransform
@@ -170,6 +191,9 @@ func inheritFrom(parent *Style) *Style {
 	st.FontWeight = parent.FontWeight
 	st.FontStyle = parent.FontStyle
 	st.LineHeight = parent.LineHeight
+	st.LineHeightNone = parent.LineHeightNone
+	st.FontVariantCaps = parent.FontVariantCaps
+	st.Hyphens = parent.Hyphens
 	st.TextAlign = parent.TextAlign
 	st.TextTransform = parent.TextTransform
 	st.PageName = parent.PageName

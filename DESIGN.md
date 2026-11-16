@@ -136,6 +136,52 @@ production renderer image and is mirrored in the code noted.
 - Generated content with `display: table` (the classic clearfix) is an
   empty block that honours `clear`; `width: max-content | min-content |
   fit-content` and `height: fit-content` size on the intrinsic widths.
+- **`vertical-align: super` raises by half the parent font's ascent and
+  `sub` lowers by half its descent** (two fonts, two sizes measured), the
+  raised box growing the line as CSS says; **`line-height: none`** (a
+  reference extension used on footnote calls) keeps an inline box out of
+  the line's height altogether (`buildLine`, `baselineShift`).
+- **No kerning across a space**: the reference shapes "A x" with the
+  space at its full advance although the font kerns A and space. Words
+  and the spaces after them are shaped apart (`text.Shape`).
+- **Top floats push earlier content down**: `float: top` met with content
+  above it on the page (or column) goes to the top of that page when
+  everything still fits, the content moving below it; otherwise it starts
+  the next page. Inside columns `top` means the column; `float: page top`
+  spans the columns at the page top. Moving content takes another layout
+  round with the space reserved (`floatPlan`, `topFloat`).
+- **Margins are truncated after a forced break** as well as before it,
+  on the element with the break and on its first child alike; **the first
+  page's top margin is truncated unless the page has a `@top-left`,
+  `@top-center` or `@top-right` box with content** (then it is kept).
+- **Collapsed table borders**: the border on each horizontal grid line is
+  the widest of those meeting there, a row is that border plus its
+  content (the content a full border below the line), and the last line
+  closes the table; rows and the table collapse their own borders into
+  the lines. A row still has to fit on its page together with the line
+  below it. `thin`, `medium` and `thick` are 0.5625, 1.6875 and
+  2.8125 pt.
+- **`font-variant: small-caps` is synthesised**: lowercase letters become
+  capitals at 80% of the size, spaces keep their width, and the smaller
+  letters add nothing to the line height.
+- **Hyphenation** uses Liang's patterns with two letters kept on each side
+  of the hyphen ("late-ly", "re-ceptors"), English when the document
+  names no language, and without the pattern files' exception lists (the
+  reference leaves "table" whole and breaks "ca-ble", which is what the
+  patterns alone give).
+- **Footnotes**: the default marker is `counter(footnote) ". "` at full
+  size hanging outside the footnote text (`footnote-style-position:
+  inside` starts the text with it), the call is superscript at 83% with
+  no line height, an element's own `counter-increment: footnote` does
+  not count twice, and the area's `@footnotes` edges apply per page.
+- **Page margin boxes**: a lone box along the top or bottom edge takes
+  the whole edge; left, center and right boxes align their text that way,
+  side boxes centre and sit at their top, middle or bottom, corner boxes
+  align towards the content; a box's margins move its edges, so
+  `margin-right: -60mm` on `@top-right` lets a running head reach into
+  the margin.
+- A `column-span: all` element is a formatting-context root: its
+  children's margins do not collapse through it.
 
 ## Paged-media features beyond gobl.html
 
@@ -155,7 +201,8 @@ reference PDF:
   blank page when needed. A forced break on a page that holds no content
   yet (only ancestors' top edges) takes effect in place, and margins
   before a forced break are truncated while those after it are kept
-  (CSS Fragmentation §5.2).
+  (CSS Fragmentation §5.2); measured since: margins after a forced break
+  are truncated too, see above.
 - **Running strings**: `string-set` with `content()`, strings, counters
   and `attr()`; `string(name, start | first | last | first-except)` in
   margin boxes, resolved per page like page counters. `<title>` assigns
@@ -183,15 +230,54 @@ reference PDF:
   content is laid out in a column-wide strip that an inner pager cuts at
   the column heights (what is left of the current page, then whole
   pages); every fragment is then moved to its column, and content that
-  fits the first page's columns is balanced. Column rules, column floats
-  and `break-inside: avoid-column` are not implemented.
+  fits on the last page of the columns is balanced (a trial that cuts a
+  column shorter than a line is rejected). `float: column top | bottom`
+  and `float: column footnote` work on the column. Column rules and
+  `break-inside: avoid-column` are not implemented.
 - Margin box shorthands `@top`, `@bottom`, `@left`, `@right`.
 
-Not implemented from those samples: footnotes (`float: footnote`,
-`@footnotes`), hyphenation, `float: outside | inside` and
-`margin-outside`, named flows (`flow-into`/`flow()`), CSS grid, MathML,
-`transform` on HTML boxes, the fonts the reference ships with, crop marks
-and bleed.
+- **Footnotes** (`internal/layout/footnote.go`): `float: footnote` (and
+  the older `position: footnote` / `display: prince-footnote`) turns the
+  element into a call in the text (`::footnote-call`) and a body opened
+  by `::footnote-marker` in the page's footnote area, styled by
+  `@footnotes`; the area grows from the page bottom as lines with calls
+  are placed, and a line whose footnote no longer fits moves to the next
+  page with it. `float: column footnote` uses the call's column.
+- **Page-side layout**: `float: outside | inside`, `margin-outside` /
+  `margin-inside` and `text-align: inside | outside` resolve against the
+  page the box lands on (left pages are the even-numbered ones of the
+  sequence), on `@footnotes` too; the painter no longer clips the flow to
+  the content box's width, so boxes with negative outside margins reach
+  into the side margins as the reference lets them.
+- **Keep with next**: `break-after: avoid` (the user agent sets it on
+  headings) moves a block to the next page or column when the first line
+  of the next block would not fit under it.
+- **Counters** follow CSS Lists 3 scoping (`assignCounters`): a reset
+  creates an instance shared with the element's following siblings and
+  nested inside an ancestor's, so `counters(section, ".")` numbers nested
+  sections "3.1"; `counter-reset: none` and `counter-increment: none`
+  clear.
+- `@prince-quirks line-height-12`: normal line height is 1.2 times the
+  font size.
+
+Not implemented from those samples: named flows (`flow-into`/`flow()`),
+CSS grid, MathML, `transform` on HTML boxes, the fonts the reference
+ships with, crop marks and bleed, column rules.
+
+## Text
+
+`hyphens: auto` adds hyphenation points to the words of a text item
+(`text.Hyphenate`): Liang's algorithm over the TeX patterns bundled in
+`internal/text/hyph` (English, German, French, Spanish, Portuguese,
+Italian, Dutch; each file keeps its licence header), picked by the
+document's language (`<html lang>`), English when none. A segment ending
+at a hyphenation point must leave room for the hyphen; a line that ends
+there shows the font's "-". Soft hyphens (U+00AD) break the same way
+under `hyphens: manual`, the default; `hyphens: none` turns both off.
+
+`font-variant: small-caps` splits a text item into runs
+(`smallCapsItems`): lowercase letters are set as capitals at 80% of the
+size with no contribution to the line height, the rest keeps the style.
 
 ## Scripting
 

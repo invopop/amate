@@ -127,6 +127,8 @@ type Stylesheet struct {
 	// Imports lists the @import targets whose media applies, in order;
 	// their rules precede this sheet's in the cascade.
 	Imports []string
+	// Quirks lists the `@prince-quirks` names the sheet asks for.
+	Quirks []string
 }
 
 // Media decides whether an @media prelude applies. Nil means PrintMedia.
@@ -304,7 +306,7 @@ func (st *parser) run(p *tcss.Parser) error {
 				f.face = &FontFace{Weight: [2]int{400, 400}}
 			case "prince-overlay":
 				f.kind = "overlay"
-			case "top", "bottom", "left", "right",
+			case "top", "bottom", "left", "right", "footnotes",
 				"top-left-corner", "top-left", "top-center", "top-right", "top-right-corner",
 				"bottom-left-corner", "bottom-left", "bottom-center", "bottom-right", "bottom-right-corner",
 				"left-top", "left-middle", "left-bottom", "right-top", "right-middle", "right-bottom":
@@ -321,6 +323,9 @@ func (st *parser) run(p *tcss.Parser) error {
 				}
 			case "charset", "namespace":
 				f.accept = false
+			case "prince-quirks":
+				f.accept = false
+				st.sheet.Quirks = append(st.sheet.Quirks, strings.Fields(strings.ToLower(prelude))...)
 			}
 			if gt == tcss.AtRuleGrammar {
 				// Statement at-rule without a block (e.g. @import): nothing to keep.
@@ -569,7 +574,7 @@ func parseSelectors(text string) []Selector {
 		}
 		pseudo := ""
 		lower := strings.ToLower(part)
-		for _, pe := range []string{"::before", "::after", ":before", ":after", "::marker"} {
+		for _, pe := range []string{"::before", "::after", ":before", ":after", "::marker", "::footnote-call", "::footnote-marker"} {
 			if strings.HasSuffix(lower, pe) {
 				pseudo = strings.TrimLeft(pe, ":")
 				part = strings.TrimSpace(part[:len(part)-len(pe)])

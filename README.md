@@ -30,9 +30,12 @@ github-markdown-css) render legibly too, and the reference renderer's own
 sample documents drove the paged-media features: `:first`/`:left`/`:right`
 and named pages, running strings (`string-set`), cross-references
 (`target-counter`), page floats, absolute positioning, background images
-and multi-column layout. Footnotes, hyphenation, named flows, CSS grid,
-`box-shadow`, gradients, `transform` on boxes, emoji and form controls are
-the gaps that remain; `DESIGN.md` lists them.
+and multi-column layout, footnotes (`float: footnote`, `@footnotes`,
+column footnotes), hyphenation (bundled patterns for seven languages),
+page-side layout (`float: outside`, `margin-outside`), top floats that
+push content down, synthesised small caps and CSS counter scoping. Named
+flows, CSS grid, `box-shadow`, gradients, `transform` on boxes, emoji and
+form controls are the gaps that remain; `DESIGN.md` lists them.
 
 Not done yet: full PDF/A-3a semantic tagging (the structure tree is one
 paragraph per line), and the pdf.go integration. See

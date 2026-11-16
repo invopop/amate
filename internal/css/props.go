@@ -10,6 +10,10 @@ type ctx struct {
 	fontSize     float64 // of the element being computed
 	rootFontSize float64
 	parentFont   float64
+	// sizeFixed is set once the font size is final: the main pass applies
+	// font and font-size again for their other longhands without moving
+	// the size that em lengths resolve against.
+	sizeFixed bool
 }
 
 // length converts one token to a Value. pct allows percentages; autoWords
@@ -154,12 +158,14 @@ func borderStyleWord(t Token) (BorderStyle, bool) {
 func (c *ctx) borderWidth(t Token) (float64, bool) {
 	if t.Type == TokIdent {
 		switch strings.ToLower(t.Text) {
+		// Measured against the reference: three quarters of a browser's
+		// 1px, 3px and 5px.
 		case "thin":
-			return 0.75, true
+			return 0.5625, true
 		case "medium":
-			return 2.25, true
+			return 1.6875, true
 		case "thick":
-			return 3.75, true
+			return 2.8125, true
 		}
 		return 0, false
 	}
@@ -203,6 +209,14 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 	case "display":
 		st.Display = parseDisplay(v)
 	case "position":
+		if word == "footnote" {
+			// The older footnote syntax.
+			st.Float = FloatFootnote
+			return
+		}
+		if word == "prince-footnote" || word == "-prince-footnote" {
+			word = "block"
+		}
 		switch word {
 		case "static":
 			st.Position = PositionStatic
@@ -218,18 +232,36 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 			st.Running = t.Args[0].Text
 		}
 	case "float":
-		switch word {
-		case "none":
-			st.Float = FloatNone
-		case "left", "inline-start":
-			st.Float = FloatLeft
-		case "right", "inline-end":
-			st.Float = FloatRight
-		case "top":
-			st.Float = FloatTop
-		case "bottom":
-			st.Float = FloatBottom
+		st.ColumnFloat, st.PageFloat = false, false
+		for _, tk := range v {
+			if tk.Type != TokIdent {
+				continue
+			}
+			switch strings.ToLower(tk.Text) {
+			case "none":
+				st.Float = FloatNone
+			case "left", "inline-start":
+				st.Float = FloatLeft
+			case "right", "inline-end":
+				st.Float = FloatRight
+			case "top":
+				st.Float = FloatTop
+			case "bottom":
+				st.Float = FloatBottom
+			case "footnote":
+				st.Float = FloatFootnote
+			case "outside":
+				st.Float = FloatOutside
+			case "inside":
+				st.Float = FloatInside
+			case "column":
+				st.ColumnFloat = true
+			case "page":
+				st.PageFloat = true
+			}
 		}
+	case "footnote-style-position", "-prince-footnote-style-position":
+		st.FootnoteInside = word == "inside"
 	case "-prince-float-defer-page":
 		st.FloatDeferPage = -1
 		if t.Type == TokNumber && t.Num >= 0 {
@@ -294,6 +326,14 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 			st.Margin = sides(vals)
 		} else {
 			st.Padding = sides(vals)
+		}
+	case "margin-outside", "margin-inside", "-prince-margin-outside", "-prince-margin-inside":
+		if val, ok := c.length(t, true, "auto"); ok {
+			if strings.HasSuffix(name, "outside") {
+				st.MarginOutside, st.MarginOutsideSet = val, true
+			} else {
+				st.MarginInside, st.MarginInsideSet = val, true
+			}
 		}
 	case "margin-top", "margin-right", "margin-bottom", "margin-left":
 		if val, ok := c.length(t, true, "auto"); ok {
@@ -497,7 +537,7 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 	case "font-family":
 		st.FontFamily = parseFamilies(v)
 	case "font-size":
-		if fs, ok := c.fontSizeValue(v); ok {
+		if fs, ok := c.fontSizeValue(v); ok && !c.sizeFixed {
 			st.FontSize = fs
 			c.fontSize = fs
 		}
@@ -525,9 +565,21 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		}
 	case "font":
 		c.fontShorthand(st, v)
+	case "hyphens", "-prince-hyphens", "-webkit-hyphens":
+		switch word {
+		case "none":
+			st.Hyphens = HyphensNone
+		case "auto":
+			st.Hyphens = HyphensAuto
+		case "manual":
+			st.Hyphens = HyphensManual
+		}
+	case "font-variant", "font-variant-caps":
+		st.FontVariantCaps = word == "small-caps" || word == "all-small-caps"
 	case "line-height":
+		st.LineHeightNone = word == "none"
 		switch {
-		case word == "normal":
+		case word == "normal", word == "none":
 			st.LineHeight = Value{K: Auto}
 		case t.Type == TokNumber:
 			st.LineHeight = Num(t.Num)
@@ -552,6 +604,10 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 			st.TextAlign = AlignStart
 		case "end":
 			st.TextAlign = AlignEnd
+		case "inside":
+			st.TextAlign = AlignInside
+		case "outside":
+			st.TextAlign = AlignOutside
 		}
 	case "text-transform":
 		switch word {
@@ -1108,7 +1164,10 @@ func (c *ctx) fontSizeValue(v []Token) (float64, bool) {
 }
 
 func (c *ctx) fontShorthand(st *Style, v []Token) {
-	// [style || weight] size [/ line-height] family
+	// [style || variant || weight] size [/ line-height] family. The
+	// shorthand resets every font longhand it does not mention.
+	st.FontStyle, st.FontWeight, st.FontVariantCaps = FontNormal, 400, false
+	st.LineHeight, st.LineHeightNone = Value{K: Auto}, false
 	i := 0
 	for ; i < len(v); i++ {
 		tk := v[i]
@@ -1120,7 +1179,9 @@ func (c *ctx) fontShorthand(st *Style, v []Token) {
 			st.FontWeight = 700
 		case tk.Type == TokNumber && tk.Num >= 100 && tk.Num <= 900:
 			st.FontWeight = int(tk.Num)
-		case w == "normal" || w == "small-caps":
+		case w == "small-caps":
+			st.FontVariantCaps = true
+		case w == "normal":
 		default:
 			goto size
 		}
@@ -1129,7 +1190,7 @@ size:
 	if i >= len(v) {
 		return
 	}
-	if fs, ok := c.fontSizeValue(v[i:]); ok {
+	if fs, ok := c.fontSizeValue(v[i:]); ok && !c.sizeFixed {
 		st.FontSize = fs
 		c.fontSize = fs
 	}
@@ -1646,7 +1707,7 @@ func copyProp(dst, src *Style, name string) {
 	case "font-style":
 		dst.FontStyle = src.FontStyle
 	case "line-height":
-		dst.LineHeight = src.LineHeight
+		dst.LineHeight, dst.LineHeightNone = src.LineHeight, src.LineHeightNone
 	case "text-align":
 		dst.TextAlign = src.TextAlign
 	case "text-transform":

@@ -184,6 +184,9 @@ const (
 	FloatRight
 	FloatTop
 	FloatBottom
+	FloatFootnote // float: footnote: the box moves to the page's footnote area
+	FloatOutside  // float: outside: to the outer page margin side
+	FloatInside
 )
 
 // Clear values.
@@ -247,6 +250,18 @@ const (
 	AlignRight
 	AlignCenter
 	AlignJustify
+	AlignInside  // towards the binding edge: left on right pages
+	AlignOutside // towards the outer edge
+)
+
+// Hyphens is the `hyphens` property.
+type Hyphens uint8
+
+// Hyphens values.
+const (
+	HyphensManual Hyphens = iota // break at soft hyphens only
+	HyphensNone
+	HyphensAuto // and at the language's hyphenation points
 )
 
 // TextTransform values.

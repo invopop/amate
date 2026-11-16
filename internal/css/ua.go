@@ -51,6 +51,8 @@ small { font-size: 0.83em; }
 sub { vertical-align: sub; }
 sup { vertical-align: super; }
 sub, sup { font-size: 0.83em; }
+::footnote-call { content: counter(footnote); font-size: 83%; vertical-align: super; line-height: none; }
+::footnote-marker { content: counter(footnote) ". "; white-space: pre; }
 br { display: inline; }
 a[href] { text-decoration: underline; }
 center { text-align: center; }

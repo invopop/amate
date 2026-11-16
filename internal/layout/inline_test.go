@@ -66,3 +66,34 @@ func TestItalicRequestFlagsTextFrag(t *testing.T) {
 		t.Errorf("italic flags: plain=%v em=%v", plain.Text.Italic, em.Text.Italic)
 	}
 }
+
+// TestVerticalAlignShifts pins super and sub against the reference: the
+// baseline moves by half the parent font's ascent (4.525pt for Liberation
+// Sans at 10pt) or descent (1.06pt), the raised box grows the line as
+// CSS says, and `line-height: none` keeps a box out of the line's height.
+func TestVerticalAlignShifts(t *testing.T) {
+	r := layoutHTML(t, `<style>
+body { margin: 0; font-family: "Liberation Sans"; font-size: 10pt; line-height: 30pt }
+p { margin: 0 }
+.n { vertical-align: super; font-size: 2em; line-height: none }
+</style><p id="a">aaa<sup id="up">up</sup></p><p id="b">aaa<sub id="dn">dn</sub></p><p id="c">aaa<span id="nn" class="n">NN</span></p>`)
+	shift := func(p, id string) (float64, float64) {
+		ln := lines(byID(t, r, p))[0]
+		tf := findFrag(r, func(f *Fragment) bool {
+			return f.Text != nil && f.Box != nil && f.Box.Node != nil && f.Box.Node.Parent != nil && attr(f.Box.Node.Parent, "id") == id
+		})
+		if tf == nil {
+			t.Fatalf("no text fragment under #%s", id)
+		}
+		return ln.Y + ln.Baseline - (tf.Y + tf.Text.Baseline), ln.H
+	}
+	if s, h := shift("a", "up"); !near(s, 4.525) || !near(h, 33.94) {
+		t.Errorf("super: shift %.3f line %.2f, want 4.525 and 33.94", s, h)
+	}
+	if s, h := shift("b", "dn"); !near(s, -1.06) || !near(h, 31.65) {
+		t.Errorf("sub: shift %.3f line %.2f, want -1.06 and 31.65", s, h)
+	}
+	if s, h := shift("c", "nn"); !near(s, 4.525) || !near(h, 30) {
+		t.Errorf("line-height none: shift %.3f line %.2f, want 4.525 and 30", s, h)
+	}
+}

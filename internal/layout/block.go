@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/net/html"
+
 	"github.com/invopop/merino/internal/css"
 )
 
@@ -109,7 +111,20 @@ func (p *pager) limit(y float64) float64 {
 	if p.seq != nil {
 		l -= p.seq.reserves[p.seq.pageOf(y)]
 	}
+	if p.cols != nil {
+		l -= p.cols.reserveOf(p.cols.colOf(y))
+	}
 	return l
+}
+
+// reserveBottom keeps h points free at the bottom of page (or column) i.
+func (p *pager) reserveBottom(i int, h float64) {
+	switch {
+	case p.seq != nil:
+		p.seq.reserveBottom(i, h)
+	case p.cols != nil:
+		p.cols.reserve(i, h)
+	}
 }
 
 // usable is the height left for content on the page containing y.
@@ -133,6 +148,9 @@ func (p *pager) nextTop(y float64) float64 {
 func (p *pager) topReserve(y float64) float64 {
 	if p != nil && p.seq != nil {
 		return p.seq.topRes[p.seq.pageOf(y)]
+	}
+	if p != nil && p.cols != nil {
+		return p.cols.topRes[p.cols.colOf(y)]
 	}
 	return 0
 }
@@ -234,10 +252,14 @@ func (f *floatCtx) bottom() float64 {
 }
 
 // place lays out a float and positions it at or below y.
-func (f *floatCtx) place(d *Doc, b *Box, y, cbX, cbW float64) {
+func (f *floatCtx) place(d *Doc, b *Box, y, cbX, cbW float64, pg *pager) {
 	P := &margins{}
+	if pg.active() {
+		d.lastLeft = leftPageAt(pg, y)
+	}
+	right := floatsRight(b.Style, d.lastLeft)
 	frag := d.layoutBlockBox(b, cbX, y, cbW, 0, false, nil, nil, P, layoutOpts{forceW: -1, forceH: -1, shrink: true, avail: cbW})
-	e := resolveEdges(b.Style, cbW)
+	e := resolveEdges(sideStyle(b.Style, d.lastLeft), cbW)
 	outerW := frag.W + e.margin[css.Left] + e.margin[css.Right]
 	outerH := frag.H + e.margin[css.Top] + e.margin[css.Bottom]
 	fy := y
@@ -245,7 +267,7 @@ func (f *floatCtx) place(d *Doc, b *Box, y, cbX, cbW float64) {
 	for i := 0; i < 50; i++ {
 		l, r := f.available(fy, maxf(outerH, 0.01), cbX, cbW)
 		if r-l >= outerW-0.01 || l == cbX && r == cbX+cbW {
-			if b.Style.Float == css.FloatRight {
+			if right {
 				fx = r - outerW
 			} else {
 				fx = l
@@ -266,7 +288,8 @@ func (f *floatCtx) place(d *Doc, b *Box, y, cbX, cbW float64) {
 		fy = next
 	}
 	shiftFragment(frag, fx+e.margin[css.Left]-frag.X, fy+e.margin[css.Top]-frag.Y)
-	f.rects = append(f.rects, floatRect{x: fx, y: fy, w: outerW, h: outerH, left: b.Style.Float != css.FloatRight})
+	frag.OutOfFlow = true
+	f.rects = append(f.rects, floatRect{x: fx, y: fy, w: outerW, h: outerH, left: !right})
 	f.frags = append(f.frags, frag)
 }
 
@@ -284,6 +307,16 @@ type layoutOpts struct {
 // content left edge; y is the flow position before the box's top margin
 // (pending margins in P).
 func (d *Doc) layoutBlockBox(b *Box, x, y, cbW, cbH float64, cbHKnown bool, fl *floatCtx, pg *pager, P *margins, o layoutOpts) *Fragment {
+	if pg.active() {
+		d.lastLeft = leftPageAt(pg, y)
+	}
+	if b.Style.MarginOutsideSet || b.Style.MarginInsideSet {
+		// margin-outside / margin-inside name a side by the page the box
+		// lands on; resolve them for this layout of the box.
+		orig := b.Style
+		b.Style = sideStyle(orig, d.lastLeft)
+		defer func() { b.Style = orig }()
+	}
 	if pg != nil {
 		if pb := bottomEdge(b, cbW); pb > 0 {
 			pg.reserve += pb
@@ -356,6 +389,7 @@ func (d *Doc) placeAbs(ab *Box, x, y, w, h float64) *Fragment {
 		fy = y + h - st.Bottom.Resolve(h, 0) - frag.H - ae.margin[css.Bottom]
 	}
 	shiftFragment(frag, fx-frag.X, fy-frag.Y)
+	frag.OutOfFlow = true
 	return frag
 }
 
@@ -425,7 +459,7 @@ func (d *Doc) usedWidth(b *Box, e *edges, cbW float64, o layoutOpts) float64 {
 func isBFCRoot(b *Box, o layoutOpts) bool {
 	st := b.Style
 	return b.Kind != BlockBox || st.Overflow != css.OverflowVisible || st.Float != css.FloatNone ||
-		st.Display == css.DisplayInlineBlock || o.shrink || st.Position == css.PositionRunning
+		st.Display == css.DisplayInlineBlock || o.shrink || st.Position == css.PositionRunning || st.ColumnSpan
 }
 
 // needsAtomic reports boxes that must not be split across pages. Flex
@@ -486,6 +520,7 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 
 	if hasInlineChildren(b) {
 		// Inline content: lines resolve pending margins.
+		pending := *P
 		if !resolved {
 			by = y + P.value()
 			P.reset()
@@ -500,8 +535,10 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 		contentBottom = contentY + h
 		hasContent = len(lines) > 0 || hasTopBP || hasBottomBP || fh > 0 || minH > 0
 		if !hasContent {
-			// Whitespace-only content: behaves as empty.
+			// Whitespace-only content (perhaps around a float): behaves as
+			// empty, and the margin it would have resolved stays pending.
 			resolved = false
+			*P = pending
 		}
 	} else if len(b.Children) > 0 {
 		childP := P
@@ -513,14 +550,14 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 			curY = by + e.border[css.Top] + e.padding[css.Top]
 		}
 		innerKnown := fh >= 0
-		for _, c := range b.Children {
-			if c.Style.Float == css.FloatLeft || c.Style.Float == css.FloatRight {
+		for i, c := range b.Children {
+			if isSideFloat(c.Style) {
 				fy := curY + childP.value()
-				cfl.place(d, c, fy, contentX, cw)
+				cfl.place(d, c, fy, contentX, cw, pg)
 				continue
 			}
 			if c.Style.Float == css.FloatTop || c.Style.Float == css.FloatBottom {
-				if pg == nil || pg.seq == nil {
+				if pg == nil || !pg.active() {
 					continue
 				}
 				if cf := d.pageFloat(c, pg, &curY, childP, contentX, cw, fh, innerKnown); cf != nil {
@@ -545,7 +582,10 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 				// Margins before a forced break are truncated (CSS Fragmentation
 				// §5.2), so the break is measured from the content so far.
 				if ny, ok := d.pageBreakBefore(c, pg, curY); ok {
-					childP.reset()
+					// The margin at the top of the new page is truncated too
+					// (measured: on the element with the break and on its
+					// first child alike).
+					*childP = margins{truncate: true}
 					curY = ny
 					if !resolved {
 						by = curY
@@ -575,6 +615,20 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 					cf = d.layoutBlockBox(c, contentX, ny, cw, fh, innerKnown, cfl, pg, childP, layoutOpts{forceW: -1, forceH: -1, noTopMargin: true})
 				}
 			}
+			if pg.active() && c.Style.BreakAfter == css.BreakAvoid && cf.Y > pg.flowTop(cf.Y)+0.01 {
+				// Keep with the next block: when its first line would not
+				// fit under this one, this one moves to the next page or
+				// column with it.
+				if nx := nextInFlow(b.Children[i+1:]); nx != nil {
+					need := cf.Y + cf.H + childP.value() + d.lineHeight(nx.Style)
+					if need > pg.limit(cf.Y)+0.01 {
+						cfl.restore(mark)
+						*childP = saved
+						childP.reset()
+						cf = d.layoutBlockBox(c, contentX, pg.nextTop(cf.Y), cw, fh, innerKnown, cfl, pg, childP, layoutOpts{forceW: -1, forceH: -1, noTopMargin: true})
+					}
+				}
+			}
 			frag.Children = append(frag.Children, cf)
 			if cf.H == 0 && cf.selfCollapsing {
 				continue
@@ -586,8 +640,9 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 			curY = cf.Y + cf.H
 			if c.Style.BreakAfter == css.BreakPage && pg != nil {
 				curY += childP.value()
-				childP.reset()
 				curY = pg.nextTop(curY)
+				// The margin at the top of the new page is truncated.
+				*childP = margins{truncate: true}
 			}
 		}
 		if resolved {
@@ -827,84 +882,87 @@ func lastBaseline(f *Fragment) (float64, bool) {
 // assignCounters resolves static counters (everything but page/pages) in
 // document order, writing the text into counter boxes.
 func assignCounters(root *Box) map[string]*Box {
-	vals := map[string]int{}
 	ids := map[string]*Box{}
 	var targets []*Box
-	var walk func(b *Box)
-	walk = func(b *Box) {
+	footnotes := 0
+	// walk numbers b with the counter instances in scope at its start and
+	// returns the instances b's own resets created, which stay in scope
+	// for its following siblings (CSS Lists 3 §4.2).
+	var walk func(b *Box, scope []*counterInst) []*counterInst
+	walk = func(b *Box, scope []*counterInst) []*counterInst {
 		st := b.Style
-		var restore []struct {
-			name string
-			v    int
-			had  bool
-		}
+		var created []*counterInst
 		if b.Kind != TextBox {
+			if b.Footnote != nil {
+				footnotes++
+				b.Footnote.FootnoteNo = footnotes
+				defer walk(b.Footnote, scope)
+			}
 			resets := st.CounterReset
 			if b.Tag() == "ol" || b.Tag() == "ul" {
 				resets = append([]css.CounterOp{{Name: "list-item", Value: 0}}, resets...)
 			}
 			for _, op := range resets {
-				v, had := vals[op.Name]
-				restore = append(restore, struct {
-					name string
-					v    int
-					had  bool
-				}{op.Name, v, had})
-				vals[op.Name] = op.Value
+				if op.Name == "page" || op.Name == "pages" || op.Name == "footnote" {
+					continue
+				}
+				in := &counterInst{name: op.Name, value: op.Value, origin: b}
+				scope = instantiate(scope, in, b)
+				created = append(created, in)
 			}
 			incs := st.CounterIncrement
 			if st.Display == css.DisplayListItem {
 				incs = append([]css.CounterOp{{Name: "list-item", Value: 1}}, incs...)
 			}
 			for _, op := range incs {
-				if op.Name == "page" || op.Name == "pages" {
+				if op.Name == "page" || op.Name == "pages" || op.Name == "footnote" {
 					continue
 				}
-				vals[op.Name] += op.Value
+				if in := innermost(scope, op.Name); in != nil {
+					in.value += op.Value
+					continue
+				}
+				// No instance in scope: as if reset to 0 here, then incremented.
+				in := &counterInst{name: op.Name, value: op.Value, origin: b}
+				scope = append(scope, in)
+				created = append(created, in)
 			}
 			if b.Node != nil {
 				if id := attr(b.Node, "id"); id != "" {
 					ids[id] = b
-					b.Counters = make(map[string]int, len(vals))
-					for k, v := range vals {
-						b.Counters[k] = v
+					b.Counters = map[string]int{}
+					for _, in := range scope {
+						b.Counters[in.name] = in.value
 					}
 				}
 			}
 			if len(st.StringSet) > 0 {
 				b.Strings = b.Strings[:0]
 				for _, ss := range st.StringSet {
-					b.Strings = append(b.Strings, contentValue(b, ss.Content, vals))
+					b.Strings = append(b.Strings, contentValue(b, ss.Content, scope))
 				}
 			}
 		}
 		if b.Kind == TextBox && strings.HasPrefix(b.Pseudo, "target:") {
 			targets = append(targets, b)
 		}
-		if b.Kind == TextBox && strings.HasPrefix(b.Pseudo, "counter:") {
-			parts := strings.SplitN(b.Pseudo, ":", 3)
+		if b.Kind == TextBox && (strings.HasPrefix(b.Pseudo, "counter:") || strings.HasPrefix(b.Pseudo, "counters:")) {
+			parts := strings.SplitN(b.Pseudo, ":", 4)
 			name := parts[1]
-			if name != "page" && name != "pages" {
-				style := "decimal"
-				if len(parts) > 2 {
-					style = parts[2]
-				}
-				b.Text = []rune(formatCounter(vals[name], style))
+			if name == "footnote" {
+				b.Text = []rune(formatCounter(footnotes, styleOf(parts)))
+			} else if name != "page" && name != "pages" {
+				b.Text = []rune(counterString(scope, parts))
 			}
 		}
+		view := scope
 		for _, c := range b.Children {
-			walk(c)
+			// A child's own counters stay in scope for its later siblings.
+			view = append(view, walk(c, view)...)
 		}
-		for i := len(restore) - 1; i >= 0; i-- {
-			r := restore[i]
-			if r.had {
-				vals[r.name] = r.v
-			} else {
-				delete(vals, r.name)
-			}
-		}
+		return created
 	}
-	walk(root)
+	walk(root, nil)
 	// Cross-references to element counters read the snapshot taken at the
 	// target; page numbers are filled in by the layout passes.
 	for _, b := range targets {
@@ -919,9 +977,73 @@ func assignCounters(root *Box) map[string]*Box {
 	return ids
 }
 
+// counterInst is one instance of a counter: created by a reset on origin,
+// in scope for origin, its descendants and its following siblings.
+type counterInst struct {
+	name   string
+	value  int
+	origin *Box
+}
+
+// instantiate adds a new instance to a scope: it replaces one the element
+// or a previous sibling created, and nests inside one an ancestor created.
+func instantiate(scope []*counterInst, in *counterInst, b *Box) []*counterInst {
+	out := make([]*counterInst, 0, len(scope)+1)
+	for _, o := range scope {
+		if o.name == in.name && (o.origin == b || o.origin.Parent == b.Parent) {
+			continue
+		}
+		out = append(out, o)
+	}
+	return append(out, in)
+}
+
+// innermost returns the instance of a counter created last, if any.
+func innermost(scope []*counterInst, name string) *counterInst {
+	for i := len(scope) - 1; i >= 0; i-- {
+		if scope[i].name == name {
+			return scope[i]
+		}
+	}
+	return nil
+}
+
+func styleOf(parts []string) string {
+	if len(parts) > 2 && parts[2] != "" {
+		return parts[2]
+	}
+	return "decimal"
+}
+
+// counterString formats counter(name, style) or counters(name, sep, style)
+// from a pseudo name split into its parts.
+func counterString(scope []*counterInst, parts []string) string {
+	name, style := parts[1], styleOf(parts)
+	if parts[0] == "counters" {
+		sep := ""
+		if len(parts) > 3 {
+			sep = parts[3]
+		}
+		var vals []string
+		for _, in := range scope {
+			if in.name == name {
+				vals = append(vals, formatCounter(in.value, style))
+			}
+		}
+		if len(vals) == 0 {
+			return formatCounter(0, style)
+		}
+		return strings.Join(vals, sep)
+	}
+	if in := innermost(scope, name); in != nil {
+		return formatCounter(in.value, style)
+	}
+	return formatCounter(0, style)
+}
+
 // contentValue evaluates a string-set content list at a box with the
 // counter values in force there.
-func contentValue(b *Box, items []css.ContentItem, vals map[string]int) string {
+func contentValue(b *Box, items []css.ContentItem, scope []*counterInst) string {
 	var sb strings.Builder
 	for _, it := range items {
 		switch it.Kind {
@@ -930,7 +1052,9 @@ func contentValue(b *Box, items []css.ContentItem, vals map[string]int) string {
 		case css.ContentString:
 			sb.WriteString(it.Text)
 		case css.ContentCounter:
-			sb.WriteString(formatCounter(vals[it.Text], it.Style))
+			sb.WriteString(counterString(scope, []string{"counter", it.Text, it.Style}))
+		case css.ContentCounters:
+			sb.WriteString(counterString(scope, []string{"counters", it.Text, it.Style, it.Sep}))
 		case css.ContentAttr:
 			if b.Node != nil {
 				sb.WriteString(attr(b.Node, it.Text))
@@ -1107,7 +1231,7 @@ func (d *Doc) pageBreakBefore(c *Box, pg *pager, y float64) (float64, bool) {
 // the next page when it does not fit) and the page keeps that space.
 func (d *Doc) pageFloat(c *Box, pg *pager, curY *float64, childP *margins, contentX, cw, fh float64, innerKnown bool) *Fragment {
 	y0 := *curY + childP.value()
-	if n := c.Style.FloatDeferPage; n >= 0 {
+	if n := c.Style.FloatDeferPage; n >= 0 && pg.seq != nil {
 		// Deferred to a given page: placed at that page's top or bottom
 		// and the space kept free before the flow gets there.
 		pg.seq.ensure(n)
@@ -1127,14 +1251,7 @@ func (d *Doc) pageFloat(c *Box, pg *pager, curY *float64, childP *margins, conte
 		return cf
 	}
 	if c.Style.Float == css.FloatTop {
-		if math.Abs(y0-pg.top(y0)) > 0.01 {
-			y0 = pg.nextTop(y0)
-		}
-		childP.reset()
-		cf := d.layoutBlockBox(c, contentX, y0, cw, fh, innerKnown, &floatCtx{}, pg, childP, layoutOpts{forceW: -1, forceH: -1, noTopMargin: true})
-		*curY = cf.Y + cf.H
-		cf.Pinned, cf.Page = true, pg.pageOf(y0)
-		return cf
+		return d.topFloat(c, pg, curY, childP, contentX, cw, fh, innerKnown)
 	}
 	trial := d.layoutBlockBox(c, contentX, 0, cw, fh, innerKnown, &floatCtx{}, nil, &margins{}, layoutOpts{forceW: -1, forceH: -1})
 	e := resolveEdges(c.Style, cw)
@@ -1145,8 +1262,10 @@ func (d *Doc) pageFloat(c *Box, pg *pager, curY *float64, childP *margins, conte
 	}
 	fy := pg.limit(py) - h
 	cf := d.layoutBlockBox(c, contentX, fy, cw, fh, innerKnown, &floatCtx{}, nil, &margins{}, layoutOpts{forceW: -1, forceH: -1})
-	pg.seq.reserveBottom(pg.pageOf(fy), h)
-	cf.Pinned, cf.Page = true, pg.pageOf(fy)
+	pg.reserveBottom(pg.pageOf(fy), h)
+	if pg.seq != nil {
+		cf.Pinned, cf.Page = true, pg.pageOf(fy)
+	}
 	return cf
 }
 
@@ -1251,25 +1370,38 @@ func (d *Doc) layoutColumns(inner *Box, x0, y0, colW float64, n int, gap float64
 			first = outer.usable(y0)
 		}
 	}
-	lay := func(firstH float64) (*Fragment, *colSeq, float64) {
-		cs := &colSeq{outer: outer, n: n, base: y0, first: firstH, tops: []float64{y0}}
+	snap := d.snapshot(outer)
+	lay := func(lastPage int, lastH float64) (*Fragment, *colSeq, float64) {
+		d.restore(snap, outer)
+		cs := &colSeq{outer: outer, n: n, base: y0, first: first, tops: []float64{y0}, node: inner.Parent.Node,
+			topRes: d.floats.colRes[inner.Parent.Node], lastPage: lastPage, lastH: lastH,
+			x0: x0, width: float64(n)*colW + float64(n-1)*gap, colW: colW, gap: gap}
 		fl := &floatCtx{}
 		f := d.layoutBlockBox(inner, x0, y0, colW, 0, false, fl, &pager{cols: cs}, &margins{}, layoutOpts{forceW: -1, forceH: -1, inColumns: true})
 		f.Children = append(f.Children, fl.frags...)
 		return f, cs, maxf(f.Y+f.H, deepestBottom(f))
 	}
-	f, cs, end := lay(first)
-	if balance && cs.colOf(end-0.01) < n {
-		// Everything fits on this page: shorten the columns until the
-		// content just needs all of them.
-		target := math.Ceil((end - y0) / float64(n))
-		for i := 0; i < 8 && target < first; i++ {
-			f2, cs2, end2 := lay(target)
-			if cs2.colOf(end2-0.01) < n {
+	f, cs, end := lay(-1, 0)
+	if balance {
+		// The columns of the last page (the only one, or the last of
+		// several) are balanced: shorten them until the content just
+		// needs all of them.
+		p := cs.colOf(end-0.01) / n
+		full := cs.heightOf(p)
+		target := math.Ceil((end - cs.tops[p*n]) / float64(n))
+		accepted := false
+		for i := 0; i < 8 && target < full; i++ {
+			f2, cs2, end2 := lay(p, target)
+			if cs2.colOf(end2-0.01)/n == p && !cs2.overflows(f2) {
 				f, cs, end = f2, cs2, end2
+				accepted = true
 				break
 			}
 			target *= 1.15
+		}
+		if !accepted && target < full {
+			// Keep the unbalanced layout, and the float plan it made.
+			f, cs, end = lay(-1, 0)
 		}
 	}
 	cs.remap(f, colW+gap)
@@ -1286,11 +1418,32 @@ func (d *Doc) layoutColumns(inner *Box, x0, y0, colW float64, n int, gap float64
 // first page's columns are first high, later pages' as high as the page
 // leaves. tops[i] is the strip position where column i starts.
 type colSeq struct {
-	outer *pager
-	n     int
-	base  float64
-	first float64
-	tops  []float64
+	outer    *pager
+	n        int
+	base     float64
+	first    float64
+	tops     []float64
+	reserves map[int]float64 // space column floats took at the bottom of a column
+	topRes   map[int]float64 // space column floats took at the top of a column
+	node     *html.Node      // the multi-column container, the key of its reservations
+	// lastPage's columns are lastH high while they are being balanced.
+	lastPage int
+	lastH    float64
+	// Geometry: the container's content box starts at x0 and is width
+	// wide; columns are colW wide with gap between them.
+	x0, width, colW, gap float64
+}
+
+// colX is the left edge of column i.
+func (cs *colSeq) colX(i int) float64 { return cs.x0 + float64(i%cs.n)*(cs.colW+cs.gap) }
+
+func (cs *colSeq) reserveOf(i int) float64 { return cs.reserves[i] }
+
+func (cs *colSeq) reserve(i int, h float64) {
+	if cs.reserves == nil {
+		cs.reserves = map[int]float64{}
+	}
+	cs.reserves[i] += h
 }
 
 // pageTop is the real position of the top of page p's columns.
@@ -1302,10 +1455,13 @@ func (cs *colSeq) pageTop(p int) float64 {
 	for i := 0; i < p; i++ {
 		t = cs.outer.bottom(t)
 	}
-	return t
+	return t + cs.outer.topReserve(t)
 }
 
 func (cs *colSeq) heightOf(p int) float64 {
+	if p == cs.lastPage && cs.lastH > 0 {
+		return cs.lastH
+	}
 	if p == 0 {
 		return cs.first
 	}
@@ -1336,6 +1492,11 @@ func (cs *colSeq) colOf(y float64) int {
 func (cs *colSeq) remap(f *Fragment, pitch float64) {
 	var walk func(f *Fragment)
 	walk = func(f *Fragment) {
+		if f.Pinned {
+			// A page float spanning the columns is already in page
+			// coordinates.
+			return
+		}
 		i := cs.colOf(f.Y)
 		for _, c := range f.Children {
 			walk(c)
@@ -1374,4 +1535,361 @@ func spansColumns(c *Box) bool {
 		}
 	}
 	return true
+}
+
+// floatSlot names a page, or a column of a multi-column container, where
+// a top float asked for space.
+type floatSlot struct {
+	node *html.Node // the multi-column container; nil for a page
+	i    int        // page or column index
+}
+
+// slotOf is the page or column of strip position y.
+func (p *pager) slotOf(y float64) floatSlot {
+	if p.cols != nil {
+		return floatSlot{p.cols.node, p.cols.colOf(y)}
+	}
+	return floatSlot{nil, p.pageOf(y)}
+}
+
+// floatPlan carries, from one layout round to the next, the space top
+// floats take at the top of the page or column they were met on. The
+// last round is frozen: floats that still do not fit start the next page
+// or column rather than ask for more rounds.
+type floatPlan struct {
+	taken   map[*html.Node]floatReservation
+	pageRes map[int]float64
+	colRes  map[*html.Node]map[int]float64
+	changed bool
+	frozen  bool
+}
+
+type floatReservation struct {
+	slot floatSlot
+	h    float64
+}
+
+func newFloatPlan() *floatPlan {
+	return &floatPlan{taken: map[*html.Node]floatReservation{}, pageRes: map[int]float64{}, colRes: map[*html.Node]map[int]float64{}}
+}
+
+// reserve records h points at the top of slot for the float of node n,
+// replacing a reservation it held elsewhere, and asks for another round
+// when that changes anything. It reports false once the plan is frozen.
+func (fp *floatPlan) reserve(n *html.Node, slot floatSlot, h float64) bool {
+	if n == nil || fp.frozen {
+		return false
+	}
+	if r, ok := fp.taken[n]; ok {
+		if r.slot == slot && math.Abs(r.h-h) < 0.01 {
+			return true
+		}
+		fp.release(n)
+	}
+	fp.taken[n] = floatReservation{slot, h}
+	if slot.node == nil {
+		fp.pageRes[slot.i] += h
+	} else {
+		if fp.colRes[slot.node] == nil {
+			fp.colRes[slot.node] = map[int]float64{}
+		}
+		fp.colRes[slot.node][slot.i] += h
+	}
+	fp.changed = true
+	return true
+}
+
+// release gives the float of node n its reserved space back.
+func (fp *floatPlan) release(n *html.Node) {
+	r, ok := fp.taken[n]
+	if !ok || fp.frozen {
+		return
+	}
+	delete(fp.taken, n)
+	if r.slot.node == nil {
+		fp.pageRes[r.slot.i] -= r.h
+	} else {
+		fp.colRes[r.slot.node][r.slot.i] -= r.h
+	}
+	fp.changed = true
+}
+
+// snapshot copies the plan, so trial layouts (column balancing) can
+// start from the same state and only the accepted one leaves its mark.
+func (fp *floatPlan) snapshot() *floatPlan {
+	c := &floatPlan{taken: map[*html.Node]floatReservation{}, pageRes: map[int]float64{}, colRes: map[*html.Node]map[int]float64{}, changed: fp.changed, frozen: fp.frozen}
+	for k, v := range fp.taken {
+		c.taken[k] = v
+	}
+	for k, v := range fp.pageRes {
+		c.pageRes[k] = v
+	}
+	for k, m := range fp.colRes {
+		c.colRes[k] = map[int]float64{}
+		for i, v := range m {
+			c.colRes[k][i] = v
+		}
+	}
+	return c
+}
+
+// restore puts the plan back to a snapshot.
+func (fp *floatPlan) restore(s *floatPlan) {
+	c := s.snapshot()
+	fp.taken, fp.pageRes, fp.colRes, fp.changed = c.taken, c.pageRes, c.colRes, c.changed
+}
+
+// leftPageAt reports whether the page holding strip position y of pg is a
+// left page (the second, fourth… page of the document). Columns are
+// mapped to their page first.
+func leftPageAt(pg *pager, y float64) bool {
+	for pg != nil && pg.cols != nil {
+		cs := pg.cols
+		i := cs.colOf(y)
+		y = cs.pageTop(i/cs.n) + y - cs.tops[i]
+		pg = cs.outer
+	}
+	if pg == nil || pg.seq == nil {
+		return false
+	}
+	return pg.seq.pageOf(y)%2 == 1
+}
+
+// sideStyle resolves margin-outside and margin-inside into the left and
+// right margins for a page side, returning st itself when neither is set.
+func sideStyle(st *css.Style, left bool) *css.Style {
+	if !st.MarginOutsideSet && !st.MarginInsideSet {
+		return st
+	}
+	c := st.Clone()
+	out, in := css.Right, css.Left
+	if left {
+		out, in = css.Left, css.Right
+	}
+	if st.MarginOutsideSet {
+		c.Margin[out] = st.MarginOutside
+	}
+	if st.MarginInsideSet {
+		c.Margin[in] = st.MarginInside
+	}
+	return c
+}
+
+// isSideFloat reports a float to the left or right (outside and inside
+// resolve to one of them by the page side).
+func isSideFloat(st *css.Style) bool {
+	switch st.Float {
+	case css.FloatLeft, css.FloatRight, css.FloatOutside, css.FloatInside:
+		return true
+	}
+	return false
+}
+
+// floatsRight reports whether a side float goes to the right on a page of
+// the given side.
+func floatsRight(st *css.Style, left bool) bool {
+	switch st.Float {
+	case css.FloatRight:
+		return true
+	case css.FloatOutside:
+		return !left
+	case css.FloatInside:
+		return left
+	}
+	return false
+}
+
+// alignFor resolves text-align: inside | outside for a page side.
+func alignFor(a css.TextAlign, left bool) css.TextAlign {
+	switch a {
+	case css.AlignInside:
+		if left {
+			return css.AlignRight
+		}
+		return css.AlignLeft
+	case css.AlignOutside:
+		if left {
+			return css.AlignLeft
+		}
+		return css.AlignRight
+	}
+	return a
+}
+
+// topFloat places a top float on the page or column it is met on. The
+// reference puts it at the top even when content already sits there,
+// moving that content down, as long as everything still fits (measured);
+// otherwise the float starts the next page or column. Moving earlier
+// content takes another layout round with the space reserved at the top
+// of that page or column (floatPlan), so the float is left out of the
+// round that asks for it.
+func (d *Doc) topFloat(c *Box, pg *pager, curY *float64, childP *margins, contentX, cw, fh float64, innerKnown bool) *Fragment {
+	y0 := *curY + childP.value()
+	if c.Style.PageFloat && pg.cols != nil {
+		return d.pageTopFloatInColumns(c, pg, y0, fh, innerKnown)
+	}
+	res, has := d.floats.taken[c.Node]
+	slot := pg.slotOf(y0)
+	reserved := func() *Fragment {
+		// The space at the top of this page or column is its own: the
+		// flow already starts below it.
+		cf := d.layoutBlockBox(c, contentX, pg.top(y0), cw, fh, innerKnown, &floatCtx{}, nil, &margins{}, layoutOpts{forceW: -1, forceH: -1, noTopMargin: true})
+		if pg.seq != nil {
+			cf.Pinned, cf.Page = true, pg.pageOf(y0)
+		}
+		return cf
+	}
+	if math.Abs(y0-pg.flowTop(y0)) > 0.01 {
+		if has && res.slot == slot {
+			return reserved()
+		}
+		trial := d.layoutBlockBox(c, contentX, 0, cw, fh, innerKnown, &floatCtx{}, nil, &margins{}, layoutOpts{forceW: -1, forceH: -1, noTopMargin: true})
+		e := resolveEdges(c.Style, cw)
+		h := trial.H + e.margin[css.Bottom]
+		if y0+h <= pg.limit(y0)+0.01 && d.floats.reserve(c.Node, slot, h) {
+			return nil
+		}
+		y0 = pg.nextTop(y0)
+		slot = pg.slotOf(y0)
+	}
+	if has && res.slot == slot {
+		return reserved()
+	}
+	if has {
+		// Its content moved elsewhere: give the old space back.
+		d.floats.release(c.Node)
+	}
+	childP.reset()
+	cf := d.layoutBlockBox(c, contentX, y0, cw, fh, innerKnown, &floatCtx{}, pg, childP, layoutOpts{forceW: -1, forceH: -1, noTopMargin: true})
+	*curY = cf.Y + cf.H
+	if pg.seq != nil {
+		cf.Pinned, cf.Page = true, pg.pageOf(y0)
+	}
+	return cf
+}
+
+// overflows reports a line or replaced box that runs past the bottom of
+// the column it starts in: a balanced trial that cut the columns shorter
+// than a line is no layout.
+func (cs *colSeq) overflows(f *Fragment) bool {
+	bad := false
+	var walk func(f *Fragment)
+	walk = func(f *Fragment) {
+		if bad {
+			return
+		}
+		if f.IsLine || f.Image != nil {
+			i := cs.colOf(f.Y)
+			if f.Y+f.H > cs.tops[i+1]+0.01 {
+				bad = true
+				return
+			}
+		}
+		for _, c := range f.Children {
+			walk(c)
+		}
+	}
+	walk(f)
+	return bad
+}
+
+// nextInFlow returns the first block in flow among boxes: not a float,
+// not positioned out of flow, not whitespace.
+func nextInFlow(boxes []*Box) *Box {
+	for _, c := range boxes {
+		if isSideFloat(c.Style) || c.Style.Float == css.FloatTop || c.Style.Float == css.FloatBottom || isWhitespaceText(c) {
+			continue
+		}
+		if c.Style.Position == css.PositionAbsolute || c.Style.Position == css.PositionFixed || c.Style.Position == css.PositionRunning {
+			continue
+		}
+		return c
+	}
+	return nil
+}
+
+// pageTopFloatInColumns places `float: page top` met inside a column at
+// the top of the page, across all the columns (measured: the columns
+// start below it). The space is reserved on the page for the next layout
+// round, as for any top float with content above it; once reserved, the
+// float is pinned there in page coordinates.
+func (d *Doc) pageTopFloatInColumns(c *Box, pg *pager, y0, fh float64, innerKnown bool) *Fragment {
+	cs := pg.cols
+	outer := cs.outer
+	if outer == nil || !outer.active() {
+		return nil
+	}
+	i := cs.colOf(y0)
+	py := cs.pageTop(i/cs.n) + y0 - cs.tops[i]
+	slot := outer.slotOf(py)
+	opts := layoutOpts{forceW: -1, forceH: -1, noTopMargin: true}
+	if res, has := d.floats.taken[c.Node]; has && res.slot == slot {
+		cf := d.layoutBlockBox(c, cs.x0, outer.top(py), cs.width, fh, innerKnown, &floatCtx{}, nil, &margins{}, opts)
+		cf.Pinned, cf.Page = true, outer.pageOf(py)
+		return cf
+	}
+	trial := d.layoutBlockBox(c, cs.x0, 0, cs.width, fh, innerKnown, &floatCtx{}, nil, &margins{}, opts)
+	e := resolveEdges(c.Style, cs.width)
+	h := trial.H + e.margin[css.Bottom]
+	if py+h <= outer.limit(py)+0.01 && d.floats.reserve(c.Node, slot, h) {
+		return nil
+	}
+	// Does not fit above the content of this page: the next page's top.
+	ny := outer.nextTop(py)
+	nslot := outer.slotOf(ny)
+	if res, has := d.floats.taken[c.Node]; has && res.slot == nslot {
+		cf := d.layoutBlockBox(c, cs.x0, outer.top(ny), cs.width, fh, innerKnown, &floatCtx{}, nil, &margins{}, opts)
+		cf.Pinned, cf.Page = true, outer.pageOf(ny)
+		return cf
+	}
+	if d.floats.reserve(c.Node, nslot, h) {
+		return nil
+	}
+	return nil
+}
+
+// layoutSnap is the document state a trial layout may change besides its
+// fragments: footnotes and floats pinned to pages, the space they took on
+// those pages, and the float plan.
+type layoutSnap struct {
+	pinned     int
+	fnPage     map[int][]*Fragment
+	reserves   []float64
+	topRes     []float64
+	plan       *floatPlan
+	contentMax float64
+}
+
+func (d *Doc) snapshot(pg *pager) layoutSnap {
+	s := layoutSnap{pinned: len(d.pinned), fnPage: map[int][]*Fragment{}, plan: d.floats.snapshot(), contentMax: d.contentMax}
+	for k, v := range d.fnPage {
+		s.fnPage[k] = append([]*Fragment(nil), v...)
+	}
+	if pg != nil && pg.seq != nil {
+		s.reserves = append([]float64(nil), pg.seq.reserves...)
+		s.topRes = append([]float64(nil), pg.seq.topRes...)
+	}
+	return s
+}
+
+// restore puts the state back, so trials start alike and only the kept
+// one leaves its footnotes, reserves and plan behind.
+func (d *Doc) restore(s layoutSnap, pg *pager) {
+	d.pinned = d.pinned[:s.pinned]
+	d.fnPage = map[int][]*Fragment{}
+	for k, v := range s.fnPage {
+		d.fnPage[k] = append([]*Fragment(nil), v...)
+	}
+	d.floats.restore(s.plan)
+	d.contentMax = s.contentMax
+	if pg != nil && pg.seq != nil {
+		copy(pg.seq.reserves, s.reserves)
+		for i := len(s.reserves); i < len(pg.seq.reserves); i++ {
+			pg.seq.reserves[i] = 0
+		}
+		copy(pg.seq.topRes, s.topRes)
+		for i := len(s.topRes); i < len(pg.seq.topRes); i++ {
+			pg.seq.topRes[i] = d.floats.pageRes[i]
+		}
+	}
 }

@@ -40,7 +40,6 @@ func (pt *Painter) Render(res *layout.Result) {
 		// Pages can differ in size and margins (:first, :left/:right,
 		// named pages); the flow keeps the default page's width.
 		ml, mt := pg.Margins[css.Left], pg.Margins[css.Top]
-		cw := pg.W - ml - pg.Margins[css.Right]
 		ch := pg.H - mt - pg.Margins[css.Bottom]
 		p := pt.doc.AddPage(pg.W, pg.H)
 		pt.page = p
@@ -51,9 +50,12 @@ func (pt *Painter) Render(res *layout.Result) {
 			pt.clipToVisible = false
 			pt.background(&layout.Fragment{X: 0, Y: 0, W: pg.W, H: pg.H, Box: &layout.Box{Style: pg.Style, BgImage: pg.BgImage}})
 		}
-		// Body content: clip to the page area and translate the flow.
+		// Body content: clip to the page area's height (what spills over a
+		// page break paints on the next page) but not its width, as the
+		// reference lets boxes with negative outside margins reach into the
+		// side margins.
 		p.Save()
-		p.ClipRect(ml, mt, cw, ch)
+		p.ClipRect(0, mt, pg.W, ch)
 		pt.offX, pt.offY = ml, mt-pg.OffsetY
 		pt.visTop, pt.visBot = pg.OffsetY, pg.OffsetY+ch
 		pt.clipToVisible = true

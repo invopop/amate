@@ -47,6 +47,11 @@ type Box struct {
 	ColSpan   int
 	RowSpan   int
 	Marker    bool // list-item marker box
+	// lastStray is the anonymous row collecting a table's stray cells.
+	lastStray *Box
+	// Hang is the width of an outside footnote marker drawn left of the
+	// first line, which the line keeps its full width beside.
+	Hang float64
 	// Strings are the resolved string-set values (one per Style.StringSet
 	// entry) and Counters the counter values at an element with an id,
 	// both filled by assignCounters.
@@ -58,6 +63,10 @@ type Box struct {
 	BgImage *Image
 	Abs     []*Box
 	Fixed   bool
+	// FootnoteNo numbers a float: footnote box, from assignCounters; a
+	// call box points at its footnote body through Footnote.
+	FootnoteNo int
+	Footnote   *Box
 	// Inline content of a block or cell is a single anonymous block child
 	// when mixed with blocks; otherwise inline children live directly.
 
@@ -212,6 +221,19 @@ func (b *builder) element(n *html.Node) *Box {
 		cb.Abs = append(cb.Abs, box)
 		return nil
 	}
+	if st.Float == css.FloatFootnote {
+		// A footnote: the body, opened by its marker, is laid out as a block
+		// in the page's footnote area when the line holding the call is
+		// placed; the call takes the element's place in the text.
+		box.Kind = BlockBox
+		b.children(n, box)
+		marker := b.footnotePseudo(n, st, "footnote-marker")
+		box.Children = append([]*Box{marker}, box.Children...)
+		marker.Parent = box
+		call := b.footnotePseudo(n, st, "footnote-call")
+		call.Footnote = box
+		return call
+	}
 	// `content` on an element replaces its children (GCPM).
 	if st.ContentSet && len(st.Content) > 0 && n.Data != "img" {
 		b.generated(box, st.Content, st)
@@ -296,8 +318,11 @@ func (b *builder) generated(box *Box, items []css.ContentItem, st *css.Style) {
 		switch it.Kind {
 		case css.ContentString:
 			box.add(&Box{Kind: TextBox, Text: []rune(it.Text), Style: st, Node: box.Node})
-		case css.ContentCounter, css.ContentCounters:
+		case css.ContentCounter:
 			cb := &Box{Kind: TextBox, Text: []rune("0"), Style: st, Node: box.Node, Pseudo: "counter:" + it.Text + ":" + it.Style}
+			box.add(cb)
+		case css.ContentCounters:
+			cb := &Box{Kind: TextBox, Text: []rune("0"), Style: st, Node: box.Node, Pseudo: "counters:" + it.Text + ":" + it.Style + ":" + it.Sep}
 			box.add(cb)
 		case css.ContentAttr:
 			if box.Node != nil {
@@ -444,7 +469,7 @@ func isWhitespaceText(c *Box) bool {
 // inlineLevel reports boxes that belong to an inline run: inline boxes
 // and out-of-flow floats, which do not break the run (CSS 2.1 §9.2.1.1).
 func inlineLevel(c *Box) bool {
-	return c.IsInline() || (c.Style.Float == css.FloatLeft || c.Style.Float == css.FloatRight)
+	return c.IsInline() || isSideFloat(c.Style)
 }
 
 // wrapTableParts wraps table rows, cells and row groups that sit directly
@@ -661,7 +686,15 @@ func fixupTable(t *Box) {
 		case TableRowBox:
 			rows = append(rows, c)
 		case TableCellBox:
-			rows = append(rows, wrapCellInRow(t, c))
+			// Cells straight in a table share an anonymous row until a
+			// row or group interrupts them.
+			if n := len(rows); n > 0 && rows[n-1].Anonymous && rows[n-1].Kind == TableRowBox && t.lastStray == rows[n-1] {
+				rows[n-1].add(c)
+			} else {
+				r := wrapCellInRow(t, c)
+				t.lastStray = r
+				rows = append(rows, r)
+			}
 		default:
 			if isWhitespaceText(c) {
 				continue
@@ -757,4 +790,23 @@ func fixupRow(r *Box) {
 	}
 	flush()
 	r.Children = out
+}
+
+// footnotePseudo builds the ::footnote-call or ::footnote-marker box of a
+// footnote element from the rules for that pseudo-element; the user agent
+// sheet supplies the reference's defaults (the call superscript at 83%
+// contributing no line height, the marker the counter and ". ").
+func (b *builder) footnotePseudo(n *html.Node, st *css.Style, name string) *Box {
+	ps := b.res.Pseudo(n, name)
+	if ps == nil {
+		ps = st.Clone()
+		ps.Float, ps.Display, ps.ColumnFloat = css.FloatNone, css.DisplayInline, false
+	}
+	content := ps.Content
+	if !ps.ContentSet || len(content) == 0 {
+		content = []css.ContentItem{{Kind: css.ContentCounter, Text: "footnote", Style: "decimal"}}
+	}
+	box := &Box{Kind: InlineBox, Style: ps, Node: n, Pseudo: name}
+	b.generated(box, content, ps)
+	return box
 }

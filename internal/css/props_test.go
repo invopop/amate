@@ -1,0 +1,82 @@
+package css
+
+import (
+	"strings"
+	"testing"
+
+	"golang.org/x/net/html"
+)
+
+// styleOf computes the style of the first <p> of a document with the
+// given stylesheet.
+func styleOf(t *testing.T, sheet, body string) *Style { return styleOfTag(t, sheet, body, "p") }
+
+func styleOfTag(t *testing.T, sheet, body, tag string) *Style {
+	t.Helper()
+	doc, err := html.Parse(strings.NewReader("<style>" + sheet + "</style>" + body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh, err := Parse([]byte(sheet), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := NewResolver(doc, sh)
+	var p *html.Node
+	var walk func(n *html.Node)
+	walk = func(n *html.Node) {
+		if p == nil && n.Type == html.ElementNode && n.Data == tag {
+			p = n
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	if p == nil {
+		t.Fatalf("no <%s>", tag)
+	}
+	return res.Style(p)
+}
+
+// TestFontShorthandWeight checks numeric weights in the font shorthand.
+func TestFontShorthandWeight(t *testing.T) {
+	for _, c := range []struct {
+		font string
+		want int
+	}{
+		{"100 20pt serif", 100},
+		{"500 20pt/1 serif", 500},
+		{"bold 20pt serif", 700},
+		{"italic 300 20pt serif", 300},
+		{"20pt serif", 400},
+	} {
+		st := styleOf(t, "p { font: "+c.font+" }", "<p>x</p>")
+		if st.FontWeight != c.want {
+			t.Errorf("font: %s → weight %d, want %d", c.font, st.FontWeight, c.want)
+		}
+	}
+}
+
+// TestShorthandBeatsUserAgentLonghand checks that an author font shorthand
+// overrides the user agent's longhands (h1 is bold in the UA sheet).
+func TestShorthandBeatsUserAgentLonghand(t *testing.T) {
+	st := styleOfTag(t, "h1 { font: 100 20pt serif }", "<h1>x</h1>", "h1")
+	if st.FontWeight != 100 || st.FontSize != 20 {
+		t.Errorf("h1 weight %d size %.0f, want 100 and 20", st.FontWeight, st.FontSize)
+	}
+	st = styleOfTag(t, "h1 { font: 100 20pt serif }", "<h1 style=\"font: 300 10pt serif\">x</h1>", "h1")
+	if st.FontWeight != 300 || st.FontSize != 10 {
+		t.Errorf("inline h1 weight %d size %.0f, want 300 and 10", st.FontWeight, st.FontSize)
+	}
+}
+
+// TestEmAfterFontShorthand checks that an em margin declared next to a
+// font shorthand resolves against the element's final font size, even
+// when a later rule changes that size.
+func TestEmAfterFontShorthand(t *testing.T) {
+	st := styleOfTag(t, "h1, h3 { font: 2.5em serif; margin: 1.2em 0 } h3 { font-size: 1.2em } body { font-size: 10pt }", "<h3>x</h3>", "h3")
+	if !near(st.FontSize, 12) || !near(st.Margin[Top].V, 14.4) {
+		t.Errorf("h3 font-size %.2f margin-top %.2f, want 12 and 14.4", st.FontSize, st.Margin[Top].V)
+	}
+}
