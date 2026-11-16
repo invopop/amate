@@ -581,6 +581,23 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		if col, ok := parseColor(v, st.Color); ok {
 			st.ColumnRule.Color = col
 		}
+	case "flow", "-prince-flow", "prince-flow":
+		// flow: static(name [, policy]) takes the element out of the flow
+		// and lets margin boxes place it with content: flow(name), as a
+		// running element.
+		if t.Type == TokFunction && strings.EqualFold(t.Text, "static") && len(t.Args) > 0 {
+			st.Position = PositionRunning
+			st.Running = t.Args[0].Text
+		} else if word == "normal" && st.Position == PositionRunning {
+			st.Position = PositionStatic
+		}
+	case "background-image-resolution", "prince-background-image-resolution", "-prince-background-image-resolution":
+		st.BackgroundImageResolution = 0
+		for _, tk := range v {
+			if tk.Type == TokDimension && strings.EqualFold(tk.Unit, "dpi") && tk.Num > 0 {
+				st.BackgroundImageResolution = tk.Num
+			}
+		}
 	case "image-resolution", "prince-image-resolution", "-prince-image-resolution":
 		st.ImageResolution = 0
 		for _, tk := range v {
@@ -1445,7 +1462,9 @@ func parseContent(v []Token) ([]ContentItem, bool) {
 				if len(args) > 0 {
 					items = append(items, ContentItem{Kind: ContentAttr, Text: args[0].Text})
 				}
-			case "element", "-prince-element":
+			case "element", "-prince-element", "flow", "-prince-flow", "prince-flow":
+				// flow(name) places a static named flow the way element()
+				// places a running element.
 				if len(args) > 0 {
 					it := ContentItem{Kind: ContentElement, Text: args[0].Text}
 					if len(args) > 1 {

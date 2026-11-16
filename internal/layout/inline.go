@@ -583,10 +583,12 @@ func (d *Doc) layoutInline(b *Box, x, y, width float64, fl *floatCtx, pg *pager)
 				if lineWidth()+need > room()+0.01 && hasContent(ln) {
 					flushLine(false)
 				}
-				if segW > ln.width+0.01 && !hasContent(ln) && it.style.WhiteSpace.Wraps() {
-					// A word wider than the line breaks inside the word, as
-					// the reference does even without overflow-wrap.
-					// Emergency break inside the word at grapheme boundaries.
+				breakAnywhere := it.style.OverflowWrap == css.OverflowWrapAnywhere || it.style.OverflowWrap == css.OverflowWrapBreakWord || it.style.WordBreak == css.WordBreakBreakAll
+				if segW > ln.width+0.01 && !hasContent(ln) && it.style.WhiteSpace.Wraps() && breakAnywhere {
+					// A word wider than the line breaks inside the word only
+					// when overflow-wrap or word-break allows it (measured:
+					// the reference lets the word overflow otherwise, in
+					// blocks, cells, flex items and inline-blocks alike).
 					cut := pos
 					for g := pos + 1; g <= measEnd; g++ {
 						if it.width(pos, g) > ln.width+0.01 {

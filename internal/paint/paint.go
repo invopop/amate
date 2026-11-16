@@ -206,29 +206,37 @@ func (pt *Painter) overlay(f *layout.Fragment) {
 	p := pt.page
 	p.Save()
 	if len(f.Transform) > 0 {
-		cx, cy := f.X+f.W/2, f.Y+f.H/2
-		p.Transform(1, 0, 0, 1, cx, cy)
-		for _, tr := range f.Transform {
-			switch tr.Kind {
-			case "rotate":
-				a := tr.Deg * math.Pi / 180
-				p.Transform(math.Cos(a), math.Sin(a), -math.Sin(a), math.Cos(a), 0, 0)
-			case "scale":
-				if len(tr.Args) == 2 {
-					p.Transform(tr.Args[0].V, 0, 0, tr.Args[1].V, 0, 0)
-				}
-			case "translate":
-				if len(tr.Args) == 2 {
-					p.Transform(1, 0, 0, 1, tr.Args[0].Resolve(f.W, 0), tr.Args[1].Resolve(f.H, 0))
-				}
-			case "matrix":
-				p.Transform(tr.M[0], tr.M[1], tr.M[2], tr.M[3], tr.M[4], tr.M[5])
-			}
-		}
-		p.Transform(1, 0, 0, 1, -cx, -cy)
+		pt.applyTransform(f.Transform, f, [2]css.Value{css.Pct(50), css.Pct(50)})
 	}
 	pt.fragment(f)
 	p.Restore()
+}
+
+// applyTransform multiplies the transform list into the page's matrix
+// about the fragment's transform origin (percentages of its box).
+func (pt *Painter) applyTransform(list []css.Transform, f *layout.Fragment, origin [2]css.Value) {
+	p := pt.page
+	cx := f.X + pt.offX + origin[0].Resolve(f.W, 0)
+	cy := f.Y + pt.offY + origin[1].Resolve(f.H, 0)
+	p.Transform(1, 0, 0, 1, cx, cy)
+	for _, tr := range list {
+		switch tr.Kind {
+		case "rotate":
+			a := tr.Deg * math.Pi / 180
+			p.Transform(math.Cos(a), math.Sin(a), -math.Sin(a), math.Cos(a), 0, 0)
+		case "scale":
+			if len(tr.Args) == 2 {
+				p.Transform(tr.Args[0].V, 0, 0, tr.Args[1].V, 0, 0)
+			}
+		case "translate":
+			if len(tr.Args) == 2 {
+				p.Transform(1, 0, 0, 1, tr.Args[0].Resolve(f.W, 0), tr.Args[1].Resolve(f.H, 0))
+			}
+		case "matrix":
+			p.Transform(tr.M[0], tr.M[1], tr.M[2], tr.M[3], tr.M[4], tr.M[5])
+		}
+	}
+	p.Transform(1, 0, 0, 1, -cx, -cy)
 }
 
 func col(c css.Color) pdf.Color { return pdf.Color{R: c.R, G: c.G, B: c.B, A: c.A} }
@@ -255,10 +263,17 @@ func (pt *Painter) fragment(f *layout.Fragment) {
 	}
 	if f.Image != nil && f.Box != nil && f.Box.Image != nil {
 		if pt.visible(f) {
+			if len(f.Box.Style.Transform) > 0 {
+				pt.page.Save()
+				pt.applyTransform(f.Box.Style.Transform, f, f.Box.Style.TransformOrigin)
+			}
 			pt.background(f)
 			pt.image(f)
 			pt.borders(f)
 			pt.link(f)
+			if len(f.Box.Style.Transform) > 0 {
+				pt.page.Restore()
+			}
 		}
 		return
 	}
@@ -275,6 +290,14 @@ func (pt *Painter) fragment(f *layout.Fragment) {
 	leaf := len(f.Children) == 0
 	if leaf && !pt.visible(f) {
 		return
+	}
+	if f.Box != nil && len(f.Box.Style.Transform) > 0 && f.Box.Kind != layout.InlineBox {
+		// A transformed box paints its whole subtree under the transform
+		// about its transform-origin; layout is unaffected (CSS
+		// Transforms §1).
+		pt.page.Save()
+		defer pt.page.Restore()
+		pt.applyTransform(f.Box.Style.Transform, f, f.Box.Style.TransformOrigin)
 	}
 	if pt.visible(f) {
 		pt.background(f)
@@ -324,6 +347,9 @@ func (pt *Painter) backgroundImage(f *layout.Fragment, img *layout.Image) {
 	st := f.Box.Style
 	bw, bh := f.W, f.H
 	iw, ih := img.W, img.H
+	if dpi := st.BackgroundImageResolution; dpi > 0 {
+		iw, ih = iw*96/dpi, ih*96/dpi
+	}
 	if iw <= 0 || ih <= 0 {
 		// An SVG without intrinsic dimensions fills the box.
 		iw, ih = bw, bh

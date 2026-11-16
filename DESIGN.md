@@ -284,9 +284,30 @@ reference PDF:
   0.1pt wide; `prince-mark-length` and `prince-mark-offset` override.
   The page background covers the bleed.
 
-Not implemented from those samples: named flows (`flow-into`/`flow()`),
-CSS grid, MathML, `transform` on HTML boxes, the fonts the reference
-ships with.
+- **Static named flows**: `flow: static(name [, policy])` (and the
+  vendor-prefixed form) takes an element out of the flow and `content:
+  flow(name [, policy])` places it in a margin box, exactly as
+  `position: running(name)` and `element(name)` do; the magazine page
+  and the blue-sky poster use nothing else of named flows.
+- **Transforms on boxes** (`paint.applyTransform`): `transform` with
+  `rotate`, `scale`, `translate` and `matrix` paints a block-level or
+  replaced box and its subtree under the transform about
+  `transform-origin` (50% 50% by default); layout is unaffected, as CSS
+  Transforms says. `prince-bleed` is `bleed`;
+  `prince-background-image-resolution` sizes a background image at the
+  given dpi.
+- A `::before` or `::after` with `display: table-cell` is a cell in its
+  element's row, so a heading laid out as a table row gets its number
+  in the first cell. **A word wider than its line is not broken** unless
+  `overflow-wrap` or `word-break` allows it (measured: the reference
+  lets it overflow in blocks, cells, flex items and inline-blocks
+  alike).
+
+Not implemented from those samples: continuous named flows
+(`flow-into`/`flow()` that pour across pages), CSS grid, MathML, the
+fonts built into the reference binary, `prince-script()`, and a column
+count that follows each page's width (`columns: 25em` on a landscape
+first page followed by portrait pages).
 
 ## Text
 

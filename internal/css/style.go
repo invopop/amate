@@ -64,8 +64,10 @@ type Style struct {
 	// Hyphens says where words may break with a hyphen.
 	Hyphens Hyphens
 	// ImageResolution is the dots per inch images are sized at (0: the
-	// image's own, 96 for raster data without one).
-	ImageResolution float64
+	// image's own, 96 for raster data without one);
+	// BackgroundImageResolution the same for background images.
+	ImageResolution           float64
+	BackgroundImageResolution float64
 	// TextReplace lists from/to pairs applied to the element's text
 	// (`prince-text-replace`).
 	TextReplace []string

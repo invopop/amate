@@ -304,8 +304,14 @@ func (b *builder) children(n *html.Node, box *Box) {
 // classic clearfix, which has no rows to be a table) is a block that
 // still honours `clear`.
 func pseudoKind(d css.Display) BoxKind {
-	if kindFor(d) == InlineBox {
+	switch kindFor(d) {
+	case InlineBox:
 		return InlineBox
+	case TableCellBox:
+		// A ::before cell sits in its row beside the element's own
+		// content (a heading laid out as a table row with its number
+		// in the first cell).
+		return TableCellBox
 	}
 	return BlockBox
 }

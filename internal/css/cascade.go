@@ -504,7 +504,7 @@ func (r *Resolver) PageFor(sel PageSelector) *PageStyle {
 					ps.MarksCross = true
 				}
 			}
-		case "bleed":
+		case "bleed", "prince-bleed", "-prince-bleed":
 			if len(d.d.Value) > 0 {
 				if d.d.Value[0].Is("auto") {
 					ps.Bleed = -1
