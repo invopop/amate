@@ -488,6 +488,7 @@ const (
 	ContentString ContentKind = iota
 	ContentCounter
 	ContentCounters
+	ContentLeader // leader(pattern): fills the rest of the line
 	ContentAttr
 	ContentElement // GCPM: element(name)
 	ContentURL

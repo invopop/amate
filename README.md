@@ -33,7 +33,8 @@ and named pages, running strings (`string-set`), cross-references
 and multi-column layout, footnotes (`float: footnote`, `@footnotes`,
 column footnotes), hyphenation (bundled patterns for seven languages),
 page-side layout (`float: outside`, `margin-outside`), top floats that
-push content down, synthesised small caps and CSS counter scoping. Named
+push content down, synthesised small caps, CSS counter scoping, SVG text
+and justification that shrinks spaces as the reference does. Named
 flows, CSS grid, `box-shadow`, gradients, `transform` on boxes, emoji and
 form controls are the gaps that remain; `DESIGN.md` lists them.
 

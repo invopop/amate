@@ -70,3 +70,33 @@ body { margin: 0; font-family: "Liberation Sans"; font-size: 10pt; line-height: 
 		t.Errorf("ninth line at x=%.0f y=%.0f, want the top of page 2's first column (y=%.0f)", last[8].X, last[8].Y, r.Pages[1].OffsetY)
 	}
 }
+
+// TestColumnRule checks that column-rule draws one rule per gap, centred
+// in the gap and as tall as the column row.
+func TestColumnRule(t *testing.T) {
+	r := layoutHTML(t, `<style>
+body { margin: 0; font-family: "Liberation Sans"; font-size: 10pt; line-height: 12pt }
+div { columns: 3; column-gap: 10pt; column-rule: 2pt solid black; width: 310pt }
+p { margin: 0 }
+</style><div id="c"><p>a</p><p>b</p><p>c</p><p>d</p><p>e</p><p>f</p></div>`)
+	c := byID(t, r, "c")
+	var rules []*Fragment
+	var walk func(f *Fragment)
+	walk = func(f *Fragment) {
+		if f.Box != nil && f.Box.Anonymous && f.Box.Style.Border[0+3].Width == 2 && f.Text == nil && !f.IsLine {
+			rules = append(rules, f)
+		}
+		for _, ch := range f.Children {
+			walk(ch)
+		}
+	}
+	walk(c)
+	if len(rules) != 2 {
+		t.Fatalf("got %d rules, want 2", len(rules))
+	}
+	// Columns are 96.67pt wide; the first gap starts at 96.67 and the rule
+	// is centred in it: x = 96.67 + 4; the row is two lines (24pt) high.
+	if !near(rules[0].X, 100.67) || !near(rules[0].H, 24) || !near(rules[1].X, 207.33) {
+		t.Errorf("rules at x=%.2f/%.2f h=%.2f, want 100.67/207.33 and 24", rules[0].X, rules[1].X, rules[0].H)
+	}
+}

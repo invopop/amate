@@ -9,6 +9,7 @@ import (
 	"github.com/invopop/merino/internal/layout"
 	"github.com/invopop/merino/internal/pdf"
 	"github.com/invopop/merino/internal/svg"
+	"github.com/invopop/merino/internal/text"
 )
 
 // Painter renders pages.
@@ -22,6 +23,48 @@ type Painter struct {
 	visTop, visBot float64 // visible flow range for culling
 	clipToVisible  bool
 	skipPinned     bool // body pass: page floats are painted in their own pass
+	// shaper gives SVG <text> its glyphs from the document's fonts.
+	shaper svg.TextShaper
+}
+
+// SetFonts lets SVG images draw their <text> with the document's fonts.
+func (pt *Painter) SetFonts(f *text.Fonts) {
+	if f != nil {
+		pt.shaper = svgShaper{f}
+	}
+}
+
+// svgShaper shapes SVG text with text.Fonts.
+type svgShaper struct{ fonts *text.Fonts }
+
+func (s svgShaper) Shape(str string, families []string, weight int, italic bool, size float64) []svg.ShapedRun {
+	runes := []rune(str)
+	style := css.FontNormal
+	if italic {
+		style = css.FontItalic
+	}
+	if len(families) == 0 {
+		families = []string{"sans-serif"}
+	}
+	var out []svg.ShapedRun
+	for _, run := range s.fonts.Shape(text.Item{Text: runes, Families: families, Weight: weight, Style: style, Size: size}) {
+		sr := svg.ShapedRun{Face: run.Face, Advance: run.Advance}
+		pen := 0.0
+		for i, g := range run.Glyphs {
+			end := run.End
+			if i+1 < len(run.Glyphs) && run.Glyphs[i+1].Cluster > g.Cluster {
+				end = run.Glyphs[i+1].Cluster
+			}
+			txt := ""
+			if g.Cluster >= 0 && g.Cluster < end && end <= len(runes) {
+				txt = string(runes[g.Cluster:end])
+			}
+			sr.Glyphs = append(sr.Glyphs, pdf.PlacedGlyph{GID: g.GID, X: pen + g.XOffset, Y: -g.YOffset, Text: txt})
+			pen += g.Advance
+		}
+		out = append(out, sr)
+	}
+	return out
 }
 
 type imageKey struct {
@@ -488,6 +531,9 @@ func (pt *Painter) vector(img *layout.Image) *svg.Image {
 		return v
 	}
 	v, err := svg.Parse(img.Data)
+	if err == nil {
+		v.Shaper = pt.shaper
+	}
 	if err != nil {
 		v = nil
 	}

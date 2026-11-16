@@ -775,6 +775,11 @@ func (d *Doc) replacedSize(b *Box, cbW float64, cbHKnown bool, cbH float64) (flo
 	iw, ih := 0.0, 0.0
 	if b.Image != nil {
 		iw, ih = b.Image.W, b.Image.H
+		if dpi := st.ImageResolution; dpi > 0 {
+			// image-resolution: the natural size is 96dpi; a higher
+			// resolution shrinks the image accordingly.
+			iw, ih = iw*96/dpi, ih*96/dpi
+		}
 	}
 	cw := -1.0
 	if cbW >= 0 {
@@ -1320,6 +1325,10 @@ func (d *Doc) layoutMulticol(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *
 	n, colW, gap := columnsFor(st, cw)
 	frag := &Fragment{Box: b, X: bx, Y: by, W: cw + e.bpHorizontal()}
 	curY := contentY
+	// Margins collapse between a spanning child and the column content
+	// around it, like siblings' do (a spanner's bottom margin and the
+	// first heading's top margin inside the columns give one gap).
+	pending := &margins{}
 	var run []*Box
 	flush := func() {
 		if len(run) == 0 {
@@ -1327,7 +1336,7 @@ func (d *Doc) layoutMulticol(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *
 		}
 		inner := &Box{Kind: BlockBox, Style: anonymousStyle(st), Anonymous: true, Parent: b, Children: run}
 		wrapInlines(inner)
-		cf, bottom := d.layoutColumns(inner, contentX, curY, colW, n, gap, pg, st.ColumnFill != "auto")
+		cf, bottom := d.layoutColumns(inner, contentX, curY, colW, n, gap, pg, st.ColumnFill != "auto", pending)
 		frag.Children = append(frag.Children, cf)
 		curY = bottom
 		run = nil
@@ -1336,15 +1345,15 @@ func (d *Doc) layoutMulticol(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *
 		if spansColumns(c) {
 			// A spanning child (an inline image too) is a block of its own.
 			flush()
-			cP := &margins{}
-			cf := d.layoutBlockBox(c, contentX, curY, cw, cbH, cbHKnown, &floatCtx{}, pg, cP, layoutOpts{forceW: -1, forceH: -1})
+			cf := d.layoutBlockBox(c, contentX, curY, cw, cbH, cbHKnown, &floatCtx{}, pg, pending, layoutOpts{forceW: -1, forceH: -1})
 			frag.Children = append(frag.Children, cf)
-			curY = cf.Y + cf.H + cP.value()
+			curY = cf.Y + cf.H
 			continue
 		}
 		run = append(run, c)
 	}
 	flush()
+	curY += pending.value()
 	h := curY - contentY
 	if fh := contentHeight(st, &e, cbH, cbHKnown); fh >= 0 {
 		h = fh
@@ -1361,7 +1370,7 @@ func (d *Doc) layoutMulticol(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *
 // whole pages) and every fragment is then moved to its column. Content
 // that fits the first page's columns is balanced. It returns the
 // fragment and the flow position below the columns.
-func (d *Doc) layoutColumns(inner *Box, x0, y0, colW float64, n int, gap float64, outer *pager, balance bool) (*Fragment, float64) {
+func (d *Doc) layoutColumns(inner *Box, x0, y0, colW float64, n int, gap float64, outer *pager, balance bool, P *margins) (*Fragment, float64) {
 	first := 1e9
 	if outer.active() {
 		first = outer.limit(y0) - y0
@@ -1371,13 +1380,15 @@ func (d *Doc) layoutColumns(inner *Box, x0, y0, colW float64, n int, gap float64
 		}
 	}
 	snap := d.snapshot(outer)
+	startP := *P
 	lay := func(lastPage int, lastH float64) (*Fragment, *colSeq, float64) {
 		d.restore(snap, outer)
+		*P = startP
 		cs := &colSeq{outer: outer, n: n, base: y0, first: first, tops: []float64{y0}, node: inner.Parent.Node,
 			topRes: d.floats.colRes[inner.Parent.Node], lastPage: lastPage, lastH: lastH,
 			x0: x0, width: float64(n)*colW + float64(n-1)*gap, colW: colW, gap: gap}
 		fl := &floatCtx{}
-		f := d.layoutBlockBox(inner, x0, y0, colW, 0, false, fl, &pager{cols: cs}, &margins{}, layoutOpts{forceW: -1, forceH: -1, inColumns: true})
+		f := d.layoutBlockBox(inner, x0, y0, colW, 0, false, fl, &pager{cols: cs}, P, layoutOpts{forceW: -1, forceH: -1, inColumns: true})
 		f.Children = append(f.Children, fl.frags...)
 		return f, cs, maxf(f.Y+f.H, deepestBottom(f))
 	}
@@ -1411,7 +1422,35 @@ func (d *Doc) layoutColumns(inner *Box, x0, y0, colW float64, n int, gap float64
 	for i := p * n; i <= last; i++ {
 		bottom = maxf(bottom, cs.pageTop(p)+minf(end, cs.tops[i+1])-cs.tops[i])
 	}
+	f.Children = append(f.Children, d.columnRules(cs, inner.Parent.Style, p, bottom)...)
 	return f, bottom
+}
+
+// columnRules draws the column-rule in every gap of each page's column
+// row: the full row height, the last page's up to its content.
+func (d *Doc) columnRules(cs *colSeq, st *css.Style, lastPage int, bottom float64) []*Fragment {
+	rule := st.ColumnRule
+	if rule.Width <= 0 || rule.Style == css.BorderNone || rule.Style == css.BorderHidden || cs.n < 2 {
+		return nil
+	}
+	rs := anonymousStyle(st)
+	rs.Border[css.Left] = rule
+	var out []*Fragment
+	for p := 0; p <= lastPage; p++ {
+		top := cs.pageTop(p)
+		h := cs.heightOf(p)
+		if p == lastPage {
+			h = bottom - top
+		}
+		if h <= 0 {
+			continue
+		}
+		for i := 0; i < cs.n-1; i++ {
+			x := cs.colX(i) + cs.colW + (cs.gap-rule.Width)/2
+			out = append(out, &Fragment{Box: &Box{Kind: BlockBox, Style: rs, Anonymous: true}, X: x, Y: top, W: rule.Width, H: h})
+		}
+	}
+	return out
 }
 
 // colSeq cuts the strip of a multi-column segment into columns: the

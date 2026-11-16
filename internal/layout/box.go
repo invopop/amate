@@ -344,6 +344,8 @@ func (b *builder) generated(box *Box, items []css.ContentItem, st *css.Style) {
 			if len(st.Quotes) > 1 {
 				box.add(&Box{Kind: TextBox, Text: []rune(st.Quotes[1]), Style: st, Node: box.Node})
 			}
+		case css.ContentLeader:
+			box.add(&Box{Kind: TextBox, Text: []rune(it.Text), Style: st, Node: box.Node, Pseudo: "leader"})
 		case css.ContentElement:
 			// Only valid in page margin boxes; handled by the page layout.
 			box.Pseudo = "element:" + it.Text
@@ -580,6 +582,8 @@ func anonymousStyle(parent *css.Style) *css.Style {
 	st.MaxWidth, st.MaxHeight = css.Value{K: css.Auto}, css.Value{K: css.Auto}
 	zero := [4]css.Value{css.Pt(0), css.Pt(0), css.Pt(0), css.Pt(0)}
 	st.Margin, st.Padding = zero, zero
+	st.MarginOutsideSet, st.MarginInsideSet = false, false
+	st.PageFloat, st.ColumnFloat = false, false
 	for i := range st.Border {
 		st.Border[i] = css.Border{}
 	}

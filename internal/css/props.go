@@ -565,6 +565,45 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		}
 	case "font":
 		c.fontShorthand(st, v)
+	case "column-rule", "-moz-column-rule", "-webkit-column-rule":
+		tmp := &Style{Color: st.Color}
+		c.borderShorthand(tmp, v, []int{Left})
+		st.ColumnRule = tmp.Border[Left]
+	case "column-rule-width", "-moz-column-rule-width", "-webkit-column-rule-width":
+		if w, ok := c.borderWidth(t); ok {
+			st.ColumnRule.Width = w
+		}
+	case "column-rule-style", "-moz-column-rule-style", "-webkit-column-rule-style":
+		if s, ok := borderStyleWord(t); ok {
+			st.ColumnRule.Style = s
+		}
+	case "column-rule-color", "-moz-column-rule-color", "-webkit-column-rule-color":
+		if col, ok := parseColor(v, st.Color); ok {
+			st.ColumnRule.Color = col
+		}
+	case "image-resolution", "prince-image-resolution", "-prince-image-resolution":
+		st.ImageResolution = 0
+		for _, tk := range v {
+			if tk.Type == TokDimension && strings.EqualFold(tk.Unit, "dpi") && tk.Num > 0 {
+				st.ImageResolution = tk.Num
+			} else if tk.Type == TokDimension && strings.EqualFold(tk.Unit, "dppx") && tk.Num > 0 {
+				st.ImageResolution = tk.Num * 96
+			}
+		}
+	case "prince-text-replace", "-prince-text-replace", "text-replace":
+		st.TextReplace = nil
+		if word == "none" {
+			break
+		}
+		var strs []string
+		for _, tk := range v {
+			if tk.Type == TokString {
+				strs = append(strs, tk.Text)
+			}
+		}
+		if len(strs)%2 == 0 {
+			st.TextReplace = strs
+		}
 	case "hyphens", "-prince-hyphens", "-webkit-hyphens":
 		switch word {
 		case "none":
@@ -1442,7 +1481,24 @@ func parseContent(v []Token) ([]ContentItem, bool) {
 					items = append(items, it)
 				}
 			case "leader":
-				// leader('.') fills the line with dots in the reference; drawn as nothing.
+				// leader('.') or leader(dotted | solid | space) fills the
+				// space left on the line with the pattern.
+				pat := "."
+				if len(args) > 0 {
+					switch strings.ToLower(args[0].Text) {
+					case "dotted":
+						pat = "."
+					case "solid":
+						pat = "_"
+					case "space":
+						pat = " "
+					default:
+						if args[0].Type == TokString && args[0].Text != "" {
+							pat = args[0].Text
+						}
+					}
+				}
+				items = append(items, ContentItem{Kind: ContentLeader, Text: pat})
 			}
 		}
 	}

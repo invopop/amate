@@ -58,6 +58,8 @@ func parseColor(tokens []Token, cur Color) (Color, bool) {
 			return parseRGBFunc(t.Args)
 		case "hsl", "hsla":
 			return parseHSLFunc(t.Args)
+		case "cmyk", "device-cmyk":
+			return parseCMYKFunc(t.Args)
 		}
 	}
 	return Color{}, false
@@ -223,4 +225,26 @@ func ParseColor(s string, cur Color) (Color, bool) {
 		return Color{}, false
 	}
 	return parseColor(toks, cur)
+}
+
+// parseCMYKFunc converts cmyk(c, m, y, k) (fractions or percentages) to
+// RGB the naive way; the reference writes CMYK to the PDF, which this
+// approximates on screen.
+func parseCMYKFunc(args []Token) (Color, bool) {
+	nums := numericArgs(args)
+	if len(nums) < 4 {
+		return Color{}, false
+	}
+	ch := func(t Token) float64 {
+		if t.Type == TokPercentage {
+			return clamp01(t.Num / 100)
+		}
+		return clamp01(t.Num)
+	}
+	c, m, y, k := ch(nums[0]), ch(nums[1]), ch(nums[2]), ch(nums[3])
+	col := Color{(1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k), 1}
+	if len(nums) > 4 {
+		col.A = ch(nums[4])
+	}
+	return col, true
 }

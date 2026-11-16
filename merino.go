@@ -213,7 +213,9 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 			MIME: mime, Relationship: a.Relationship, Data: a.Data})
 	}
 	pdoc := pdf.New(popts)
-	paint.New(pdoc).Render(lay)
+	painter := paint.New(pdoc)
+	painter.SetFonts(fonts)
+	painter.Render(lay)
 	var buf bytes.Buffer
 	if err := pdoc.Write(&buf); err != nil {
 		return nil, err

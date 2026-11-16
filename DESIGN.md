@@ -39,8 +39,10 @@ origin top-left. The pdf package flips to PDF space.
   instance; PDF/A-3 (B, U, or A with a minimal structure tree) adds the
   sRGB output intent, merged XMP (Factur-X extension schema kept) and
   associated files.
-- `svg.Image`: parsed SVG painted as vector paths into a page; `Rasterize`
-  is the fallback.
+- `svg.Image`: parsed SVG painted as vector paths into a page, its
+  `<text>` and `<tspan>` shaped with the document's fonts through
+  `Image.Shaper` (x/y, dx/dy, text-anchor, font properties, fill);
+  `Rasterize` is the fallback.
 
 ## Paged-media extensions we reproduce
 
@@ -182,6 +184,11 @@ production renderer image and is mirrored in the code noted.
   the margin.
 - A `column-span: all` element is a formatting-context root: its
   children's margins do not collapse through it.
+- **Justified lines shrink their spaces by up to 15%** to pull in a word
+  or a hyphenated part that would otherwise start the next line (16%
+  does not fit; measured at two sizes and with few spaces); the last
+  line of a paragraph does too, and left-aligned text never does
+  (`room`, `spaceShrink`, `lineAlignment`).
 
 ## Paged-media features beyond gobl.html
 
@@ -211,7 +218,8 @@ reference PDF:
   the element's page) and **cross-references**: `target-counter(attr(href),
   page)` lays the document out a second time with the page numbers filled
   in; other counters read a snapshot taken at the target element.
-  `leader()` draws nothing.
+  `content: leader(pattern)` takes the width left on its line and fills
+  it with the pattern, the copies ending at the right edge.
 - **Page floats**: `float: bottom` sits at the bottom of the current page
   (the next one when it does not fit) and the page keeps that space;
   `float: top` starts the page it is on or the next one.
@@ -232,8 +240,9 @@ reference PDF:
   pages); every fragment is then moved to its column, and content that
   fits on the last page of the columns is balanced (a trial that cuts a
   column shorter than a line is rejected). `float: column top | bottom`
-  and `float: column footnote` work on the column. Column rules and
-  `break-inside: avoid-column` are not implemented.
+  and `float: column footnote` work on the column; `column-rule` draws
+  in every gap for the height of the column row. `break-inside:
+  avoid-column` is not implemented.
 - Margin box shorthands `@top`, `@bottom`, `@left`, `@right`.
 
 - **Footnotes** (`internal/layout/footnote.go`): `float: footnote` (and
@@ -258,11 +267,13 @@ reference PDF:
   sections "3.1"; `counter-reset: none` and `counter-increment: none`
   clear.
 - `@prince-quirks line-height-12`: normal line height is 1.2 times the
-  font size.
+  font size; `image-resolution` (and the vendor-prefixed form) sizes a
+  raster image at the given dpi; `prince-text-replace` swaps characters
+  in an element's text; `cmyk()` colours convert to RGB.
 
 Not implemented from those samples: named flows (`flow-into`/`flow()`),
 CSS grid, MathML, `transform` on HTML boxes, the fonts the reference
-ships with, crop marks and bleed, column rules.
+ships with, crop marks and bleed.
 
 ## Text
 

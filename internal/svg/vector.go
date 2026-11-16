@@ -8,6 +8,7 @@ import (
 
 	"github.com/invopop/merino/internal/css"
 	"github.com/invopop/merino/internal/pdf"
+	"github.com/invopop/merino/internal/text"
 )
 
 // canvas is the part of *pdf.Page the renderer draws with.
@@ -17,6 +18,8 @@ type canvas interface {
 	ClipRect(x, y, w, h float64)
 	ClipPathRule(ops []pdf.PathOp, evenOdd bool)
 	DrawPath(ops []pdf.PathOp, st pdf.PathStyle)
+	Transform(a, b, c, d, e, f float64)
+	Glyphs(face *text.Face, size float64, c pdf.Color, glyphs []pdf.PlacedGlyph, skew float64)
 }
 
 // Paint draws the image as vector paths into the rectangle (x, y, w, h)
@@ -103,6 +106,12 @@ type style struct {
 	dashOffset                 float64
 	color                      css.Color
 	hidden                     bool
+	// text
+	fontFamily []string
+	fontSize   float64
+	fontWeight int
+	italic     bool
+	anchor     string // start, middle, end
 }
 
 func defaultStyle() style {
@@ -113,6 +122,9 @@ func defaultStyle() style {
 		strokeWidth: 1,
 		miterLimit:  4,
 		color:       css.Black,
+		fontSize:    16,
+		fontWeight:  400,
+		anchor:      "start",
 	}
 }
 
@@ -204,6 +216,46 @@ func (r *renderer) inherit(st style, n *node) style {
 		st.hidden = true
 	case "visible":
 		st.hidden = false
+	}
+	if v, ok := p["font-family"]; ok {
+		st.fontFamily = nil
+		for _, f := range strings.Split(v, ",") {
+			if f = strings.Trim(strings.TrimSpace(f), `"'`); f != "" {
+				st.fontFamily = append(st.fontFamily, f)
+			}
+		}
+	}
+	if v := strings.TrimSpace(p["font-size"]); v != "" {
+		switch {
+		case strings.HasSuffix(v, "em"):
+			if f, err := strconv.ParseFloat(strings.TrimSuffix(v, "em"), 64); err == nil {
+				st.fontSize = f * st.fontSize
+			}
+		default:
+			if f, ok := userLength(v, st.fontSize); ok && f > 0 {
+				st.fontSize = f
+			}
+		}
+	}
+	switch v := strings.ToLower(strings.TrimSpace(p["font-weight"])); v {
+	case "bold", "bolder":
+		st.fontWeight = 700
+	case "normal", "lighter":
+		st.fontWeight = 400
+	default:
+		if n, err := strconv.Atoi(v); err == nil && n >= 100 && n <= 900 {
+			st.fontWeight = n
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(p["font-style"])) {
+	case "italic", "oblique":
+		st.italic = true
+	case "normal":
+		st.italic = false
+	}
+	switch v := strings.ToLower(strings.TrimSpace(p["text-anchor"])); v {
+	case "start", "middle", "end":
+		st.anchor = v
 	}
 	return st
 }
@@ -365,7 +417,7 @@ func (r *renderer) draw(n *node, m matrix, st style, depth int) {
 		return
 	}
 	switch n.name {
-	case "g", "a", "switch", "svg", "use", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon":
+	case "g", "a", "switch", "svg", "use", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text":
 	default:
 		// defs, symbol, clipPath, gradients, style, metadata, text, … are
 		// not rendered directly.
@@ -410,10 +462,136 @@ func (r *renderer) draw(n *node, m matrix, st style, depth int) {
 		default:
 			r.draw(target, m, st, depth+1)
 		}
+	case "text":
+		r.text(n, m, st)
 	default:
 		ops, _ := r.shape(n)
 		r.fillStroke(ops, m, st)
 	}
+}
+
+// textRun is a piece of a <text> element's content with its style.
+type textRun struct {
+	s  string
+	st style
+}
+
+// textChunk is a positioned piece of a <text>: its own x/y (a tspan
+// with x or y starts a new one) and the runs that share the anchor.
+type textChunk struct {
+	x, y float64
+	runs []textRun
+}
+
+// text draws a <text> element: its character data and tspans, shaped
+// with the image's Shaper, anchored at (x, y) on the baseline.
+func (r *renderer) text(n *node, m matrix, st style) {
+	sh := r.im.Shaper
+	if sh == nil || st.hidden {
+		return
+	}
+	chunks := []*textChunk{{x: r.lenX(n, "x"), y: r.lenY(n, "y")}}
+	cur := chunks[0]
+	var collect func(n *node, st style)
+	collect = func(n *node, st style) {
+		for _, ch := range n.children {
+			switch ch.name {
+			case "#text":
+				cur.runs = append(cur.runs, textRun{ch.text, st})
+			case "tspan":
+				if hidden(ch) {
+					continue
+				}
+				cst := r.inherit(st, ch)
+				if _, ok := ch.props["x"]; ok {
+					cur = &textChunk{x: r.lenX(ch, "x"), y: cur.y}
+					chunks = append(chunks, cur)
+				}
+				if _, ok := ch.props["y"]; ok {
+					if len(cur.runs) > 0 {
+						cur = &textChunk{x: cur.x, y: 0}
+						chunks = append(chunks, cur)
+					}
+					cur.y = r.lenY(ch, "y")
+				}
+				cur.x += r.lenX(ch, "dx")
+				cur.y += r.lenY(ch, "dy")
+				collect(ch, cst)
+			}
+		}
+	}
+	collect(n, st)
+	for _, c := range chunks {
+		r.textChunk(c, m, st.anchor)
+	}
+}
+
+// textChunk shapes and draws one positioned chunk.
+func (r *renderer) textChunk(c *textChunk, m matrix, anchor string) {
+	type shaped struct {
+		runs []ShapedRun
+		st   style
+	}
+	var parts []shaped
+	total := 0.0
+	// Collapse whitespace as xml:space="default" does: runs of it become
+	// one space, none at the chunk's ends.
+	var texts []string
+	for _, run := range c.runs {
+		texts = append(texts, strings.Join(strings.Fields(run.s), " "))
+	}
+	for i, run := range c.runs {
+		s := texts[i]
+		if s == "" {
+			continue
+		}
+		if i > 0 && texts[i-1] != "" && (strings.HasPrefix(run.s, " ") || strings.HasPrefix(run.s, "\n") || strings.HasPrefix(run.s, "\t")) {
+			s = " " + s
+		}
+		if i < len(c.runs)-1 && (strings.HasSuffix(run.s, " ") || strings.HasSuffix(run.s, "\n") || strings.HasSuffix(run.s, "\t")) {
+			s += " "
+		}
+		anchorRun := strings.TrimRight(s, " ")
+		if i == len(c.runs)-1 {
+			s = anchorRun
+		}
+		runs := r.im.Shaper.Shape(s, run.st.fontFamily, run.st.fontWeight, run.st.italic, run.st.fontSize)
+		for _, sr := range runs {
+			total += sr.Advance
+		}
+		parts = append(parts, shaped{runs, run.st})
+	}
+	if len(parts) == 0 {
+		return
+	}
+	x := c.x
+	switch anchor {
+	case "middle":
+		x -= total / 2
+	case "end":
+		x -= total
+	}
+	r.c.Save()
+	r.c.Transform(m[0], m[1], m[2], m[3], m[4], m[5])
+	for _, p := range parts {
+		for _, sr := range p.runs {
+			if p.st.fill.none || sr.Face == nil {
+				x += sr.Advance
+				continue
+			}
+			col := pdf.Color(p.st.fill.c)
+			col.A *= p.st.fillOpacity * p.st.opacity
+			glyphs := make([]pdf.PlacedGlyph, len(sr.Glyphs))
+			for i, g := range sr.Glyphs {
+				glyphs[i] = pdf.PlacedGlyph{GID: g.GID, X: x + g.X, Y: c.y + g.Y, Text: g.Text}
+			}
+			if col.A > 0 {
+				r.c.Glyphs(sr.Face, p.st.fontSize, col, glyphs, 0)
+			}
+			x += sr.Advance
+		}
+	}
+	r.c.Restore()
 }
 
 // nestedViewport is the transform an inner <svg> establishes.

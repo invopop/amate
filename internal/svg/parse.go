@@ -9,6 +9,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/invopop/merino/internal/pdf"
+	"github.com/invopop/merino/internal/text"
 )
 
 // Image is a parsed SVG document that can be painted as vector paths.
@@ -21,6 +24,23 @@ type Image struct {
 	root    *node
 	ids     map[string]*node
 	skipped map[string]bool
+	hasText bool
+	// Shaper turns <text> into glyphs; without one text is skipped.
+	Shaper TextShaper
+}
+
+// TextShaper shapes a string in a font for <text>: the caller supplies
+// one backed by the document's fonts.
+type TextShaper interface {
+	Shape(s string, families []string, weight int, italic bool, size float64) []ShapedRun
+}
+
+// ShapedRun is a run of glyphs in one face, positioned from the run's
+// start (X advances, Y is the baseline).
+type ShapedRun struct {
+	Face    *text.Face
+	Glyphs  []pdf.PlacedGlyph
+	Advance float64
 }
 
 // node is one element with its properties resolved: presentation
@@ -75,8 +95,15 @@ func Parse(data []byte) (*Image, error) {
 				stack = stack[:len(stack)-1]
 			}
 		case xml.CharData:
-			if len(stack) > 0 && stack[len(stack)-1].name == "style" {
-				stack[len(stack)-1].text += string(t)
+			if len(stack) > 0 {
+				top := stack[len(stack)-1]
+				switch top.name {
+				case "style":
+					top.text += string(t)
+				case "text", "tspan":
+					// Character data keeps its place among tspans.
+					top.children = append(top.children, &node{name: "#text", text: string(t), props: map[string]string{}})
+				}
 			}
 		}
 	}
@@ -110,8 +137,10 @@ func Parse(data []byte) (*Image, error) {
 			n.props[k] = v
 		}
 		switch n.name {
-		case "text", "image", "mask", "filter", "pattern", "foreignObject", "marker", "textPath":
+		case "image", "mask", "filter", "pattern", "foreignObject", "marker", "textPath":
 			im.skipped[n.name] = true
+		case "text":
+			im.hasText = true
 		case "linearGradient", "radialGradient":
 			im.skipped["gradient"] = true
 		}
@@ -135,12 +164,16 @@ func Parse(data []byte) (*Image, error) {
 }
 
 // Unsupported lists the features present in the document that Paint
-// ignores or approximates (text, raster images, masks, filters, patterns,
-// markers; gradients are painted with their first stop colour).
+// ignores or approximates (text without a Shaper, raster images, masks,
+// filters, patterns, markers; gradients are painted with their first
+// stop colour).
 func (im *Image) Unsupported() []string {
-	out := make([]string, 0, len(im.skipped))
+	out := make([]string, 0, len(im.skipped)+1)
 	for k := range im.skipped {
 		out = append(out, k)
+	}
+	if im.hasText && im.Shaper == nil {
+		out = append(out, "text")
 	}
 	sort.Strings(out)
 	return out

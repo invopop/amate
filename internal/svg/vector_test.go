@@ -9,14 +9,16 @@ import (
 	"testing"
 
 	"github.com/invopop/merino/internal/pdf"
+	"github.com/invopop/merino/internal/text"
 )
 
 // recorder is a canvas that keeps what was drawn.
 type recorder struct {
-	log   []string
-	paths []recorded
-	clips []recorded
-	depth int
+	glyphs []pdf.PlacedGlyph
+	log    []string
+	paths  []recorded
+	clips  []recorded
+	depth  int
 }
 
 type recorded struct {
@@ -37,6 +39,13 @@ func (r *recorder) ClipPathRule(ops []pdf.PathOp, evenOdd bool) {
 func (r *recorder) DrawPath(ops []pdf.PathOp, st pdf.PathStyle) {
 	r.log = append(r.log, "path")
 	r.paths = append(r.paths, recorded{ops: ops, style: st})
+}
+func (r *recorder) Transform(a, b, c, d, e, f float64) {
+	r.log = append(r.log, fmt.Sprintf("transform %g %g %g %g %g %g", a, b, c, d, e, f))
+}
+func (r *recorder) Glyphs(_ *text.Face, size float64, _ pdf.Color, glyphs []pdf.PlacedGlyph, _ float64) {
+	r.log = append(r.log, fmt.Sprintf("glyphs %d at %g", len(glyphs), size))
+	r.glyphs = append(r.glyphs, glyphs...)
 }
 
 func render(t *testing.T, src string, x, y, w, h float64) *recorder {
@@ -275,7 +284,7 @@ func TestShapes(t *testing.T) {
 	}
 	im, _ := Parse([]byte(src))
 	if got := strings.Join(im.Unsupported(), ","); got != "text" {
-		t.Errorf("unsupported %q, want text", got)
+		t.Errorf("unsupported %q, want text (no shaper given)", got)
 	}
 }
 
@@ -586,5 +595,61 @@ func TestPaintPDF(t *testing.T) {
 	}
 	if t.Failed() {
 		t.Log(out)
+	}
+}
+
+// fakeShaper gives every rune a 10-unit glyph at the requested size so
+// text geometry can be checked without fonts.
+type fakeShaper struct{}
+
+func (fakeShaper) Shape(s string, _ []string, _ int, _ bool, size float64) []ShapedRun {
+	run := ShapedRun{Face: &text.Face{}}
+	for i, r := range []rune(s) {
+		run.Glyphs = append(run.Glyphs, pdf.PlacedGlyph{GID: uint32(r), X: float64(i) * size / 2, Text: string(r)})
+	}
+	run.Advance = float64(len([]rune(s))) * size / 2
+	return []ShapedRun{run}
+}
+
+// TestText checks <text> placement: the baseline at y, text-anchor
+// shifting the start, tspans continuing the line or starting a new one
+// at their own x, whitespace collapsed, and the viewBox transform applied.
+func TestText(t *testing.T) {
+	src := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+		<text x="10" y="20" font-size="10">ab <tspan font-weight="bold">cd</tspan></text>
+		<text x="50" y="40" font-size="10" text-anchor="middle">xyz</text>
+		<text x="0" y="10" font-size="10"><tspan x="5" y="30">p</tspan></text>
+	</svg>`
+	im, err := Parse([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	im.Shaper = fakeShaper{}
+	rec := &recorder{}
+	if err := im.paint(rec, 0, 0, 200, 100); err != nil {
+		t.Fatal(err)
+	}
+	if len(im.Unsupported()) != 0 {
+		t.Errorf("unsupported %v with a shaper", im.Unsupported())
+	}
+	// "ab " then "cd": a, b, space at 10, 15, 20; c, d continue at 25, 30.
+	want := []struct{ x, y float64 }{{10, 20}, {15, 20}, {20, 20}, {25, 20}, {30, 20}, {42.5, 40}, {47.5, 40}, {52.5, 40}, {5, 30}}
+	if len(rec.glyphs) != len(want) {
+		t.Fatalf("%d glyphs, want %d: %v", len(rec.glyphs), len(want), rec.log)
+	}
+	for i, w := range want {
+		if g := rec.glyphs[i]; g.X != w.x || g.Y != w.y {
+			t.Errorf("glyph %d at (%g, %g), want (%g, %g)", i, g.X, g.Y, w.x, w.y)
+		}
+	}
+	// The viewBox (100×50 into 200×100) scales by 2.
+	found := false
+	for _, l := range rec.log {
+		if l == "transform 2 0 0 2 0 0" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no viewBox transform around the text: %v", rec.log)
 	}
 }

@@ -34,6 +34,9 @@ type item struct {
 	nowrap bool
 	// edges for open/close (margin+border+padding on that side)
 	edge float64
+	// leader marks a leader(pattern) item: it takes the width left on
+	// its line, filled with the pattern.
+	leader bool
 	// atomic
 	frag                    *Fragment
 	w, h                    float64
@@ -63,12 +66,15 @@ func (d *Doc) flatten(b *Box, cbW float64) *paragraph {
 				if len(c.Text) == 0 {
 					continue
 				}
-				it := &item{kind: itemText, box: c, style: c.Style}
+				it := &item{kind: itemText, box: c, style: c.Style, leader: c.Pseudo == "leader"}
 				if txt, ok := d.dynamicText(c); ok {
 					it.runes = []rune(txt)
 					prevSpace = false
+				} else if it.leader {
+					it.runes = append([]rune(nil), c.Text...)
+					prevSpace = false
 				} else {
-					it.runes, prevSpace = processWhiteSpace(c.Text, c.Style, prevSpace)
+					it.runes, prevSpace = processWhiteSpace(replaceText(c.Text, c.Style.TextReplace), c.Style, prevSpace)
 				}
 				if c.Style.TextTransform != css.TransformNone {
 					it.runes = transformText(it.runes, c.Style.TextTransform)
@@ -312,6 +318,8 @@ type piece struct {
 	// hyphAt marks a piece ending at a hyphenation point; hyphen says the
 	// line ends there and the piece shows the hyphen (w includes it).
 	hyphAt, hyphen bool
+	// leader pieces are sized when the line is complete.
+	leader bool
 }
 
 // runEnd returns the end (exclusive) of the shaped runs that continue in
@@ -380,12 +388,29 @@ func (d *Doc) layoutInline(b *Box, x, y, width float64, fl *floatCtx, pg *pager)
 		}
 		return w
 	}
+	// room is the width a segment may still take: the line's width, plus
+	// what justified spaces may give up (measured: the reference pulls a
+	// word or a hyphenated part onto a justified line when the spaces
+	// shrink by no more than 15%; left-aligned lines never shrink).
+	room := func() float64 {
+		r := ln.width
+		if ln.align == css.AlignJustify {
+			r += spaceShrink * spaceWidth(ln.pieces)
+		}
+		return r
+	}
 	// Open inline boxes carried across lines.
 	var open []*item
 	// forceLine makes the next flush emit a line even without content.
 	forceLine := false
 
 	flushLine := func(last bool) {
+		// A leader takes whatever width the line has left.
+		for i := range ln.pieces {
+			if pc := &ln.pieces[i]; pc.leader {
+				pc.w = maxf(ln.width-lineWidth(), 0)
+			}
+		}
 		// A line ending at a hyphenation point shows the hyphen.
 		if n := len(ln.pieces); n > 0 && ln.pieces[n-1].hyphAt && !last {
 			pc := &ln.pieces[n-1]
@@ -500,11 +525,15 @@ func (d *Doc) layoutInline(b *Box, x, y, width float64, fl *floatCtx, pg *pager)
 			flushLine(false)
 		case itemAtomic:
 			w := it.w
-			if lineWidth()+w > ln.width+0.01 && len(ln.pieces) > 0 && hasContent(ln) {
+			if lineWidth()+w > room()+0.01 && len(ln.pieces) > 0 && hasContent(ln) {
 				flushLine(false)
 			}
 			addPiece(piece{it: it, w: w})
 		case itemText:
+			if it.leader {
+				addPiece(piece{it: it, from: 0, to: len(it.runes), leader: true})
+				continue
+			}
 			pos := 0
 			n := len(it.runes)
 			for pos < n {
@@ -551,7 +580,7 @@ func (d *Doc) layoutInline(b *Box, x, y, width float64, fl *floatCtx, pg *pager)
 					// room for the hyphen it may end the line with.
 					need += d.hyphen(it.style).w
 				}
-				if lineWidth()+need > ln.width+0.01 && hasContent(ln) {
+				if lineWidth()+need > room()+0.01 && hasContent(ln) {
 					flushLine(false)
 				}
 				if segW > ln.width+0.01 && !hasContent(ln) && it.style.WhiteSpace.Wraps() {
@@ -710,49 +739,8 @@ func (d *Doc) buildLine(b *Box, ln *line, strutA, strutD float64, last bool) *Fr
 	for _, pc := range ln.pieces {
 		total += pc.w
 	}
-	free := ln.width - total
-	align := ln.align
 	rtl := st.Direction == css.RTL
-	switch align {
-	case css.AlignStart:
-		if rtl {
-			align = css.AlignRight
-		} else {
-			align = css.AlignLeft
-		}
-	case css.AlignEnd:
-		if rtl {
-			align = css.AlignLeft
-		} else {
-			align = css.AlignRight
-		}
-	}
-	startX := 0.0
-	justifyExtra := 0.0
-	if free > 0 {
-		switch align {
-		case css.AlignRight:
-			startX = free
-		case css.AlignCenter:
-			startX = free / 2
-		case css.AlignJustify:
-			if !last {
-				spaces := 0
-				for _, pc := range ln.pieces {
-					if pc.it.kind == itemText {
-						for _, r := range pc.it.runes[pc.from:pc.to] {
-							if r == ' ' {
-								spaces++
-							}
-						}
-					}
-				}
-				if spaces > 0 {
-					justifyExtra = free / float64(spaces)
-				}
-			}
-		}
-	}
+	startX, justifyExtra := lineAlignment(ln, ln.width-total, rtl, last)
 	// Visual order (UAX #9 L2 with two levels): the paragraph direction
 	// orders the runs; embedded runs of the other direction keep their own
 	// internal order.
@@ -829,7 +817,12 @@ func (d *Doc) buildLine(b *Box, ln *line, strutA, strutD float64, last bool) *Fr
 			if pc.to <= pc.from {
 				continue
 			}
-			tf := d.textFragment(it, pc.from, pc.to, justifyExtra, pc.rtl)
+			var tf *TextFrag
+			if pc.leader {
+				tf = d.leaderFragment(it, pc.w)
+			} else {
+				tf = d.textFragment(it, pc.from, pc.to, justifyExtra, pc.rtl)
+			}
 			if pc.hyphen {
 				d.addHyphen(tf, it.style)
 			}
@@ -1034,7 +1027,7 @@ func (d *Doc) textFragment(it *item, from, to int, justify float64, rtl bool) *T
 			txt := texts[gi]
 			tf.Glyphs = append(tf.Glyphs, PlacedGlyph{GID: g.GID, X: pen + g.XOffset, Y: -g.YOffset, Text: txt})
 			pen += g.Advance + st.LetterSpacing
-			if justify > 0 && g.Cluster < len(it.runes) && it.runes[g.Cluster] == ' ' {
+			if justify != 0 && g.Cluster < len(it.runes) && it.runes[g.Cluster] == ' ' {
 				pen += justify
 			}
 			if run.Face != tf.Face {
@@ -1357,4 +1350,98 @@ func (d *Doc) addHyphen(tf *TextFrag, st *css.Style) {
 	}
 	tf.Width += g.w
 	tf.Runes = append(append([]rune(nil), tf.Runes...), '-')
+}
+
+// spaceShrink is how much of their width justified spaces may give up to
+// pull more onto a line (measured: 15% fits, 16% does not).
+const spaceShrink = 0.15
+
+// spaceWidth sums the advances of the spaces in a line's pieces.
+func spaceWidth(pieces []piece) float64 {
+	w := 0.0
+	for _, pc := range pieces {
+		if pc.it.kind != itemText {
+			continue
+		}
+		for i := pc.from; i < pc.to; i++ {
+			if pc.it.runes[i] == ' ' {
+				w += pc.it.width(i, i+1)
+			}
+		}
+	}
+	return w
+}
+
+// lineAlignment resolves a line's text-align into where its content
+// starts and what each space gains (or gives up) with free space left.
+func lineAlignment(ln *line, free float64, rtl, last bool) (startX, justifyExtra float64) {
+	align := ln.align
+	switch align {
+	case css.AlignStart:
+		if rtl {
+			align = css.AlignRight
+		} else {
+			align = css.AlignLeft
+		}
+	case css.AlignEnd:
+		if rtl {
+			align = css.AlignLeft
+		} else {
+			align = css.AlignRight
+		}
+	}
+	spaces := 0
+	for _, pc := range ln.pieces {
+		if pc.it.kind == itemText {
+			for _, r := range pc.it.runes[pc.from:pc.to] {
+				if r == ' ' {
+					spaces++
+				}
+			}
+		}
+	}
+	switch {
+	case free > 0 && align == css.AlignRight:
+		startX = free
+	case free > 0 && align == css.AlignCenter:
+		startX = free / 2
+	case free > 0 && align == css.AlignJustify && !last && spaces > 0:
+		justifyExtra = free / float64(spaces)
+	case free < 0 && align == css.AlignJustify && spaces > 0:
+		// The line was filled on the strength of its spaces shrinking.
+		justifyExtra = free / float64(spaces)
+	}
+	return startX, justifyExtra
+}
+
+// replaceText applies text-replace pairs to a text node's characters.
+func replaceText(text []rune, pairs []string) []rune {
+	if len(pairs) < 2 {
+		return text
+	}
+	s := string(text)
+	for i := 0; i+1 < len(pairs); i += 2 {
+		s = strings.ReplaceAll(s, pairs[i], pairs[i+1])
+	}
+	return []rune(s)
+}
+
+// leaderFragment repeats a leader's pattern across width w, the copies
+// ending at the right edge so dot leaders line up down a list.
+func (d *Doc) leaderFragment(it *item, w float64) *TextFrag {
+	one := d.textFragment(it, 0, len(it.runes), 0, false)
+	tf := &TextFrag{Face: one.Face, Size: one.Size, Color: one.Color, Decoration: one.Decoration, Baseline: one.Baseline, Italic: one.Italic, Width: w}
+	pw := one.Width
+	if pw <= 0 || w <= 0 {
+		return tf
+	}
+	n := int(w / pw)
+	start := w - float64(n)*pw
+	for k := 0; k < n; k++ {
+		for _, g := range one.Glyphs {
+			tf.Glyphs = append(tf.Glyphs, PlacedGlyph{GID: g.GID, X: start + float64(k)*pw + g.X, Y: g.Y, Text: g.Text})
+		}
+		tf.Runes = append(tf.Runes, it.runes...)
+	}
+	return tf
 }

@@ -23,6 +23,8 @@ type Style struct {
 	// FootnoteInside is `footnote-style-position: inside`: the footnote
 	// marker starts the first line instead of hanging left of it.
 	FootnoteInside bool
+	// ColumnRule is the rule drawn in the gaps of a multi-column container.
+	ColumnRule Border
 	// ColumnFloat marks `float: column top | bottom | footnote`.
 	ColumnFloat bool
 	// FloatDeferPage is the 0-based page a page float is deferred to
@@ -61,6 +63,12 @@ type Style struct {
 	LineHeight Value // Auto = normal, Number = multiple, Length = points
 	// Hyphens says where words may break with a hyphen.
 	Hyphens Hyphens
+	// ImageResolution is the dots per inch images are sized at (0: the
+	// image's own, 96 for raster data without one).
+	ImageResolution float64
+	// TextReplace lists from/to pairs applied to the element's text
+	// (`prince-text-replace`).
+	TextReplace []string
 	// FontVariantCaps is `font-variant: small-caps`, synthesised from
 	// capitals at 80% of the size (measured against the reference).
 	FontVariantCaps bool
@@ -194,6 +202,8 @@ func inheritFrom(parent *Style) *Style {
 	st.LineHeightNone = parent.LineHeightNone
 	st.FontVariantCaps = parent.FontVariantCaps
 	st.Hyphens = parent.Hyphens
+	st.ImageResolution = parent.ImageResolution
+	st.TextReplace = parent.TextReplace
 	st.TextAlign = parent.TextAlign
 	st.TextTransform = parent.TextTransform
 	st.PageName = parent.PageName
