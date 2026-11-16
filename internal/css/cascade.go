@@ -1,0 +1,506 @@
+package css
+
+import (
+	"sort"
+	"strings"
+
+	"github.com/andybalholm/cascadia"
+	"golang.org/x/net/html"
+)
+
+type origin uint8
+
+const (
+	originUA origin = iota
+	originAuthor
+)
+
+type matchRule struct {
+	origin origin
+	sel    cascadia.Sel
+	spec   cascadia.Specificity
+	order  int
+	pseudo string
+	decls  []Declaration
+}
+
+// declRef is a declaration that applies to an element, with its cascade
+// position.
+type declRef struct {
+	d      *Declaration
+	origin origin
+	inline bool
+	spec   cascadia.Specificity
+	order  int
+}
+
+func (a declRef) less(b declRef) bool {
+	if a.d.Important != b.d.Important {
+		return !a.d.Important
+	}
+	if a.origin != b.origin {
+		return a.origin < b.origin
+	}
+	if a.inline != b.inline {
+		return !a.inline
+	}
+	for i := 0; i < 3; i++ {
+		if a.spec[i] != b.spec[i] {
+			return a.spec[i] < b.spec[i]
+		}
+	}
+	return a.order < b.order
+}
+
+type pseudoKey struct {
+	n      *html.Node
+	pseudo string
+}
+
+// Resolver computes styles for the elements of one document.
+type Resolver struct {
+	root   *html.Node
+	rules  []matchRule
+	pages  []PageRule
+	faces  []FontFace
+	cache  map[*html.Node]*Style
+	pcache map[pseudoKey]*Style
+	page   *PageStyle
+	order  int
+}
+
+// NewResolver builds a resolver over the user agent stylesheet followed by
+// the given author sheets, in cascade order.
+func NewResolver(root *html.Node, sheets ...*Stylesheet) *Resolver {
+	r := &Resolver{root: root, cache: map[*html.Node]*Style{}, pcache: map[pseudoKey]*Style{}}
+	ua, _ := Parse([]byte(UserAgent), nil)
+	r.add(ua, originUA)
+	for _, sh := range sheets {
+		if sh != nil {
+			r.add(sh, originAuthor)
+		}
+	}
+	return r
+}
+
+// AddSheet appends another author stylesheet (e.g. fetched @import or
+// font CSS). It invalidates nothing: call before resolving styles.
+func (r *Resolver) AddSheet(sh *Stylesheet) {
+	r.add(sh, originAuthor)
+}
+
+func (r *Resolver) add(sh *Stylesheet, o origin) {
+	for i := range sh.Rules {
+		rule := &sh.Rules[i]
+		for _, s := range rule.Selectors {
+			r.order++
+			r.rules = append(r.rules, matchRule{origin: o, sel: s.Sel, spec: s.Spec, order: r.order, pseudo: s.Pseudo, decls: rule.Decls})
+		}
+	}
+	if o == originAuthor {
+		r.pages = append(r.pages, sh.Pages...)
+		r.faces = append(r.faces, sh.FontFaces...)
+	}
+}
+
+// FontFaces returns every @font-face rule seen.
+func (r *Resolver) FontFaces() []FontFace { return r.faces }
+
+// Root returns the document root passed to the resolver.
+func (r *Resolver) Root() *html.Node { return r.root }
+
+func (r *Resolver) matching(n *html.Node, pseudo string) []declRef {
+	var out []declRef
+	for i := range r.rules {
+		mr := &r.rules[i]
+		if mr.pseudo != pseudo {
+			continue
+		}
+		if !mr.sel.Match(n) {
+			continue
+		}
+		for j := range mr.decls {
+			out = append(out, declRef{d: &mr.decls[j], origin: mr.origin, spec: mr.spec, order: mr.order})
+		}
+	}
+	if pseudo == "" {
+		for _, a := range n.Attr {
+			if a.Key == "style" && a.Namespace == "" {
+				decls := ParseInline(a.Val)
+				for j := range decls {
+					out = append(out, declRef{d: &decls[j], origin: originAuthor, inline: true, order: 1 << 30})
+				}
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].less(out[j]) })
+	return out
+}
+
+func parentElement(n *html.Node) *html.Node {
+	for p := n.Parent; p != nil; p = p.Parent {
+		if p.Type == html.ElementNode {
+			return p
+		}
+	}
+	return nil
+}
+
+// Style returns the computed style of an element.
+func (r *Resolver) Style(n *html.Node) *Style {
+	if st, ok := r.cache[n]; ok {
+		return st
+	}
+	var parent *Style
+	if p := parentElement(n); p != nil {
+		parent = r.Style(p)
+	}
+	decls := r.matching(n, "")
+	st := r.compute(parent, decls, n, parent == nil)
+	r.cache[n] = st
+	return st
+}
+
+// Pseudo returns the style of a ::before/::after pseudo-element, or nil
+// when it generates no box.
+func (r *Resolver) Pseudo(n *html.Node, pseudo string) *Style {
+	key := pseudoKey{n, pseudo}
+	if st, ok := r.pcache[key]; ok {
+		return st
+	}
+	decls := r.matching(n, pseudo)
+	var st *Style
+	if len(decls) > 0 {
+		parent := r.Style(n)
+		st = r.compute(parent, decls, n, false)
+		if !st.ContentSet || len(st.Content) == 0 || st.Display == DisplayNone {
+			st = nil
+		}
+	}
+	r.pcache[key] = st
+	return st
+}
+
+func (r *Resolver) rootFontSize() float64 {
+	if r.root == nil {
+		return 12
+	}
+	for c := r.root; c != nil; c = c.NextSibling {
+		if c.Type == html.ElementNode {
+			if st, ok := r.cache[c]; ok {
+				return st.FontSize
+			}
+			return 12
+		}
+	}
+	return 12
+}
+
+// compute runs the cascade for one element.
+func (r *Resolver) compute(parent *Style, decls []declRef, n *html.Node, isRoot bool) *Style {
+	st := inheritFrom(parent)
+	// Custom properties first, in cascade order.
+	for _, d := range decls {
+		if strings.HasPrefix(d.d.Name, "--") {
+			if st.Custom == nil {
+				st.Custom = map[string]string{}
+			}
+			st.Custom[d.d.Name] = rawText(d.d.Value)
+		}
+	}
+	c := &ctx{parent: parent, fontSize: st.FontSize, rootFontSize: 12, parentFont: st.FontSize}
+	if isRoot {
+		c.rootFontSize = st.FontSize
+	} else {
+		c.rootFontSize = r.rootFontSize()
+	}
+	// font-size before anything that may use em.
+	for _, d := range decls {
+		if d.d.Name == "font-size" || d.d.Name == "font" {
+			c.apply(st, d.d.Name, substitute(d.d.Value, st.Custom, 0))
+		}
+	}
+	c.fontSize = st.FontSize
+	if isRoot {
+		c.rootFontSize = st.FontSize
+	}
+	for _, d := range decls {
+		name := d.d.Name
+		if name == "font-size" || name == "font" || strings.HasPrefix(name, "--") {
+			continue
+		}
+		c.apply(st, name, substitute(d.d.Value, st.Custom, 0))
+	}
+	// Blockification.
+	if st.Display != DisplayNone {
+		if isRoot || st.Float != FloatNone || st.Position == PositionAbsolute || st.Position == PositionFixed || st.Position == PositionRunning {
+			st.Display = blockify(st.Display)
+		}
+	}
+	if n != nil && n.Type == html.ElementNode {
+		presentationalHints(st, n)
+	}
+	return st
+}
+
+func blockify(d Display) Display {
+	switch d {
+	case DisplayInline, DisplayInlineBlock, DisplayTableRow, DisplayTableCell, DisplayTableRowGroup,
+		DisplayTableHeaderGroup, DisplayTableFooterGroup, DisplayTableColumn, DisplayTableColumnGroup, DisplayTableCaption:
+		return DisplayBlock
+	case DisplayInlineFlex:
+		return DisplayFlex
+	case DisplayInlineTable:
+		return DisplayTable
+	}
+	return d
+}
+
+// presentationalHints applies the HTML attributes that still matter.
+func presentationalHints(st *Style, n *html.Node) {
+	for _, a := range n.Attr {
+		switch a.Key {
+		case "align":
+			switch n.Data {
+			case "td", "th", "tr", "p", "div", "h1", "h2", "h3", "h4", "caption":
+				switch strings.ToLower(a.Val) {
+				case "left":
+					st.TextAlign = AlignLeft
+				case "right":
+					st.TextAlign = AlignRight
+				case "center":
+					st.TextAlign = AlignCenter
+				}
+			}
+		case "valign":
+			switch strings.ToLower(a.Val) {
+			case "top":
+				st.VerticalAlign = VAlignTop
+			case "middle":
+				st.VerticalAlign = VAlignMiddle
+			case "bottom":
+				st.VerticalAlign = VAlignBottom
+			}
+		case "width", "height":
+			if n.Data == "img" || n.Data == "table" || n.Data == "td" || n.Data == "th" || n.Data == "col" {
+				if v, ok := attrLength(a.Val); ok {
+					if a.Key == "width" {
+						st.Width = v
+					} else {
+						st.Height = v
+					}
+				}
+			}
+		case "bgcolor":
+			if col, ok := parseColor(Tokenize(a.Val), st.Color); ok {
+				st.Background = col
+			}
+		case "colspan", "rowspan":
+			// read by layout
+		}
+	}
+}
+
+// attrLength parses "120" (px) or "50%".
+func attrLength(s string) (Value, bool) {
+	s = strings.TrimSpace(s)
+	if strings.HasSuffix(s, "%") {
+		v, _, ok := parseNumber(strings.TrimSuffix(s, "%"))
+		if !ok {
+			return Value{}, false
+		}
+		return Pct(v), true
+	}
+	v, unit, ok := parseNumber(s)
+	if !ok {
+		return Value{}, false
+	}
+	if unit == "" || unit == "px" {
+		return Pt(v * 0.75), true
+	}
+	if f, ok := unitToPt(unit); ok {
+		return Pt(v * f), true
+	}
+	return Value{}, false
+}
+
+func rawText(v []Token) string {
+	if len(v) == 1 && v[0].Type == TokOther {
+		return v[0].Text
+	}
+	parts := make([]string, len(v))
+	for i, t := range v {
+		parts[i] = t.String()
+	}
+	return strings.Join(parts, " ")
+}
+
+// substitute replaces var() references using the element's custom
+// properties.
+func substitute(v []Token, custom map[string]string, depth int) []Token {
+	if depth > 8 {
+		return nil
+	}
+	hasVar := false
+	for _, t := range v {
+		if t.Type == TokFunction {
+			hasVar = true
+			break
+		}
+	}
+	if !hasVar {
+		return v
+	}
+	out := make([]Token, 0, len(v))
+	for _, t := range v {
+		if t.Type != TokFunction {
+			out = append(out, t)
+			continue
+		}
+		if strings.EqualFold(t.Text, "var") && len(t.Args) > 0 {
+			name := t.Args[0].Text
+			if raw, ok := custom[name]; ok && strings.TrimSpace(raw) != "" {
+				out = append(out, substitute(Tokenize(raw), custom, depth+1)...)
+				continue
+			}
+			// fallback after the first comma
+			for i, a := range t.Args {
+				if a.Type == TokComma {
+					out = append(out, substitute(t.Args[i+1:], custom, depth+1)...)
+					break
+				}
+			}
+			continue
+		}
+		t.Args = substitute(t.Args, custom, depth+1)
+		out = append(out, t)
+	}
+	return out
+}
+
+// Page computes the @page context from all @page rules without a pseudo
+// class, inheriting from the root element.
+func (r *Resolver) Page() *PageStyle {
+	if r.page != nil {
+		return r.page
+	}
+	var rootStyle *Style
+	for c := r.root; c != nil; c = c.NextSibling {
+		if c.Type == html.ElementNode {
+			rootStyle = r.Style(c)
+			break
+		}
+	}
+	if rootStyle == nil {
+		rootStyle = initial()
+	}
+	ps := &PageStyle{Width: 595.276, Height: 841.89, MarginBoxes: map[string]*Style{}, Raw: map[string][]Declaration{}}
+	var decls []declRef
+	boxes := map[string][]Declaration{}
+	var overlay []Declaration
+	order := 0
+	for i := range r.pages {
+		pg := &r.pages[i]
+		if pg.Pseudo != "" {
+			continue
+		}
+		for j := range pg.Decls {
+			order++
+			decls = append(decls, declRef{d: &pg.Decls[j], origin: originAuthor, order: order})
+		}
+		for name, ds := range pg.MarginBoxes {
+			boxes[name] = append(boxes[name], ds...)
+		}
+		overlay = append(overlay, pg.Overlay...)
+	}
+	st := r.compute(rootStyle, decls, nil, false)
+	st.Display = DisplayBlock
+	ps.Style = st
+	c := &ctx{parent: rootStyle, fontSize: st.FontSize, rootFontSize: rootStyle.FontSize, parentFont: rootStyle.FontSize}
+	// Page margins default to 1in-ish in browsers; the reference renderer uses 54pt. The
+	// templates always set them.
+	ps.Margin = [4]float64{54, 54, 54, 54}
+	for _, d := range decls {
+		switch d.d.Name {
+		case "size":
+			w, h := parsePageSize(d.d.Value, c)
+			if w > 0 && h > 0 {
+				ps.Width, ps.Height = w, h
+			}
+		case "margin":
+			var vals []Value
+			for _, tk := range d.d.Value {
+				if val, ok := c.length(tk, true, "auto"); ok {
+					vals = append(vals, val)
+				}
+			}
+			if len(vals) > 0 && len(vals) <= 4 {
+				s := sides(vals)
+				for i := range ps.Margin {
+					ps.Margin[i] = s[i].Resolve(ps.Width, 0)
+				}
+			}
+		case "margin-top", "margin-right", "margin-bottom", "margin-left":
+			if len(d.d.Value) > 0 {
+				if val, ok := c.length(d.d.Value[0], true, "auto"); ok {
+					ps.Margin[sideIndex(d.d.Name[7:])] = val.Resolve(ps.Width, 0)
+				}
+			}
+		}
+	}
+	ps.Counters = st.CounterIncrement
+	for name, ds := range boxes {
+		refs := make([]declRef, len(ds))
+		for j := range ds {
+			refs[j] = declRef{d: &ds[j], origin: originAuthor, order: j}
+		}
+		bs := r.compute(st, refs, nil, false)
+		bs.Display = DisplayBlock
+		ps.MarginBoxes[name] = bs
+		ps.Raw[name] = ds
+	}
+	if len(overlay) > 0 {
+		refs := make([]declRef, len(overlay))
+		for j := range overlay {
+			refs[j] = declRef{d: &overlay[j], origin: originAuthor, order: j}
+		}
+		os := r.compute(st, refs, nil, false)
+		os.Display = DisplayBlock
+		ps.Overlay = os
+	}
+	r.page = ps
+	return ps
+}
+
+func parsePageSize(v []Token, c *ctx) (float64, float64) {
+	w, h := 0.0, 0.0
+	landscape := false
+	var lens []float64
+	for _, t := range v {
+		if t.Type == TokIdent {
+			name := strings.ToLower(t.Text)
+			switch name {
+			case "landscape":
+				landscape = true
+			case "portrait", "auto":
+			default:
+				if sz, ok := pageSizes[name]; ok {
+					w, h = sz[0], sz[1]
+				}
+			}
+			continue
+		}
+		if val, ok := c.length(t, false); ok && val.K == Length {
+			lens = append(lens, val.V)
+		}
+	}
+	if len(lens) == 1 {
+		w, h = lens[0], lens[0]
+	} else if len(lens) >= 2 {
+		w, h = lens[0], lens[1]
+	}
+	if landscape && h > w {
+		w, h = h, w
+	}
+	return w, h
+}

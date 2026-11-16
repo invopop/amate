@@ -1,0 +1,383 @@
+package layout
+
+import (
+	"image"
+	"math"
+
+	"github.com/invopop/merino/internal/css"
+	"github.com/invopop/merino/internal/text"
+)
+
+// Image is a replaced element's content.
+type Image struct {
+	Data    []byte
+	MIME    string
+	W, H    float64 // intrinsic size in points (0 when unknown)
+	SVG     bool
+	Raster  image.Image
+	Missing bool
+}
+
+// Fragment is a positioned piece of a box. Coordinates are absolute within
+// the continuous flow (y grows across pages); Page/Y on page are assigned
+// at the end of layout.
+type Fragment struct {
+	Box        *Box
+	X, Y, W, H float64 // border box
+	Children   []*Fragment
+	Text       *TextFrag
+	IsLine     bool
+	First      bool    // first fragment of an inline box (draw start edge)
+	Last       bool    // last fragment of an inline box (draw end edge)
+	Baseline   float64 // from top of fragment; valid for lines and atomic inlines
+	// Marker fragments (images) carry the image.
+	Image *Image
+	// Collapsed table borders drawn by the table: per-cell border overrides.
+	CellBorders *[4]css.Border
+	// Transform applies to overlay fragments (watermark).
+	Transform []css.Transform
+	// selfCollapsing marks empty blocks whose margins passed through.
+	selfCollapsing bool
+}
+
+// TextFrag holds the glyphs of a text piece.
+type TextFrag struct {
+	Face       *text.Face
+	Size       float64
+	Color      css.Color
+	Decoration css.TextDecoration
+	Glyphs     []PlacedGlyph
+	Runes      []rune
+	Width      float64
+	Baseline   float64 // from top of the fragment
+	mixed      []mixedGlyph
+}
+
+type mixedGlyph struct {
+	idx  int
+	face *text.Face
+}
+
+// GlyphGroup is a run of glyphs sharing one face.
+type GlyphGroup struct {
+	Face   *text.Face
+	Glyphs []PlacedGlyph
+}
+
+// Groups splits the glyphs by face (fallback fonts) in drawing order.
+func (t *TextFrag) Groups() []GlyphGroup {
+	if len(t.mixed) == 0 {
+		return []GlyphGroup{{Face: t.Face, Glyphs: t.Glyphs}}
+	}
+	faceOf := make([]*text.Face, len(t.Glyphs))
+	for i := range faceOf {
+		faceOf[i] = t.Face
+	}
+	for _, m := range t.mixed {
+		if m.idx >= 0 && m.idx < len(faceOf) {
+			faceOf[m.idx] = m.face
+		}
+	}
+	var groups []GlyphGroup
+	for i, g := range t.Glyphs {
+		if len(groups) == 0 || groups[len(groups)-1].Face != faceOf[i] {
+			groups = append(groups, GlyphGroup{Face: faceOf[i]})
+		}
+		gr := &groups[len(groups)-1]
+		gr.Glyphs = append(gr.Glyphs, g)
+	}
+	return groups
+}
+
+// PlacedGlyph is one glyph relative to the fragment origin.
+type PlacedGlyph struct {
+	GID  uint32
+	X, Y float64 // pen position; Y is the baseline (relative to fragment top)
+	Text string
+}
+
+// Page is one output page: its fragments with page-relative coordinates.
+type Page struct {
+	Index     int
+	W, H      float64
+	Content   []*Fragment // body fragments intersecting this page (still in flow coordinates)
+	OffsetY   float64     // subtract from flow Y to get page Y for Content
+	Margins   [4]float64
+	MarginBox []*Fragment // footer etc., already in page coordinates
+	Overlay   []*Fragment
+}
+
+// Doc carries the state of one layout run.
+type Doc struct {
+	fonts   *text.Fonts
+	res     *css.Resolver
+	page    *css.PageStyle
+	root    *Box
+	running map[string]*Box
+	lang    string
+
+	// content area
+	cw, ch float64
+	// page count after layout
+	pages int
+	// breakable switches intrinsic min-content to the character-based
+	// measure used for flex items' automatic minimum size.
+	breakable bool
+	// page counter per page (1-based), total pages
+	counters map[string]int
+}
+
+// edges are the resolved margin/border/padding of a box in points.
+type edges struct {
+	margin, border, padding [4]float64
+	marginAuto              [4]bool
+}
+
+func (e *edges) horizontal() float64 {
+	return e.margin[css.Left] + e.margin[css.Right] + e.border[css.Left] + e.border[css.Right] + e.padding[css.Left] + e.padding[css.Right]
+}
+
+func (e *edges) vertical() float64 {
+	return e.margin[css.Top] + e.margin[css.Bottom] + e.border[css.Top] + e.border[css.Bottom] + e.padding[css.Top] + e.padding[css.Bottom]
+}
+
+func (e *edges) bpHorizontal() float64 {
+	return e.border[css.Left] + e.border[css.Right] + e.padding[css.Left] + e.padding[css.Right]
+}
+
+func (e *edges) bpVertical() float64 {
+	return e.border[css.Top] + e.border[css.Bottom] + e.padding[css.Top] + e.padding[css.Bottom]
+}
+
+// resolveEdges computes margins, borders and padding against the
+// containing block width (percentages of vertical padding/margin also use
+// the width, per CSS).
+func resolveEdges(st *css.Style, cbW float64) edges {
+	var e edges
+	for i := 0; i < 4; i++ {
+		e.margin[i] = st.Margin[i].Resolve(cbW, 0)
+		e.marginAuto[i] = st.Margin[i].IsAuto()
+		e.padding[i] = st.Padding[i].Resolve(cbW, 0)
+		e.border[i] = st.BorderWidth(i)
+	}
+	return e
+}
+
+// contentWidth resolves a specified width (or auto → -1) as a content-box
+// width.
+func contentWidth(st *css.Style, e *edges, cbW float64) float64 {
+	if st.Width.IsAuto() || st.Width.K == css.MaxContent || st.Width.K == css.MinContent || st.Width.K == css.FitContent {
+		return -1
+	}
+	w := st.Width.Resolve(cbW, 0)
+	if st.BoxSizing == css.BorderBox {
+		w -= e.bpHorizontal()
+	}
+	return math.Max(w, 0)
+}
+
+// clampWidth applies min/max-width to a content width.
+func clampWidth(st *css.Style, e *edges, w, cbW float64) float64 {
+	if !st.MaxWidth.IsAuto() {
+		mx := st.MaxWidth.Resolve(cbW, math.Inf(1))
+		if st.BoxSizing == css.BorderBox {
+			mx -= e.bpHorizontal()
+		}
+		if w > mx {
+			w = mx
+		}
+	}
+	mn := st.MinWidth.Resolve(cbW, 0)
+	if st.BoxSizing == css.BorderBox {
+		mn -= e.bpHorizontal()
+	}
+	if w < mn {
+		w = mn
+	}
+	return math.Max(w, 0)
+}
+
+// contentHeight resolves a specified height, or -1 for auto.
+func contentHeight(st *css.Style, e *edges, cbH float64, cbHKnown bool) float64 {
+	if st.Height.IsAuto() {
+		return -1
+	}
+	if st.Height.K == css.Percent && !cbHKnown {
+		return -1
+	}
+	h := st.Height.Resolve(cbH, 0)
+	if st.BoxSizing == css.BorderBox {
+		h -= e.bpVertical()
+	}
+	return math.Max(h, 0)
+}
+
+// clampHeight applies min/max-height to a content height.
+func clampHeight(st *css.Style, e *edges, h, cbH float64, cbHKnown bool) float64 {
+	if !st.MaxHeight.IsAuto() && (st.MaxHeight.K != css.Percent || cbHKnown) {
+		mx := st.MaxHeight.Resolve(cbH, math.Inf(1))
+		if st.BoxSizing == css.BorderBox {
+			mx -= e.bpVertical()
+		}
+		if h > mx {
+			h = mx
+		}
+	}
+	if st.MinHeight.K != css.Percent || cbHKnown {
+		mn := st.MinHeight.Resolve(cbH, 0)
+		if st.BoxSizing == css.BorderBox {
+			mn -= e.bpVertical()
+		}
+		if h < mn {
+			h = mn
+		}
+	}
+	return math.Max(h, 0)
+}
+
+// face returns the primary face for a style.
+func (d *Doc) face(st *css.Style) *text.Face {
+	return d.fonts.Match(st.FontFamily, st.FontWeight, st.FontStyle)
+}
+
+// lineHeight resolves the used line-height of a style.
+func (d *Doc) lineHeight(st *css.Style) float64 {
+	if st.LineHeight.K != css.Auto {
+		return st.LineHeightPt(0)
+	}
+	f := d.face(st)
+	if f == nil {
+		return st.FontSize * 1.2
+	}
+	m := f.Metrics(st.FontSize)
+	return m.Ascent + m.Descent + m.LineGap
+}
+
+// strut returns ascent and descent of the inline box of a style, with the
+// half-leading applied (CSS 2.1 §10.8.1).
+func (d *Doc) strut(st *css.Style) (ascent, descent float64) {
+	f := d.face(st)
+	var a, dd float64
+	if f != nil {
+		m := f.Metrics(st.FontSize)
+		a, dd = m.Ascent, m.Descent
+	} else {
+		a, dd = st.FontSize*0.8, st.FontSize*0.2
+	}
+	lh := d.lineHeight(st)
+	leading := lh - (a + dd)
+	return a + leading/2, dd + leading/2
+}
+
+func maxf(a, b float64) float64 {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func minf(a, b float64) float64 {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+// intrinsic returns min-content and max-content widths of a box's border
+// box (margins excluded), caching the result.
+func (d *Doc) intrinsic(b *Box) (minW, maxW float64) {
+	if d.breakable {
+		if b.intrinsicSetB {
+			return b.minWB, b.maxWB
+		}
+	} else if b.intrinsicSet {
+		return b.minW, b.maxW
+	}
+	st := b.Style
+	e := resolveEdges(st, 0)
+	bp := e.bpHorizontal()
+	if b.Kind == TableBox && st.BorderCollapse {
+		// Collapsed borders: the table has no padding and shares half of
+		// its border with the outer cells (as layoutTable lays it out).
+		bp = (e.border[css.Left] + e.border[css.Right]) / 2
+	}
+	var cmin, cmax float64
+	switch b.Kind {
+	case TextBox:
+		cmin, cmax = d.textIntrinsic(b)
+	case ReplacedBox, AtomicInlineBox:
+		if b.Image != nil {
+			w, _ := d.replacedSize(b, -1, false, 0)
+			cmin, cmax = w, w
+		} else {
+			cmin, cmax = d.inlineContentIntrinsic(b)
+		}
+	case TableBox:
+		cmin, cmax = d.tableIntrinsic(b)
+	case FlexBox:
+		cmin, cmax = d.flexIntrinsic(b)
+	case InlineBox:
+		cmin, cmax = d.inlineContentIntrinsic(b)
+	default:
+		cmin, cmax = d.blockIntrinsic(b)
+	}
+	// A specified width (not percentage) overrides content sizes.
+	if st.Width.K == css.Length {
+		w := st.Width.V
+		if st.BoxSizing == css.BorderBox {
+			w -= bp
+		}
+		cmin, cmax = w, w
+	}
+	if st.MaxWidth.K == css.Length {
+		mx := st.MaxWidth.V
+		if st.BoxSizing == css.BorderBox {
+			mx -= bp
+		}
+		cmin, cmax = minf(cmin, mx), minf(cmax, mx)
+	}
+	if st.MinWidth.K == css.Length {
+		mn := st.MinWidth.V
+		if st.BoxSizing == css.BorderBox {
+			mn -= bp
+		}
+		cmin, cmax = maxf(cmin, mn), maxf(cmax, mn)
+	}
+	if d.breakable {
+		b.minWB, b.maxWB = cmin+bp, cmax+bp
+		b.intrinsicSetB = true
+		return b.minWB, b.maxWB
+	}
+	b.minW, b.maxW = cmin+bp, cmax+bp
+	b.intrinsicSet = true
+	return b.minW, b.maxW
+}
+
+// blockIntrinsic measures a block container: the max over children of
+// their outer sizes (inline content measured as a paragraph).
+func (d *Doc) blockIntrinsic(b *Box) (float64, float64) {
+	if hasInlineChildren(b) {
+		return d.inlineContentIntrinsic(b)
+	}
+	var mn, mx float64
+	for _, c := range b.Children {
+		cmin, cmax := d.intrinsic(c)
+		ce := resolveEdges(c.Style, 0)
+		m := ce.margin[css.Left] + ce.margin[css.Right]
+		if c.Style.Margin[css.Left].IsAuto() || c.Style.Margin[css.Right].IsAuto() {
+			m = 0
+		}
+		mn = maxf(mn, cmin+m)
+		mx = maxf(mx, cmax+m)
+	}
+	return mn, mx
+}
+
+func hasInlineChildren(b *Box) bool {
+	for _, c := range b.Children {
+		if c.IsInline() {
+			return true
+		}
+	}
+	return false
+}

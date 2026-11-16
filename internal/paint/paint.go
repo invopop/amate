@@ -1,0 +1,451 @@
+// Package paint draws laid-out fragments into a PDF document.
+package paint
+
+import (
+	"image"
+	"math"
+
+	"github.com/invopop/merino/internal/css"
+	"github.com/invopop/merino/internal/layout"
+	"github.com/invopop/merino/internal/pdf"
+	"github.com/invopop/merino/internal/svg"
+)
+
+// Painter renders pages.
+type Painter struct {
+	doc    *pdf.Document
+	images map[imageKey]*pdf.Image
+	svgs   map[*layout.Image]*svg.Image // parsed SVGs; nil when parsing failed
+	// Current page context.
+	page           *pdf.Page
+	offX, offY     float64 // flow → page translation
+	visTop, visBot float64 // visible flow range for culling
+	clipToVisible  bool
+}
+
+type imageKey struct {
+	img  *layout.Image
+	w, h int
+}
+
+// New creates a painter for a document.
+func New(doc *pdf.Document) *Painter {
+	return &Painter{doc: doc, images: map[imageKey]*pdf.Image{}, svgs: map[*layout.Image]*svg.Image{}}
+}
+
+// Render draws every page of the layout result.
+func (pt *Painter) Render(res *layout.Result) {
+	ps := res.PageStyle
+	cw := ps.Width - ps.Margin[css.Left] - ps.Margin[css.Right]
+	ch := ps.Height - ps.Margin[css.Top] - ps.Margin[css.Bottom]
+	for _, pg := range res.Pages {
+		p := pt.doc.AddPage(pg.W, pg.H)
+		pt.page = p
+		// Body content: clip to the page area and translate the flow.
+		p.Save()
+		p.ClipRect(ps.Margin[css.Left], ps.Margin[css.Top], cw, ch)
+		pt.offX, pt.offY = ps.Margin[css.Left], ps.Margin[css.Top]-pg.OffsetY
+		pt.visTop, pt.visBot = pg.OffsetY, pg.OffsetY+ch
+		pt.clipToVisible = true
+		p.Transform(1, 0, 0, 1, pt.offX, pt.offY)
+		for _, f := range pg.Content {
+			pt.fragment(f)
+		}
+		p.Restore()
+		// Margin boxes and overlays are in page coordinates.
+		pt.offX, pt.offY = 0, 0
+		pt.visTop, pt.visBot = -1e9, 1e9
+		pt.clipToVisible = false
+		for _, f := range pg.MarginBox {
+			pt.fragment(f)
+		}
+		for _, f := range pg.Overlay {
+			pt.overlay(f)
+		}
+	}
+}
+
+func (pt *Painter) overlay(f *layout.Fragment) {
+	p := pt.page
+	p.Save()
+	if len(f.Transform) > 0 {
+		cx, cy := f.X+f.W/2, f.Y+f.H/2
+		p.Transform(1, 0, 0, 1, cx, cy)
+		for _, tr := range f.Transform {
+			switch tr.Kind {
+			case "rotate":
+				a := tr.Deg * math.Pi / 180
+				p.Transform(math.Cos(a), math.Sin(a), -math.Sin(a), math.Cos(a), 0, 0)
+			case "scale":
+				if len(tr.Args) == 2 {
+					p.Transform(tr.Args[0].V, 0, 0, tr.Args[1].V, 0, 0)
+				}
+			case "translate":
+				if len(tr.Args) == 2 {
+					p.Transform(1, 0, 0, 1, tr.Args[0].Resolve(f.W, 0), tr.Args[1].Resolve(f.H, 0))
+				}
+			case "matrix":
+				p.Transform(tr.M[0], tr.M[1], tr.M[2], tr.M[3], tr.M[4], tr.M[5])
+			}
+		}
+		p.Transform(1, 0, 0, 1, -cx, -cy)
+	}
+	pt.fragment(f)
+	p.Restore()
+}
+
+func col(c css.Color) pdf.Color { return pdf.Color{R: c.R, G: c.G, B: c.B, A: c.A} }
+
+func (pt *Painter) visible(f *layout.Fragment) bool {
+	if !pt.clipToVisible {
+		return true
+	}
+	// Half-open: a fragment starting exactly at the page bottom belongs to
+	// the next page only (a pushed line sits exactly on the boundary).
+	return f.Y+f.H > pt.visTop+0.01 && f.Y < pt.visBot-0.01
+}
+
+// fragment paints a fragment and its children.
+func (pt *Painter) fragment(f *layout.Fragment) {
+	if f.Text != nil {
+		if pt.visible(f) {
+			pt.text(f)
+		}
+		return
+	}
+	if f.Image != nil && f.Box != nil && f.Box.Image != nil {
+		if pt.visible(f) {
+			pt.background(f)
+			pt.image(f)
+			pt.borders(f)
+			pt.link(f)
+		}
+		return
+	}
+	if f.IsLine {
+		if !pt.visible(f) {
+			return
+		}
+		for _, c := range f.Children {
+			pt.fragment(c)
+		}
+		return
+	}
+	// Box fragment.
+	leaf := len(f.Children) == 0
+	if leaf && !pt.visible(f) {
+		return
+	}
+	if pt.visible(f) {
+		pt.background(f)
+		pt.borders(f)
+	}
+	clip := false
+	if f.Box != nil && f.Box.Style.Overflow != css.OverflowVisible && f.Box.Kind != layout.InlineBox {
+		clip = true
+		pt.page.Save()
+		st := f.Box.Style
+		pt.page.ClipRect(f.X+st.BorderWidth(css.Left), f.Y+st.BorderWidth(css.Top),
+			f.W-st.BorderWidth(css.Left)-st.BorderWidth(css.Right), f.H-st.BorderWidth(css.Top)-st.BorderWidth(css.Bottom))
+	}
+	for _, c := range f.Children {
+		pt.fragment(c)
+	}
+	if clip {
+		pt.page.Restore()
+	}
+	if pt.visible(f) {
+		pt.link(f)
+	}
+}
+
+func (pt *Painter) background(f *layout.Fragment) {
+	if f.Box == nil {
+		return
+	}
+	st := f.Box.Style
+	if !st.Background.Visible() {
+		return
+	}
+	x, w := f.X, f.W
+	// Continued inline boxes draw no start/end edges but keep the background.
+	pt.page.FillRoundedRect(x, f.Y, w, f.H, st.Radius, col(st.Background))
+}
+
+func (pt *Painter) borders(f *layout.Fragment) {
+	if f.Box == nil {
+		return
+	}
+	st := f.Box.Style
+	b := st.Border
+	if f.Box.Kind == layout.TableCellBox && f.Box.Parent != nil {
+		if tbl := tableOf(f.Box); tbl != nil && tbl.Style.BorderCollapse {
+			for i := range b {
+				b[i].Width /= 2
+			}
+		}
+	}
+	inline := f.Box.Kind == layout.InlineBox
+	drawLeft := !inline || f.First
+	drawRight := !inline || f.Last
+	// Uniform solid border with radius: stroke the rounded path.
+	if st.Radius != [4]float64{} && b[0].Width > 0 && b[0] == b[1] && b[1] == b[2] && b[2] == b[3] && b[0].Style == css.BorderSolid && drawLeft && drawRight {
+		w := b[0].Width
+		pt.page.Save()
+		pt.page.ClipRoundedRect(f.X, f.Y, f.W, f.H, st.Radius)
+		// Fill a ring: outer rounded rect minus inner; approximate by stroking inside the clip with double width.
+		pt.page.Restore()
+		pt.strokeRounded(f, w, col(b[0].Color), st.Radius)
+		return
+	}
+	for side := 0; side < 4; side++ {
+		bw := b[side].Width
+		if bw <= 0 || b[side].Style == css.BorderNone || b[side].Style == css.BorderHidden {
+			continue
+		}
+		if side == css.Left && !drawLeft || side == css.Right && !drawRight {
+			continue
+		}
+		c := col(b[side].Color)
+		if b[side].Style == css.BorderDashed || b[side].Style == css.BorderDotted {
+			dash := []float64{bw * 3, bw * 3}
+			if b[side].Style == css.BorderDotted {
+				dash = []float64{bw, bw}
+			}
+			switch side {
+			case css.Top:
+				pt.page.StrokeLine(f.X, f.Y+bw/2, f.X+f.W, f.Y+bw/2, bw, c, dash)
+			case css.Bottom:
+				pt.page.StrokeLine(f.X, f.Y+f.H-bw/2, f.X+f.W, f.Y+f.H-bw/2, bw, c, dash)
+			case css.Left:
+				pt.page.StrokeLine(f.X+bw/2, f.Y, f.X+bw/2, f.Y+f.H, bw, c, dash)
+			case css.Right:
+				pt.page.StrokeLine(f.X+f.W-bw/2, f.Y, f.X+f.W-bw/2, f.Y+f.H, bw, c, dash)
+			}
+			continue
+		}
+		switch side {
+		case css.Top:
+			pt.page.FillRect(f.X, f.Y, f.W, bw, c)
+		case css.Bottom:
+			pt.page.FillRect(f.X, f.Y+f.H-bw, f.W, bw, c)
+		case css.Left:
+			pt.page.FillRect(f.X, f.Y, bw, f.H, c)
+		case css.Right:
+			pt.page.FillRect(f.X+f.W-bw, f.Y, bw, f.H, c)
+		}
+	}
+}
+
+// strokeRounded draws a uniform border following the rounded corners by
+// filling the area between the outer and inner rounded rectangles.
+func (pt *Painter) strokeRounded(f *layout.Fragment, w float64, c pdf.Color, r [4]float64) {
+	// Outer fill clipped to outside of the inner rect is not expressible
+	// with simple ops; approximate with a stroked centreline path.
+	var inner [4]float64
+	for i := range r {
+		inner[i] = math.Max(r[i]-w/2, 0)
+	}
+	ops := roundedOps(f.X+w/2, f.Y+w/2, f.W-w, f.H-w, inner)
+	pt.page.Path(ops, nil, &c, w)
+}
+
+func roundedOps(x, y, w, h float64, r [4]float64) []pdf.PathOp {
+	const k = 0.5522847498
+	m := math.Min(w, h) / 2
+	for i := range r {
+		if r[i] > m {
+			r[i] = m
+		}
+	}
+	tl, tr, br, bl := r[0], r[1], r[2], r[3]
+	var ops []pdf.PathOp
+	mv := func(px, py float64) { ops = append(ops, pdf.PathOp{Op: 'M', Pts: [3][2]float64{{px, py}}}) }
+	ln := func(px, py float64) { ops = append(ops, pdf.PathOp{Op: 'L', Pts: [3][2]float64{{px, py}}}) }
+	cv := func(a, b, c, d, e, g float64) {
+		ops = append(ops, pdf.PathOp{Op: 'C', Pts: [3][2]float64{{a, b}, {c, d}, {e, g}}})
+	}
+	mv(x+tl, y)
+	ln(x+w-tr, y)
+	if tr > 0 {
+		cv(x+w-tr+tr*k, y, x+w, y+tr-tr*k, x+w, y+tr)
+	}
+	ln(x+w, y+h-br)
+	if br > 0 {
+		cv(x+w, y+h-br+br*k, x+w-br+br*k, y+h, x+w-br, y+h)
+	}
+	ln(x+bl, y+h)
+	if bl > 0 {
+		cv(x+bl-bl*k, y+h, x, y+h-bl+bl*k, x, y+h-bl)
+	}
+	ln(x, y+tl)
+	if tl > 0 {
+		cv(x, y+tl-tl*k, x+tl-tl*k, y, x+tl, y)
+	}
+	ops = append(ops, pdf.PathOp{Op: 'Z'})
+	return ops
+}
+
+func tableOf(b *layout.Box) *layout.Box {
+	for p := b.Parent; p != nil; p = p.Parent {
+		if p.Kind == layout.TableBox {
+			return p
+		}
+	}
+	return nil
+}
+
+func (pt *Painter) text(f *layout.Fragment) {
+	tf := f.Text
+	baseY := f.Y + tf.Baseline
+	for _, g := range tf.Groups() {
+		if g.Face == nil || blankGlyphs(g.Glyphs) {
+			// Whitespace draws nothing; skipping it keeps a fallback font
+			// used only for an exotic space out of the PDF, as the reference does.
+			continue
+		}
+		placed := make([]pdf.PlacedGlyph, len(g.Glyphs))
+		for i, pg := range g.Glyphs {
+			placed[i] = pdf.PlacedGlyph{GID: pg.GID, X: f.X + pg.X, Y: baseY + pg.Y, Text: pg.Text}
+		}
+		pt.page.Glyphs(g.Face, tf.Size, col(tf.Color), placed)
+	}
+	if tf.Decoration != 0 && tf.Face != nil {
+		m := tf.Face.Metrics(tf.Size)
+		c := col(tf.Color)
+		if tf.Decoration&css.DecorationUnderline != 0 {
+			y := baseY + m.UnderlinePos
+			pt.page.FillRect(f.X, y-m.UnderlineThick/2, tf.Width, m.UnderlineThick, c)
+		}
+		if tf.Decoration&css.DecorationLineThrough != 0 {
+			y := baseY - m.XHeight/2
+			pt.page.FillRect(f.X, y-m.UnderlineThick/2, tf.Width, m.UnderlineThick, c)
+		}
+		if tf.Decoration&css.DecorationOverline != 0 {
+			y := baseY - m.Ascent
+			pt.page.FillRect(f.X, y, tf.Width, m.UnderlineThick, c)
+		}
+	}
+}
+
+func (pt *Painter) image(f *layout.Fragment) {
+	img := f.Box.Image
+	if img == nil || img.Missing {
+		return
+	}
+	st := f.Box.Style
+	x := f.X + st.BorderWidth(css.Left) + st.Padding[css.Left].Resolve(0, 0)
+	y := f.Y + st.BorderWidth(css.Top) + st.Padding[css.Top].Resolve(0, 0)
+	w := f.W - st.BorderWidth(css.Left) - st.BorderWidth(css.Right) - st.Padding[css.Left].Resolve(0, 0) - st.Padding[css.Right].Resolve(0, 0)
+	h := f.H - st.BorderWidth(css.Top) - st.BorderWidth(css.Bottom) - st.Padding[css.Top].Resolve(0, 0) - st.Padding[css.Bottom].Resolve(0, 0)
+	if w <= 0 || h <= 0 {
+		return
+	}
+	// object-fit: contain keeps the aspect ratio inside the box.
+	if st.ObjectFit == css.ObjectContain || st.ObjectFit == css.ObjectScaleDown {
+		if img.W > 0 && img.H > 0 {
+			scale := math.Min(w/img.W, h/img.H)
+			nw, nh := img.W*scale, img.H*scale
+			x += (w - nw) / 2
+			y += (h - nh) / 2
+			w, h = nw, nh
+		}
+	}
+	if img.SVG {
+		// SVG is drawn as vector paths; the bitmap is the fallback for
+		// documents that do not parse.
+		if vec := pt.vector(img); vec != nil && vec.Paint(pt.page, x, y, w, h) == nil {
+			return
+		}
+	}
+	pimg := pt.pdfImage(img, w, h)
+	if pimg == nil {
+		return
+	}
+	pt.page.Image(pimg, x, y, w, h)
+}
+
+// vector returns the parsed SVG for an image, or nil when it cannot be
+// parsed.
+func (pt *Painter) vector(img *layout.Image) *svg.Image {
+	if v, ok := pt.svgs[img]; ok {
+		return v
+	}
+	v, err := svg.Parse(img.Data)
+	if err != nil {
+		v = nil
+	}
+	pt.svgs[img] = v
+	return v
+}
+
+// pdfImage converts a layout image to a PDF resource. SVG that could not
+// be drawn as vectors is rasterized at four times the display size.
+func (pt *Painter) pdfImage(img *layout.Image, w, h float64) *pdf.Image {
+	key := imageKey{img: img}
+	if img.SVG {
+		key.w, key.h = int(math.Ceil(w*4)), int(math.Ceil(h*4))
+	}
+	if p, ok := pt.images[key]; ok {
+		return p
+	}
+	var p *pdf.Image
+	switch {
+	case img.SVG:
+		pw, ph := key.w, key.h
+		if pw < 1 {
+			pw = 1
+		}
+		if ph < 1 {
+			ph = 1
+		}
+		if pw > 4000 {
+			pw = 4000
+		}
+		if ph > 4000 {
+			ph = 4000
+		}
+		ras, err := svg.Rasterize(img.Data, pw, ph)
+		if err != nil {
+			pt.images[key] = nil
+			return nil
+		}
+		p = pt.doc.AddGoImage(ras)
+	case img.Raster != nil:
+		p = pt.doc.AddGoImage(img.Raster)
+	case len(img.Data) > 0:
+		var err error
+		p, err = pt.doc.AddImage(img.Data)
+		if err != nil {
+			p = nil
+		}
+	}
+	pt.images[key] = p
+	return p
+}
+
+var _ image.Image = (*image.RGBA)(nil)
+
+func (pt *Painter) link(f *layout.Fragment) {
+	if f.Box == nil || f.Box.Href == "" {
+		return
+	}
+	href := f.Box.Href
+	if len(href) == 0 || href[0] == '#' {
+		return
+	}
+	x := f.X + pt.offX
+	y := f.Y + pt.offY
+	if pt.clipToVisible {
+		// Trim to the visible page range.
+		top := pt.visTop + pt.offY
+		bot := pt.visBot + pt.offY
+		if y+f.H < top || y > bot {
+			return
+		}
+		if y < top {
+			y = top
+		}
+	}
+	pt.page.Link(x, y, f.W, f.H, href)
+}

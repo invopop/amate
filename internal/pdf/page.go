@@ -1,0 +1,362 @@
+package pdf
+
+import (
+	"bytes"
+	"fmt"
+	"math"
+	"strings"
+
+	"github.com/invopop/merino/internal/text"
+)
+
+// Page collects drawing operations. Coordinates are points with the
+// origin at the top-left corner and y growing downwards.
+type Page struct {
+	doc    *Document
+	W, H   float64
+	buf    bytes.Buffer
+	fonts  map[string]*fontRes
+	xobjs  map[string]*Image
+	alphas map[string]string
+	annots []string
+	// patches locate the glyph codes in buf, rewritten to subset glyph
+	// IDs once the fonts are built.
+	patches []glyphPatch
+	// marks are the marked-content sequences of a tagged document.
+	marks []mark
+	elems int     // structure elements opened so far
+	elemY float64 // baseline of the current one
+	// current graphics state (for de-duplication)
+	fill, stroke Color
+	fillSet      bool
+	strokeSet    bool
+	lineWidth    float64
+	alpha        float64
+	savedAlpha   []float64 // alpha at each open Save, restored by Restore
+}
+
+// PlacedGlyph is one glyph at an absolute baseline position.
+type PlacedGlyph struct {
+	GID  uint32
+	X, Y float64
+	Text string // the characters this glyph represents, for text extraction
+}
+
+type glyphPatch struct {
+	off  int
+	font *fontRes
+	gid  uint32
+}
+
+// PathOp is one path construction step.
+type PathOp struct {
+	Op  byte // 'M' move, 'L' line, 'C' cubic, 'Q' quadratic, 'Z' close
+	Pts [3][2]float64
+}
+
+func (p *Page) setFill(c Color) {
+	if p.fillSet && p.fill == c {
+		return
+	}
+	p.fill, p.fillSet = c, true
+	fmt.Fprintf(&p.buf, "%s %s %s rg\n", num(c.R), num(c.G), num(c.B))
+	p.setAlpha(c.A)
+}
+
+func (p *Page) setStroke(c Color) {
+	if p.strokeSet && p.stroke == c {
+		return
+	}
+	p.stroke, p.strokeSet = c, true
+	fmt.Fprintf(&p.buf, "%s %s %s RG\n", num(c.R), num(c.G), num(c.B))
+	p.setAlpha(c.A)
+}
+
+func (p *Page) setAlpha(a float64) {
+	if a <= 0 {
+		a = 0
+	}
+	if a > 1 {
+		a = 1
+	}
+	if p.alpha == 0 && a == 1 && len(p.alphas) == 0 {
+		p.alpha = 1
+		return
+	}
+	if p.alpha == a {
+		return
+	}
+	p.alpha = a
+	name := fmt.Sprintf("GS%d", int(math.Round(a*100)))
+	p.alphas[name] = fmt.Sprintf("<< /Type /ExtGState /ca %s /CA %s >>", num(a), num(a))
+	fmt.Fprintf(&p.buf, "/%s gs\n", name)
+}
+
+func (p *Page) setLineWidth(w float64) {
+	if p.lineWidth == w {
+		return
+	}
+	p.lineWidth = w
+	fmt.Fprintf(&p.buf, "%s w\n", num(w))
+}
+
+// Save pushes the graphics state.
+func (p *Page) Save() {
+	p.buf.WriteString("q\n")
+	p.savedAlpha = append(p.savedAlpha, p.alpha)
+}
+
+// Restore pops the graphics state; cached state is invalidated.
+func (p *Page) Restore() {
+	p.buf.WriteString("Q\n")
+	p.fillSet, p.strokeSet = false, false
+	p.lineWidth = 0
+	// Q brings back the alpha that was current at the matching q.
+	if n := len(p.savedAlpha); n > 0 {
+		p.alpha = p.savedAlpha[n-1]
+		p.savedAlpha = p.savedAlpha[:n-1]
+	} else {
+		p.alpha = 1
+	}
+}
+
+// Transform concatenates a matrix [a b c d e f] in top-left space.
+func (p *Page) Transform(a, b, c, d, e, f float64) {
+	fmt.Fprintf(&p.buf, "%s %s %s %s %s %s cm\n", num(a), num(b), num(c), num(d), num(e), num(f))
+}
+
+// ClipRect intersects the clip with a rectangle.
+func (p *Page) ClipRect(x, y, w, h float64) {
+	fmt.Fprintf(&p.buf, "%s %s %s %s re W n\n", num(x), num(y), num(w), num(h))
+}
+
+// FillRect fills a rectangle.
+func (p *Page) FillRect(x, y, w, h float64, c Color) {
+	if c.A <= 0 || w <= 0 || h <= 0 {
+		return
+	}
+	p.setFill(c)
+	fmt.Fprintf(&p.buf, "%s %s %s %s re f\n", num(x), num(y), num(w), num(h))
+}
+
+// FillRoundedRect fills a rectangle with per-corner radii (tl, tr, br, bl).
+func (p *Page) FillRoundedRect(x, y, w, h float64, r [4]float64, c Color) {
+	if c.A <= 0 || w <= 0 || h <= 0 {
+		return
+	}
+	if r == [4]float64{} {
+		p.FillRect(x, y, w, h, c)
+		return
+	}
+	p.setFill(c)
+	p.roundedPath(x, y, w, h, r)
+	p.buf.WriteString("f\n")
+}
+
+// ClipRoundedRect clips to a rounded rectangle.
+func (p *Page) ClipRoundedRect(x, y, w, h float64, r [4]float64) {
+	if r == [4]float64{} {
+		p.ClipRect(x, y, w, h)
+		return
+	}
+	p.roundedPath(x, y, w, h, r)
+	p.buf.WriteString("W n\n")
+}
+
+const kappa = 0.5522847498
+
+func (p *Page) roundedPath(x, y, w, h float64, r [4]float64) {
+	// clamp radii
+	m := math.Min(w, h) / 2
+	for i := range r {
+		if r[i] > m {
+			r[i] = m
+		}
+		if r[i] < 0 {
+			r[i] = 0
+		}
+	}
+	tl, tr, br, bl := r[0], r[1], r[2], r[3]
+	b := &p.buf
+	fmt.Fprintf(b, "%s %s m\n", num(x+tl), num(y))
+	fmt.Fprintf(b, "%s %s l\n", num(x+w-tr), num(y))
+	if tr > 0 {
+		fmt.Fprintf(b, "%s %s %s %s %s %s c\n", num(x+w-tr+tr*kappa), num(y), num(x+w), num(y+tr-tr*kappa), num(x+w), num(y+tr))
+	}
+	fmt.Fprintf(b, "%s %s l\n", num(x+w), num(y+h-br))
+	if br > 0 {
+		fmt.Fprintf(b, "%s %s %s %s %s %s c\n", num(x+w), num(y+h-br+br*kappa), num(x+w-br+br*kappa), num(y+h), num(x+w-br), num(y+h))
+	}
+	fmt.Fprintf(b, "%s %s l\n", num(x+bl), num(y+h))
+	if bl > 0 {
+		fmt.Fprintf(b, "%s %s %s %s %s %s c\n", num(x+bl-bl*kappa), num(y+h), num(x), num(y+h-bl+bl*kappa), num(x), num(y+h-bl))
+	}
+	fmt.Fprintf(b, "%s %s l\n", num(x), num(y+tl))
+	if tl > 0 {
+		fmt.Fprintf(b, "%s %s %s %s %s %s c\n", num(x), num(y+tl-tl*kappa), num(x+tl-tl*kappa), num(y), num(x+tl), num(y))
+	}
+	b.WriteString("h\n")
+}
+
+// StrokeLine draws a straight line.
+func (p *Page) StrokeLine(x1, y1, x2, y2, width float64, c Color, dash []float64) {
+	if c.A <= 0 || width <= 0 {
+		return
+	}
+	p.setStroke(c)
+	p.setLineWidth(width)
+	if len(dash) > 0 {
+		parts := make([]string, len(dash))
+		for i, d := range dash {
+			parts[i] = num(d)
+		}
+		fmt.Fprintf(&p.buf, "[%s] 0 d\n", strings.Join(parts, " "))
+	}
+	fmt.Fprintf(&p.buf, "%s %s m %s %s l S\n", num(x1), num(y1), num(x2), num(y2))
+	if len(dash) > 0 {
+		p.buf.WriteString("[] 0 d\n")
+	}
+}
+
+// Path fills and/or strokes a path.
+func (p *Page) Path(ops []PathOp, fill *Color, stroke *Color, width float64) {
+	if len(ops) == 0 {
+		return
+	}
+	if fill != nil && fill.A > 0 {
+		p.setFill(*fill)
+	} else {
+		fill = nil
+	}
+	if stroke != nil && stroke.A > 0 && width > 0 {
+		p.setStroke(*stroke)
+		p.setLineWidth(width)
+	} else {
+		stroke = nil
+	}
+	if fill == nil && stroke == nil {
+		return
+	}
+	p.writePath(ops)
+	switch {
+	case fill != nil && stroke != nil:
+		p.buf.WriteString("B\n")
+	case fill != nil:
+		p.buf.WriteString("f\n")
+	default:
+		p.buf.WriteString("S\n")
+	}
+}
+
+// ClipPath intersects the clip with a path.
+func (p *Page) ClipPath(ops []PathOp) {
+	p.writePath(ops)
+	p.buf.WriteString("W n\n")
+}
+
+func (p *Page) writePath(ops []PathOp) {
+	var cx, cy float64
+	for _, o := range ops {
+		switch o.Op {
+		case 'M':
+			fmt.Fprintf(&p.buf, "%s %s m\n", num(o.Pts[0][0]), num(o.Pts[0][1]))
+			cx, cy = o.Pts[0][0], o.Pts[0][1]
+		case 'L':
+			fmt.Fprintf(&p.buf, "%s %s l\n", num(o.Pts[0][0]), num(o.Pts[0][1]))
+			cx, cy = o.Pts[0][0], o.Pts[0][1]
+		case 'C':
+			fmt.Fprintf(&p.buf, "%s %s %s %s %s %s c\n", num(o.Pts[0][0]), num(o.Pts[0][1]), num(o.Pts[1][0]), num(o.Pts[1][1]), num(o.Pts[2][0]), num(o.Pts[2][1]))
+			cx, cy = o.Pts[2][0], o.Pts[2][1]
+		case 'Q':
+			// Elevate quadratic to cubic.
+			qx, qy := o.Pts[0][0], o.Pts[0][1]
+			ex, ey := o.Pts[1][0], o.Pts[1][1]
+			c1x, c1y := cx+2.0/3*(qx-cx), cy+2.0/3*(qy-cy)
+			c2x, c2y := ex+2.0/3*(qx-ex), ey+2.0/3*(qy-ey)
+			fmt.Fprintf(&p.buf, "%s %s %s %s %s %s c\n", num(c1x), num(c1y), num(c2x), num(c2y), num(ex), num(ey))
+			cx, cy = ex, ey
+		case 'Z':
+			p.buf.WriteString("h\n")
+		}
+	}
+}
+
+// Glyphs draws positioned glyphs of one face and size.
+func (p *Page) Glyphs(face *text.Face, size float64, c Color, glyphs []PlacedGlyph) {
+	if len(glyphs) == 0 || size <= 0 {
+		return
+	}
+	f := p.doc.font(face)
+	p.fonts[f.name] = f
+	p.setFill(c)
+	if p.doc.tagged() {
+		fmt.Fprintf(&p.buf, "/P <</MCID %d>> BDC\n", p.mark(glyphs[0].Y))
+	}
+	fmt.Fprintf(&p.buf, "BT /%s %s Tf\n", f.name, num(size))
+	scale := size / face.Upem()
+	i := 0
+	for i < len(glyphs) {
+		// One TJ array per baseline run.
+		y := glyphs[i].Y
+		x0 := glyphs[i].X
+		fmt.Fprintf(&p.buf, "1 0 0 -1 %s %s Tm [", num(x0), num(y))
+		pen := x0
+		var pending []uint32
+		flush := func() {
+			if len(pending) > 0 {
+				p.buf.WriteByte('<')
+				for _, gid := range pending {
+					p.patches = append(p.patches, glyphPatch{off: p.buf.Len(), font: f, gid: gid})
+					p.buf.WriteString("0000")
+				}
+				p.buf.WriteByte('>')
+				pending = pending[:0]
+			}
+		}
+		for i < len(glyphs) && glyphs[i].Y == y {
+			g := glyphs[i]
+			gap := g.X - pen
+			if math.Abs(gap) > 0.001 {
+				flush()
+				fmt.Fprintf(&p.buf, "%s", num(-gap*1000/size))
+			}
+			pending = append(pending, g.GID)
+			f.used[g.GID] = struct{}{}
+			if g.Text != "" {
+				if _, ok := f.runes[g.GID]; !ok {
+					f.runes[g.GID] = g.Text
+				}
+			}
+			pen = g.X + glyphAdvance(face, g.GID)*scale
+			i++
+		}
+		flush()
+		p.buf.WriteString("] TJ\n")
+	}
+	p.buf.WriteString("ET\n")
+	if p.doc.tagged() {
+		p.buf.WriteString("EMC\n")
+	}
+}
+
+// Image draws an image into the rectangle.
+func (p *Page) Image(im *Image, x, y, w, h float64) {
+	if im == nil || w <= 0 || h <= 0 {
+		return
+	}
+	name := fmt.Sprintf("Im%d", im.index)
+	p.xobjs[name] = im
+	fmt.Fprintf(&p.buf, "q %s 0 0 %s %s %s cm /%s Do Q\n", num(w), num(-h), num(x), num(y+h), name)
+}
+
+// Link adds a URI link annotation over the rectangle.
+func (p *Page) Link(x, y, w, h float64, uri string) {
+	if uri == "" || w <= 0 || h <= 0 {
+		return
+	}
+	// Annotation rects are in default (bottom-left) space.
+	y1 := p.H - (y + h)
+	y2 := p.H - y
+	p.annots = append(p.annots, fmt.Sprintf("<< /Type /Annot /Subtype /Link /F 4 /Rect [%s %s %s %s] /Border [0 0 0] /A << /S /URI /URI %s >> >>",
+		num(x), num(y1), num(x+w), num(y2), textString(uri)))
+}

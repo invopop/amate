@@ -1,0 +1,351 @@
+package text
+
+import (
+	"unicode"
+
+	"github.com/go-text/typesetting/di"
+	"github.com/go-text/typesetting/language"
+	"github.com/go-text/typesetting/segmenter"
+	"github.com/go-text/typesetting/shaping"
+	"golang.org/x/image/math/fixed"
+	"golang.org/x/text/unicode/bidi"
+
+	"github.com/invopop/merino/internal/css"
+)
+
+// Glyph is one positioned glyph in points.
+type Glyph struct {
+	GID     uint32
+	Cluster int // index of the first rune of the cluster in the item text
+	Advance float64
+	XOffset float64
+	YOffset float64
+}
+
+// Run is a shaped piece of text in one face and direction.
+type Run struct {
+	Face    *Face
+	Size    float64
+	Start   int // rune range within the item text
+	End     int
+	RTL     bool
+	Glyphs  []Glyph // visual order
+	Advance float64
+}
+
+// Item is what layout asks to shape: a rune slice with uniform style.
+type Item struct {
+	Text     []rune
+	Families []string
+	Weight   int
+	Style    css.FontStyle
+	Size     float64
+	RTL      bool // base direction of the containing paragraph
+	Lang     string
+	// Override forces the paragraph direction on every run (unicode-bidi: bidi-override).
+	Override bool
+	// Bidi, when set, gives the directional runs of Text resolved over the
+	// whole paragraph (so neutrals at item edges take their real
+	// direction). Nil resolves the item on its own.
+	Bidi []BidiSpan
+}
+
+// BidiSpan is a directional run of a rune slice.
+type BidiSpan struct {
+	Start, End int
+	RTL        bool
+}
+
+// BidiRuns resolves the directional runs of a paragraph (UAX #9) in
+// logical order.
+func BidiRuns(text []rune, baseRTL bool) []BidiSpan {
+	var out []BidiSpan
+	for _, sp := range bidiRuns(text, baseRTL, false) {
+		out = append(out, BidiSpan{sp.start, sp.end, sp.rtl})
+	}
+	return out
+}
+
+// Shape itemizes by bidi level, script and font coverage, shapes each run
+// and returns the runs in logical order.
+func (f *Fonts) Shape(it Item) []Run {
+	if len(it.Text) == 0 {
+		return nil
+	}
+	primary := f.Match(it.Families, it.Weight, it.Style)
+	if primary == nil {
+		return nil
+	}
+	var runs []Run
+	spans := bidiRuns(it.Text, it.RTL, it.Override)
+	if it.Bidi != nil && !it.Override {
+		spans = spans[:0]
+		for _, b := range it.Bidi {
+			if b.End > b.Start {
+				spans = append(spans, span{b.Start, b.End, b.RTL, nil})
+			}
+		}
+	}
+	// The reference shapes each unbreakable segment on its own, so no kerning
+	// (or ligature) applies across a line-break opportunity: "L-T" keeps
+	// the L- pair but not the -T one. Split runs at the opportunities.
+	var brk []int
+	for _, b := range Breaks(it.Text) {
+		if b.Pos > 0 && b.Pos < len(it.Text) {
+			brk = append(brk, b.Pos)
+		}
+	}
+	for _, br := range spans {
+		for _, fr := range f.faceRuns(it.Text, br.start, br.end, primary, it) {
+			for _, sr := range scriptRuns(it.Text, fr.start, fr.end) {
+				s := sr.start
+				for _, p := range brk {
+					if p <= s {
+						continue
+					}
+					if p >= sr.end {
+						break
+					}
+					runs = append(runs, f.shapeRun(it, s, p, fr.face, br.rtl))
+					s = p
+				}
+				runs = append(runs, f.shapeRun(it, s, sr.end, fr.face, br.rtl))
+			}
+		}
+	}
+	return runs
+}
+
+type span struct {
+	start, end int
+	rtl        bool
+	face       *Face
+}
+
+// bidiRuns splits the text into directional runs (logical order).
+func bidiRuns(text []rune, baseRTL, override bool) []span {
+	if override {
+		return []span{{0, len(text), baseRTL, nil}}
+	}
+	// Fast path: no strong RTL characters.
+	hasRTL := false
+	for _, r := range text {
+		if isRTL(r) {
+			hasRTL = true
+			break
+		}
+	}
+	if !hasRTL && !baseRTL {
+		return []span{{0, len(text), false, nil}}
+	}
+	s := string(text)
+	var p bidi.Paragraph
+	dir := bidi.LeftToRight
+	if baseRTL {
+		dir = bidi.RightToLeft
+	}
+	if _, err := p.SetString(s, bidi.DefaultDirection(dir)); err != nil {
+		return []span{{0, len(text), baseRTL, nil}}
+	}
+	ord, err := p.Order()
+	if err != nil {
+		return []span{{0, len(text), baseRTL, nil}}
+	}
+	// Run.Pos reports rune offsets with an inclusive end.
+	var out []span
+	for i := 0; i < ord.NumRuns(); i++ {
+		run := ord.Run(i)
+		rs, re := run.Pos()
+		re++
+		if rs < 0 || re > len(text) || re <= rs {
+			continue
+		}
+		out = append(out, span{rs, re, run.Direction() == bidi.RightToLeft, nil})
+	}
+	// Ordering returns visual order; sort back to logical for layout.
+	sortSpans(out)
+	if len(out) == 0 {
+		return []span{{0, len(text), baseRTL, nil}}
+	}
+	return out
+}
+
+func sortSpans(s []span) {
+	for i := 1; i < len(s); i++ {
+		for j := i; j > 0 && s[j].start < s[j-1].start; j-- {
+			s[j], s[j-1] = s[j-1], s[j]
+		}
+	}
+}
+
+func isRTL(r rune) bool {
+	return unicode.Is(unicode.Arabic, r) || unicode.Is(unicode.Hebrew, r) || unicode.Is(unicode.Syriac, r) || unicode.Is(unicode.Thaana, r)
+}
+
+// faceRuns assigns a face to each rune: the first requested family whose
+// face covers it (unicode-range and glyph), otherwise a fallback. Spaces
+// and combining marks stick to the surrounding face.
+func (f *Fonts) faceRuns(text []rune, start, end int, primary *Face, it Item) []span {
+	var out []span
+	cur := primary
+	runStart := start
+	// Per-rune family matching: Google Fonts splits a family into
+	// unicode-range subsets, so the face depends on the rune.
+	cache := map[rune]*Face{}
+	pick := func(r rune) *Face {
+		if face, ok := cache[r]; ok {
+			return face
+		}
+		face := f.MatchRune(r, it.Families, it.Weight, it.Style)
+		if face == nil {
+			face = f.Fallback(r, it.Weight, it.Style)
+		}
+		if face == nil {
+			face = primary // .notdef
+		}
+		cache[r] = face
+		return face
+	}
+	for i := start; i < end; i++ {
+		r := text[i]
+		face := cur
+		if r == ' ' || r == '\u00a0' || unicode.Is(unicode.Mn, r) || r == '\u200b' || r == '\u200c' || r == '\u200d' {
+			if !cur.HasGlyph(r) {
+				face = pick(r)
+			}
+		} else {
+			face = pick(r)
+		}
+		if face != cur {
+			if i > runStart {
+				out = append(out, span{runStart, i, false, cur})
+			}
+			runStart = i
+			cur = face
+		}
+	}
+	if end > runStart {
+		out = append(out, span{runStart, end, false, cur})
+	}
+	return out
+}
+
+// scriptRuns splits on script changes, with common/inherited scripts
+// attached to the surrounding run.
+func scriptRuns(text []rune, start, end int) []span {
+	var out []span
+	cur := language.Script(0)
+	runStart := start
+	for i := start; i < end; i++ {
+		s := language.LookupScript(text[i])
+		if s == language.Common || s == language.Inherited || s == language.Unknown {
+			continue
+		}
+		if cur == 0 {
+			cur = s
+			continue
+		}
+		if s != cur {
+			out = append(out, span{runStart, i, false, nil})
+			runStart = i
+			cur = s
+		}
+	}
+	out = append(out, span{runStart, end, false, nil})
+	return out
+}
+
+func (f *Fonts) shapeRun(it Item, start, end int, face *Face, rtl bool) Run {
+	face.mu.Lock()
+	defer face.mu.Unlock()
+	// go-text rounds the requested size up to whole points before scaling
+	// (7.5pt shapes like 8pt), so shape in font units and scale ourselves.
+	upem := face.upem
+	in := shaping.Input{
+		Text:     it.Text,
+		RunStart: start,
+		RunEnd:   end,
+		Face:     face.face,
+		Size:     fixed.I(int(upem)),
+		Language: language.NewLanguage(langOr(it.Lang)),
+	}
+	in.Direction = di.DirectionLTR
+	if rtl {
+		in.Direction = di.DirectionRTL
+	}
+	// Script from the first strong character.
+	in.Script = language.Latin
+	for i := start; i < end; i++ {
+		s := language.LookupScript(it.Text[i])
+		if s != language.Common && s != language.Inherited && s != language.Unknown {
+			in.Script = s
+			break
+		}
+	}
+	var shaper shaping.HarfbuzzShaper
+	out := shaper.Shape(in)
+	scale := it.Size / upem
+	run := Run{Face: face, Size: it.Size, Start: start, End: end, RTL: rtl, Advance: fixedToFloat(out.Advance) * scale}
+	run.Glyphs = make([]Glyph, len(out.Glyphs))
+	for i, g := range out.Glyphs {
+		run.Glyphs[i] = Glyph{
+			GID:     uint32(g.GlyphID),
+			Cluster: g.TextIndex(),
+			Advance: fixedToFloat(g.Advance) * scale,
+			XOffset: fixedToFloat(g.XOffset) * scale,
+			YOffset: fixedToFloat(g.YOffset) * scale,
+		}
+	}
+	return run
+}
+
+func langOr(l string) string {
+	if l == "" {
+		return "en"
+	}
+	return l
+}
+
+func fixedToFloat(v fixed.Int26_6) float64 { return float64(v) / 64 }
+
+// Break is a line break opportunity after rune index Pos (exclusive end of
+// the segment).
+type Break struct {
+	Pos       int
+	Mandatory bool
+}
+
+// Breaks returns the UAX#14 break opportunities of a paragraph.
+func Breaks(text []rune) []Break {
+	var seg segmenter.Segmenter
+	seg.Init(text)
+	var out []Break
+	it := seg.LineIterator()
+	for it.Next() {
+		l := it.Line()
+		end := l.Offset + len(l.Text)
+		mandatory := l.IsMandatoryBreak
+		// The segmenter reports the end of the text as a mandatory break;
+		// for layout only an explicit newline forces a line end there.
+		if end == len(text) && (len(text) == 0 || text[len(text)-1] != '\n') {
+			mandatory = false
+		}
+		out = append(out, Break{Pos: end, Mandatory: mandatory})
+	}
+	return tailorBreaks(text, out)
+}
+
+// Graphemes returns the start index of every grapheme cluster plus the
+// final end index; useful for mid-word emergency breaks.
+func Graphemes(text []rune) []int {
+	var seg segmenter.Segmenter
+	seg.Init(text)
+	var out []int
+	it := seg.GraphemeIterator()
+	for it.Next() {
+		g := it.Grapheme()
+		out = append(out, g.Offset)
+	}
+	out = append(out, len(text))
+	return out
+}

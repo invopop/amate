@@ -1,0 +1,1455 @@
+package css
+
+import (
+	"strings"
+)
+
+// ctx carries what value computation needs from the surroundings.
+type ctx struct {
+	parent       *Style
+	fontSize     float64 // of the element being computed
+	rootFontSize float64
+	parentFont   float64
+}
+
+// length converts one token to a Value. pct allows percentages; autoWords
+// lists identifiers that map to Auto.
+func (c *ctx) length(t Token, pct bool, autoWords ...string) (Value, bool) {
+	switch t.Type {
+	case TokNumber:
+		if t.Num == 0 {
+			return Pt(0), true
+		}
+		return Value{}, false
+	case TokDimension:
+		f, ok := unitToPt(t.Unit)
+		if ok {
+			return Pt(t.Num * f), true
+		}
+		switch t.Unit {
+		case "em":
+			return Pt(t.Num * c.fontSize), true
+		case "rem":
+			return Pt(t.Num * c.rootFontSize), true
+		case "ex":
+			return Pt(t.Num * c.fontSize * 0.5), true
+		case "ch":
+			return Pt(t.Num * c.fontSize * 0.5), true
+		case "lh":
+			return Pt(t.Num * c.fontSize * 1.2), true
+		case "vw", "vh", "vmin", "vmax":
+			// Viewport units against A4 in print; rare.
+			return Pt(t.Num * 595.276 / 100), true
+		}
+	case TokPercentage:
+		if pct {
+			return Pct(t.Num), true
+		}
+	case TokIdent:
+		for _, w := range autoWords {
+			if strings.EqualFold(t.Text, w) {
+				return Value{K: Auto}, true
+			}
+		}
+		switch strings.ToLower(t.Text) {
+		case "max-content":
+			return Value{K: MaxContent}, true
+		case "min-content":
+			return Value{K: MinContent}, true
+		case "fit-content":
+			return Value{K: FitContent}, true
+		}
+	case TokFunction:
+		if strings.EqualFold(t.Text, "calc") {
+			return c.calc(t.Args, pct)
+		}
+	}
+	return Value{}, false
+}
+
+// calc handles the simple additive forms (a + b, a - b) of calc().
+func (c *ctx) calc(args []Token, pct bool) (Value, bool) {
+	var total Value
+	sign := 1.0
+	first := true
+	for _, a := range args {
+		if a.Type == TokDelim && (a.Text == "+" || a.Text == "-") {
+			if a.Text == "-" {
+				sign = -1
+			} else {
+				sign = 1
+			}
+			continue
+		}
+		v, ok := c.length(a, pct)
+		if !ok {
+			return Value{}, false
+		}
+		if first {
+			total = v
+			total.V *= sign
+			first = false
+			continue
+		}
+		if v.K != total.K {
+			return Value{}, false // mixed units unsupported
+		}
+		total.V += sign * v.V
+		sign = 1
+	}
+	return total, !first
+}
+
+// sides expands 1–4 values into top/right/bottom/left.
+func sides(vals []Value) [4]Value {
+	var out [4]Value
+	switch len(vals) {
+	case 1:
+		out = [4]Value{vals[0], vals[0], vals[0], vals[0]}
+	case 2:
+		out = [4]Value{vals[0], vals[1], vals[0], vals[1]}
+	case 3:
+		out = [4]Value{vals[0], vals[1], vals[2], vals[1]}
+	default:
+		out = [4]Value{vals[0], vals[1], vals[2], vals[3]}
+	}
+	return out
+}
+
+var sideNames = [4]string{"top", "right", "bottom", "left"}
+var cornerNames = [4]string{"top-left", "top-right", "bottom-right", "bottom-left"}
+
+func sideIndex(name string) int {
+	for i, s := range sideNames {
+		if s == name {
+			return i
+		}
+	}
+	return -1
+}
+
+func borderStyleWord(t Token) (BorderStyle, bool) {
+	if t.Type != TokIdent {
+		return 0, false
+	}
+	switch strings.ToLower(t.Text) {
+	case "none":
+		return BorderNone, true
+	case "hidden":
+		return BorderHidden, true
+	case "solid":
+		return BorderSolid, true
+	case "dashed":
+		return BorderDashed, true
+	case "dotted":
+		return BorderDotted, true
+	case "double":
+		return BorderDouble, true
+	case "groove", "ridge", "inset", "outset":
+		return BorderSolid, true
+	}
+	return 0, false
+}
+
+func (c *ctx) borderWidth(t Token) (float64, bool) {
+	if t.Type == TokIdent {
+		switch strings.ToLower(t.Text) {
+		case "thin":
+			return 0.75, true
+		case "medium":
+			return 2.25, true
+		case "thick":
+			return 3.75, true
+		}
+		return 0, false
+	}
+	v, ok := c.length(t, false)
+	if !ok || v.K != Length {
+		return 0, false
+	}
+	return v.V, true
+}
+
+// apply sets one property (longhand or shorthand) on st.
+//
+//nolint:gocyclo // one case per CSS property
+func (c *ctx) apply(st *Style, name string, v []Token) {
+	if len(v) == 0 {
+		return
+	}
+	if len(v) == 1 && v[0].Type == TokIdent {
+		switch strings.ToLower(v[0].Text) {
+		case "inherit":
+			copyProp(st, c.parent, name)
+			return
+		case "initial":
+			copyProp(st, initial(), name)
+			return
+		case "unset":
+			if isInherited(name) {
+				copyProp(st, c.parent, name)
+			} else {
+				copyProp(st, initial(), name)
+			}
+			return
+		}
+	}
+	t := v[0]
+	word := ""
+	if t.Type == TokIdent {
+		word = strings.ToLower(t.Text)
+	}
+	switch name {
+	case "display":
+		st.Display = parseDisplay(v)
+	case "position":
+		switch word {
+		case "static":
+			st.Position = PositionStatic
+		case "relative":
+			st.Position = PositionRelative
+		case "absolute":
+			st.Position = PositionAbsolute
+		case "fixed", "sticky":
+			st.Position = PositionFixed
+		}
+		if t.Type == TokFunction && strings.EqualFold(t.Text, "running") && len(t.Args) > 0 {
+			st.Position = PositionRunning
+			st.Running = t.Args[0].Text
+		}
+	case "float":
+		switch word {
+		case "none":
+			st.Float = FloatNone
+		case "left", "inline-start":
+			st.Float = FloatLeft
+		case "right", "inline-end":
+			st.Float = FloatRight
+		case "top":
+			st.Float = FloatTop
+		case "bottom":
+			st.Float = FloatBottom
+		}
+	case "-prince-float-defer-page":
+		st.FloatDeferPage = word != "none" && word != "never"
+	case "clear":
+		switch word {
+		case "none":
+			st.Clear = ClearNone
+		case "left":
+			st.Clear = ClearLeft
+		case "right":
+			st.Clear = ClearRight
+		case "both":
+			st.Clear = ClearBoth
+		}
+	case "box-sizing":
+		if word == "border-box" {
+			st.BoxSizing = BorderBox
+		} else {
+			st.BoxSizing = ContentBox
+		}
+	case "visibility":
+		st.Visibility = word != "hidden" && word != "collapse"
+	case "width":
+		if val, ok := c.length(t, true, "auto"); ok {
+			st.Width = val
+		}
+	case "height":
+		if val, ok := c.length(t, true, "auto"); ok {
+			st.Height = val
+		}
+	case "min-width":
+		if val, ok := c.length(t, true, "auto"); ok {
+			st.MinWidth = val
+		}
+	case "min-height":
+		if val, ok := c.length(t, true, "auto"); ok {
+			st.MinHeight = val
+		}
+	case "max-width":
+		if val, ok := c.length(t, true, "none"); ok {
+			st.MaxWidth = val
+		}
+	case "max-height":
+		if val, ok := c.length(t, true, "none"); ok {
+			st.MaxHeight = val
+		}
+	case "margin", "padding":
+		var vals []Value
+		for _, tk := range v {
+			val, ok := c.length(tk, true, "auto")
+			if !ok {
+				return
+			}
+			vals = append(vals, val)
+		}
+		if len(vals) == 0 || len(vals) > 4 {
+			return
+		}
+		if name == "margin" {
+			st.Margin = sides(vals)
+		} else {
+			st.Padding = sides(vals)
+		}
+	case "margin-top", "margin-right", "margin-bottom", "margin-left":
+		if val, ok := c.length(t, true, "auto"); ok {
+			st.Margin[sideIndex(name[7:])] = val
+		}
+	case "padding-top", "padding-right", "padding-bottom", "padding-left":
+		if val, ok := c.length(t, true); ok {
+			st.Padding[sideIndex(name[8:])] = val
+		}
+	case "margin-inline-start", "margin-inline-end", "padding-inline-start", "padding-inline-end",
+		"margin-block-start", "margin-block-end", "padding-block-start", "padding-block-end":
+		c.logical(st, name, t)
+	case "border":
+		c.borderShorthand(st, v, []int{Top, Right, Bottom, Left})
+	case "border-top", "border-right", "border-bottom", "border-left":
+		c.borderShorthand(st, v, []int{sideIndex(name[7:])})
+	case "border-width":
+		var ws []Value
+		for _, tk := range v {
+			w, ok := c.borderWidth(tk)
+			if !ok {
+				return
+			}
+			ws = append(ws, Pt(w))
+		}
+		if len(ws) == 0 || len(ws) > 4 {
+			return
+		}
+		s := sides(ws)
+		for i := range st.Border {
+			st.Border[i].Width = s[i].V
+		}
+	case "border-style":
+		var ss []BorderStyle
+		for _, tk := range v {
+			s, ok := borderStyleWord(tk)
+			if !ok {
+				return
+			}
+			ss = append(ss, s)
+		}
+		if len(ss) == 0 || len(ss) > 4 {
+			return
+		}
+		var vals []Value
+		for _, s := range ss {
+			vals = append(vals, Num(float64(s)))
+		}
+		s := sides(vals)
+		for i := range st.Border {
+			st.Border[i].Style = BorderStyle(s[i].V)
+			if st.Border[i].Width == 0 && st.Border[i].Style != BorderNone {
+				st.Border[i].Width = 2.25
+			}
+		}
+	case "border-color":
+		var cs []Color
+		for _, tk := range v {
+			col, ok := parseColor([]Token{tk}, st.Color)
+			if !ok {
+				return
+			}
+			cs = append(cs, col)
+		}
+		if len(cs) == 0 || len(cs) > 4 {
+			return
+		}
+		idx := sides([]Value{Num(0), Num(1), Num(2), Num(3)}[:len(cs)])
+		for i := range st.Border {
+			st.Border[i].Color = cs[int(idx[i].V)]
+		}
+	case "border-top-width", "border-right-width", "border-bottom-width", "border-left-width":
+		if w, ok := c.borderWidth(t); ok {
+			st.Border[sideIndex(strings.TrimSuffix(name[7:], "-width"))].Width = w
+		}
+	case "border-top-style", "border-right-style", "border-bottom-style", "border-left-style":
+		if s, ok := borderStyleWord(t); ok {
+			b := &st.Border[sideIndex(strings.TrimSuffix(name[7:], "-style"))]
+			b.Style = s
+			if b.Width == 0 && s != BorderNone {
+				b.Width = 2.25
+			}
+		}
+	case "border-top-color", "border-right-color", "border-bottom-color", "border-left-color":
+		if col, ok := parseColor(v, st.Color); ok {
+			st.Border[sideIndex(strings.TrimSuffix(name[7:], "-color"))].Color = col
+		}
+	case "border-radius":
+		var vals []Value
+		for _, tk := range v {
+			if tk.Type == TokSlash {
+				break
+			}
+			val, ok := c.length(tk, true)
+			if !ok {
+				return
+			}
+			vals = append(vals, val)
+		}
+		if len(vals) == 0 || len(vals) > 4 {
+			return
+		}
+		s := sides(vals)
+		for i := range st.Radius {
+			st.Radius[i] = s[i].Resolve(0, 0)
+		}
+	case "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius":
+		if val, ok := c.length(t, true); ok {
+			for i, cn := range cornerNames {
+				if name == "border-"+cn+"-radius" {
+					st.Radius[i] = val.Resolve(0, 0)
+				}
+			}
+		}
+	case "background", "background-color":
+		if word == "none" || word == "transparent" {
+			st.Background = Transparent
+			return
+		}
+		for i := range v {
+			if col, ok := parseColor(v[i:], st.Color); ok {
+				st.Background = col
+				return
+			}
+		}
+	case "color":
+		if col, ok := parseColor(v, c.parentColor()); ok {
+			st.Color = col
+		}
+	case "font-family":
+		st.FontFamily = parseFamilies(v)
+	case "font-size":
+		if fs, ok := c.fontSizeValue(v); ok {
+			st.FontSize = fs
+			c.fontSize = fs
+		}
+	case "font-weight":
+		switch {
+		case t.Type == TokNumber:
+			st.FontWeight = clampWeight(int(t.Num))
+		case word == "normal":
+			st.FontWeight = 400
+		case word == "bold":
+			st.FontWeight = 700
+		case word == "bolder":
+			st.FontWeight = bolder(c.parentWeight())
+		case word == "lighter":
+			st.FontWeight = lighter(c.parentWeight())
+		}
+	case "font-style":
+		switch word {
+		case "italic":
+			st.FontStyle = FontItalic
+		case "oblique":
+			st.FontStyle = FontOblique
+		case "normal":
+			st.FontStyle = FontNormal
+		}
+	case "font":
+		c.fontShorthand(st, v)
+	case "line-height":
+		switch {
+		case word == "normal":
+			st.LineHeight = Value{K: Auto}
+		case t.Type == TokNumber:
+			st.LineHeight = Num(t.Num)
+		case t.Type == TokPercentage:
+			st.LineHeight = Pt(t.Num / 100 * c.fontSize)
+		default:
+			if val, ok := c.length(t, false); ok {
+				st.LineHeight = val
+			}
+		}
+	case "text-align":
+		switch word {
+		case "left":
+			st.TextAlign = AlignLeft
+		case "right":
+			st.TextAlign = AlignRight
+		case "center":
+			st.TextAlign = AlignCenter
+		case "justify":
+			st.TextAlign = AlignJustify
+		case "start":
+			st.TextAlign = AlignStart
+		case "end":
+			st.TextAlign = AlignEnd
+		}
+	case "text-transform":
+		switch word {
+		case "none":
+			st.TextTransform = TransformNone
+		case "uppercase":
+			st.TextTransform = TransformUppercase
+		case "lowercase":
+			st.TextTransform = TransformLowercase
+		case "capitalize":
+			st.TextTransform = TransformCapitalize
+		}
+	case "text-decoration", "text-decoration-line":
+		var d TextDecoration
+		for _, tk := range v {
+			switch strings.ToLower(tk.Text) {
+			case "underline":
+				d |= DecorationUnderline
+			case "line-through":
+				d |= DecorationLineThrough
+			case "overline":
+				d |= DecorationOverline
+			}
+		}
+		st.TextDecoration = d
+	case "white-space":
+		switch word {
+		case "normal":
+			st.WhiteSpace = WhiteSpaceNormal
+		case "nowrap":
+			st.WhiteSpace = WhiteSpaceNowrap
+		case "pre":
+			st.WhiteSpace = WhiteSpacePre
+		case "pre-wrap":
+			st.WhiteSpace = WhiteSpacePreWrap
+		case "pre-line":
+			st.WhiteSpace = WhiteSpacePreLine
+		case "break-spaces":
+			st.WhiteSpace = WhiteSpaceBreakSpaces
+		}
+	case "word-break":
+		switch word {
+		case "normal":
+			st.WordBreak = WordBreakNormal
+		case "break-all":
+			st.WordBreak = WordBreakBreakAll
+		case "keep-all":
+			st.WordBreak = WordBreakKeepAll
+		case "break-word":
+			st.WordBreak = WordBreakBreakWord
+		}
+	case "overflow-wrap", "word-wrap":
+		switch word {
+		case "normal":
+			st.OverflowWrap = OverflowWrapNormal
+		case "break-word":
+			st.OverflowWrap = OverflowWrapBreakWord
+		case "anywhere":
+			st.OverflowWrap = OverflowWrapAnywhere
+		}
+	case "text-overflow":
+		if word == "ellipsis" {
+			st.TextOverflow = TextOverflowEllipsis
+		} else {
+			st.TextOverflow = TextOverflowClip
+		}
+	case "text-wrap", "text-wrap-mode", "text-wrap-style":
+		switch word {
+		case "nowrap":
+			st.TextWrap = TextWrapNoWrap
+		case "balance":
+			st.TextWrap = TextWrapBalance
+		case "pretty":
+			st.TextWrap = TextWrapPretty
+		default:
+			st.TextWrap = TextWrapAuto
+		}
+	case "text-indent":
+		if val, ok := c.length(t, true); ok {
+			st.TextIndent = val
+		}
+	case "letter-spacing":
+		if word == "normal" {
+			st.LetterSpacing = 0
+		} else if val, ok := c.length(t, false); ok {
+			st.LetterSpacing = val.V
+		}
+	case "word-spacing":
+		if word == "normal" {
+			st.WordSpacing = 0
+		} else if val, ok := c.length(t, false); ok {
+			st.WordSpacing = val.V
+		}
+	case "vertical-align":
+		switch word {
+		case "baseline":
+			st.VerticalAlign = VAlignBaseline
+		case "top":
+			st.VerticalAlign = VAlignTop
+		case "middle":
+			st.VerticalAlign = VAlignMiddle
+		case "bottom":
+			st.VerticalAlign = VAlignBottom
+		case "text-top":
+			st.VerticalAlign = VAlignTextTop
+		case "text-bottom":
+			st.VerticalAlign = VAlignTextBottom
+		case "sub":
+			st.VerticalAlign = VAlignSub
+		case "super":
+			st.VerticalAlign = VAlignSuper
+		default:
+			if val, ok := c.length(t, true); ok {
+				st.VerticalAlign = VAlignLength
+				st.VerticalAlignLength = val
+			}
+		}
+	case "direction":
+		if word == "rtl" {
+			st.Direction = RTL
+		} else {
+			st.Direction = LTR
+		}
+	case "unicode-bidi":
+		switch word {
+		case "normal":
+			st.UnicodeBidi = BidiNormal
+		case "embed":
+			st.UnicodeBidi = BidiEmbed
+		case "isolate":
+			st.UnicodeBidi = BidiIsolate
+		case "bidi-override":
+			st.UnicodeBidi = BidiOverride
+		case "isolate-override":
+			st.UnicodeBidi = BidiIsolateOverride
+		case "plaintext":
+			st.UnicodeBidi = BidiPlaintext
+		}
+	case "flex-direction":
+		if d, ok := flexDirectionWord(word); ok {
+			st.FlexDirection = d
+		}
+	case "flex-wrap":
+		if w, ok := flexWrapWord(word); ok {
+			st.FlexWrap = w
+		}
+	case "flex-flow":
+		for _, tk := range v {
+			w := strings.ToLower(tk.Text)
+			if d, ok := flexDirectionWord(w); ok {
+				st.FlexDirection = d
+			} else if fw, ok := flexWrapWord(w); ok {
+				st.FlexWrap = fw
+			}
+		}
+	case "flex":
+		c.flexShorthand(st, v)
+	case "flex-grow":
+		if t.Type == TokNumber {
+			st.FlexGrow = t.Num
+		}
+	case "flex-shrink":
+		if t.Type == TokNumber {
+			st.FlexShrink = t.Num
+		}
+	case "flex-basis":
+		if word == "content" {
+			st.FlexBasis = Value{K: MaxContent}
+		} else if val, ok := c.length(t, true, "auto"); ok {
+			st.FlexBasis = val
+		}
+	case "justify-content":
+		switch word {
+		case "flex-start", "start", "left", "normal":
+			st.JustifyContent = JustifyFlexStart
+		case "flex-end", "end", "right":
+			st.JustifyContent = JustifyFlexEnd
+		case "center":
+			st.JustifyContent = JustifyCenter
+		case "space-between":
+			st.JustifyContent = JustifySpaceBetween
+		case "space-around":
+			st.JustifyContent = JustifySpaceAround
+		case "space-evenly":
+			st.JustifyContent = JustifySpaceEvenly
+		}
+	case "align-items", "align-self", "align-content":
+		a, ok := alignWord(word)
+		if !ok {
+			return
+		}
+		switch name {
+		case "align-items":
+			if a == AlignAuto {
+				a = AlignStretch
+			}
+			st.AlignItems = a
+		case "align-self":
+			st.AlignSelf = a
+		default:
+			st.AlignContent = a
+		}
+	case "order":
+		if t.Type == TokNumber {
+			st.Order = int(t.Num)
+		}
+	case "gap", "grid-gap":
+		var vals []Value
+		for _, tk := range v {
+			val, ok := c.length(tk, true, "normal")
+			if !ok {
+				return
+			}
+			vals = append(vals, val)
+		}
+		if len(vals) == 1 {
+			st.RowGap, st.ColumnGap = vals[0], vals[0]
+		} else if len(vals) == 2 {
+			st.RowGap, st.ColumnGap = vals[0], vals[1]
+		}
+	case "row-gap":
+		if val, ok := c.length(t, true, "normal"); ok {
+			st.RowGap = val
+		}
+	case "column-gap":
+		if val, ok := c.length(t, true, "normal"); ok {
+			st.ColumnGap = val
+		}
+	case "border-collapse":
+		st.BorderCollapse = word == "collapse"
+	case "border-spacing":
+		var vals []float64
+		for _, tk := range v {
+			val, ok := c.length(tk, false)
+			if !ok {
+				return
+			}
+			vals = append(vals, val.V)
+		}
+		if len(vals) == 1 {
+			st.BorderSpacing = [2]float64{vals[0], vals[0]}
+		} else if len(vals) == 2 {
+			st.BorderSpacing = [2]float64{vals[0], vals[1]}
+		}
+	case "table-layout":
+		st.TableLayout = word
+	case "caption-side":
+		st.CaptionSide = word
+	case "list-style", "list-style-type":
+		for _, tk := range v {
+			if tk.Type == TokIdent {
+				w := strings.ToLower(tk.Text)
+				switch w {
+				case "inside", "outside":
+					continue
+				}
+				st.ListStyleType = w
+				return
+			}
+			if tk.Type == TokString {
+				st.ListStyleType = tk.Text
+				return
+			}
+		}
+	case "break-inside", "page-break-inside":
+		switch word {
+		case "avoid", "avoid-page", "avoid-column":
+			st.BreakInside = BreakAvoid
+		default:
+			st.BreakInside = BreakAuto
+		}
+	case "break-before", "page-break-before", "break-after", "page-break-after":
+		b := BreakAuto
+		switch word {
+		case "avoid", "avoid-page":
+			b = BreakAvoid
+		case "page", "always":
+			b = BreakPage
+		case "left":
+			b = BreakLeft
+		case "right":
+			b = BreakRight
+		}
+		if strings.HasSuffix(name, "before") {
+			st.BreakBefore = b
+		} else {
+			st.BreakAfter = b
+		}
+	case "orphans":
+		if t.Type == TokNumber {
+			st.Orphans = int(t.Num)
+		}
+	case "widows":
+		if t.Type == TokNumber {
+			st.Widows = int(t.Num)
+		}
+	case "content":
+		st.Content, st.ContentSet = parseContent(v)
+	case "counter-increment", "counter-reset", "counter-set":
+		ops := parseCounterOps(v, name == "counter-increment")
+		if name == "counter-increment" {
+			st.CounterIncrement = ops
+		} else {
+			st.CounterReset = ops
+		}
+	case "quotes":
+		var qs []string
+		for _, tk := range v {
+			if tk.Type == TokString {
+				qs = append(qs, tk.Text)
+			}
+		}
+		if word == "none" {
+			st.Quotes = nil
+		} else if len(qs) >= 2 {
+			st.Quotes = qs
+		}
+	case "overflow", "overflow-x", "overflow-y":
+		switch word {
+		case "hidden":
+			st.Overflow = OverflowHidden
+		case "clip":
+			st.Overflow = OverflowClip
+		case "scroll":
+			st.Overflow = OverflowScroll
+		case "auto":
+			st.Overflow = OverflowAuto
+		case "visible":
+			st.Overflow = OverflowVisible
+		}
+	case "object-fit":
+		switch word {
+		case "contain":
+			st.ObjectFit = ObjectContain
+		case "cover":
+			st.ObjectFit = ObjectCover
+		case "none":
+			st.ObjectFit = ObjectNone
+		case "scale-down":
+			st.ObjectFit = ObjectScaleDown
+		default:
+			st.ObjectFit = ObjectFill
+		}
+	case "top", "left", "right", "bottom":
+		val, ok := c.length(t, true, "auto")
+		if !ok {
+			return
+		}
+		switch name {
+		case "top":
+			st.Top = val
+		case "left":
+			st.Left = val
+		case "right":
+			st.Right = val
+		case "bottom":
+			st.Bottom = val
+		}
+	case "transform":
+		st.Transform = c.parseTransform(v)
+	case "transform-origin":
+		var vals []Value
+		for _, tk := range v {
+			switch strings.ToLower(tk.Text) {
+			case "left", "top":
+				vals = append(vals, Pct(0))
+			case "center":
+				vals = append(vals, Pct(50))
+			case "right", "bottom":
+				vals = append(vals, Pct(100))
+			default:
+				if val, ok := c.length(tk, true); ok {
+					vals = append(vals, val)
+				}
+			}
+		}
+		if len(vals) == 1 {
+			st.TransformOrigin = [2]Value{vals[0], Pct(50)}
+		} else if len(vals) >= 2 {
+			st.TransformOrigin = [2]Value{vals[0], vals[1]}
+		}
+	case "opacity":
+		switch t.Type {
+		case TokNumber:
+			st.Opacity = clamp01(t.Num)
+		case TokPercentage:
+			st.Opacity = clamp01(t.Num / 100)
+		}
+	case "z-index":
+		if t.Type == TokNumber {
+			st.ZIndex = int(t.Num)
+		}
+	}
+}
+
+func (c *ctx) parentColor() Color {
+	if c.parent != nil {
+		return c.parent.Color
+	}
+	return Black
+}
+
+func (c *ctx) parentWeight() int {
+	if c.parent != nil {
+		return c.parent.FontWeight
+	}
+	return 400
+}
+
+func (c *ctx) logical(st *Style, name string, t Token) {
+	// Horizontal writing mode: inline = left/right (by direction), block = top/bottom.
+	dir := LTR
+	if c.parent != nil {
+		dir = c.parent.Direction
+	}
+	var side int
+	switch {
+	case strings.Contains(name, "inline-start"):
+		side = Left
+		if dir == RTL {
+			side = Right
+		}
+	case strings.Contains(name, "inline-end"):
+		side = Right
+		if dir == RTL {
+			side = Left
+		}
+	case strings.Contains(name, "block-start"):
+		side = Top
+	default:
+		side = Bottom
+	}
+	val, ok := c.length(t, true, "auto")
+	if !ok {
+		return
+	}
+	if strings.HasPrefix(name, "margin") {
+		st.Margin[side] = val
+	} else {
+		st.Padding[side] = val
+	}
+}
+
+func (c *ctx) borderShorthand(st *Style, v []Token, which []int) {
+	width, style, color := 2.25, BorderNone, st.Color
+	hasStyle := false
+	for _, tk := range v {
+		if s, ok := borderStyleWord(tk); ok {
+			style = s
+			hasStyle = true
+			continue
+		}
+		if w, ok := c.borderWidth(tk); ok {
+			width = w
+			continue
+		}
+		if col, ok := parseColor([]Token{tk}, st.Color); ok {
+			color = col
+			continue
+		}
+	}
+	if !hasStyle {
+		width = 0
+	}
+	for _, i := range which {
+		st.Border[i] = Border{Width: width, Style: style, Color: color}
+	}
+}
+
+func (c *ctx) fontSizeValue(v []Token) (float64, bool) {
+	t := v[0]
+	if t.Type == TokIdent {
+		px := map[string]float64{"xx-small": 9, "x-small": 10, "small": 13, "medium": 16, "large": 18, "x-large": 24, "xx-large": 32, "xxx-large": 48}
+		w := strings.ToLower(t.Text)
+		if p, ok := px[w]; ok {
+			return p * 0.75, true
+		}
+		switch w {
+		case "smaller":
+			return c.parentFont / 1.2, true
+		case "larger":
+			return c.parentFont * 1.2, true
+		}
+		return 0, false
+	}
+	if t.Type == TokPercentage {
+		return c.parentFont * t.Num / 100, true
+	}
+	if t.Type == TokDimension && t.Unit == "em" {
+		return c.parentFont * t.Num, true
+	}
+	val, ok := c.length(t, false)
+	if !ok || val.K != Length {
+		return 0, false
+	}
+	return val.V, true
+}
+
+func (c *ctx) fontShorthand(st *Style, v []Token) {
+	// [style || weight] size [/ line-height] family
+	i := 0
+	for ; i < len(v); i++ {
+		tk := v[i]
+		w := strings.ToLower(tk.Text)
+		switch {
+		case tk.Is("italic") || tk.Is("oblique"):
+			st.FontStyle = FontItalic
+		case tk.Is("bold"):
+			st.FontWeight = 700
+		case tk.Type == TokNumber && tk.Num >= 100 && tk.Num <= 900:
+			st.FontWeight = int(tk.Num)
+		case w == "normal" || w == "small-caps":
+		default:
+			goto size
+		}
+	}
+size:
+	if i >= len(v) {
+		return
+	}
+	if fs, ok := c.fontSizeValue(v[i:]); ok {
+		st.FontSize = fs
+		c.fontSize = fs
+	}
+	i++
+	if i < len(v) && v[i].Type == TokSlash {
+		i++
+		if i < len(v) {
+			c.apply(st, "line-height", v[i:i+1])
+			i++
+		}
+	}
+	if i < len(v) {
+		st.FontFamily = parseFamilies(v[i:])
+	}
+}
+
+func (c *ctx) flexShorthand(st *Style, v []Token) {
+	if len(v) == 1 && v[0].Type == TokIdent {
+		switch strings.ToLower(v[0].Text) {
+		case "none":
+			st.FlexGrow, st.FlexShrink, st.FlexBasis = 0, 0, Value{K: Auto}
+			return
+		case "auto":
+			st.FlexGrow, st.FlexShrink, st.FlexBasis = 1, 1, Value{K: Auto}
+			return
+		case "initial":
+			st.FlexGrow, st.FlexShrink, st.FlexBasis = 0, 1, Value{K: Auto}
+			return
+		}
+	}
+	grow, shrink := 1.0, 1.0
+	basis := Pt(0)
+	nums := 0
+	basisSet := false
+	for _, tk := range v {
+		if tk.Type == TokNumber && !basisSet && (nums < 2) && !(tk.Num == 0 && nums == 2) {
+			if nums == 0 {
+				grow = tk.Num
+			} else {
+				shrink = tk.Num
+			}
+			nums++
+			continue
+		}
+		if val, ok := c.length(tk, true, "auto", "content"); ok {
+			basis = val
+			basisSet = true
+		}
+	}
+	st.FlexGrow, st.FlexShrink, st.FlexBasis = grow, shrink, basis
+}
+
+func flexDirectionWord(w string) (FlexDirection, bool) {
+	switch w {
+	case "row":
+		return FlexRow, true
+	case "row-reverse":
+		return FlexRowReverse, true
+	case "column":
+		return FlexColumn, true
+	case "column-reverse":
+		return FlexColumnReverse, true
+	}
+	return 0, false
+}
+
+func flexWrapWord(w string) (FlexWrap, bool) {
+	switch w {
+	case "nowrap":
+		return NoWrap, true
+	case "wrap":
+		return Wrap, true
+	case "wrap-reverse":
+		return WrapReverse, true
+	}
+	return 0, false
+}
+
+func alignWord(w string) (Align, bool) {
+	switch w {
+	case "auto":
+		return AlignAuto, true
+	case "stretch", "normal":
+		return AlignStretch, true
+	case "flex-start", "start", "self-start":
+		return AlignFlexStart, true
+	case "flex-end", "end", "self-end":
+		return AlignFlexEnd, true
+	case "center":
+		return AlignCenterItems, true
+	case "baseline", "first baseline":
+		return AlignBaseline, true
+	}
+	return 0, false
+}
+
+func parseDisplay(v []Token) Display {
+	words := make([]string, 0, 2)
+	for _, tk := range v {
+		if tk.Type == TokIdent {
+			words = append(words, strings.ToLower(tk.Text))
+		}
+	}
+	joined := strings.Join(words, " ")
+	switch joined {
+	case "inline":
+		return DisplayInline
+	case "block", "block flow", "flow-root", "block flow-root", "grid", "inline-grid", "contents":
+		return DisplayBlock
+	case "inline-block", "inline flow-root":
+		return DisplayInlineBlock
+	case "flex", "block flex":
+		return DisplayFlex
+	case "inline-flex", "inline flex":
+		return DisplayInlineFlex
+	case "table", "block table":
+		return DisplayTable
+	case "inline-table", "inline table":
+		return DisplayInlineTable
+	case "table-row":
+		return DisplayTableRow
+	case "table-cell":
+		return DisplayTableCell
+	case "table-row-group":
+		return DisplayTableRowGroup
+	case "table-header-group":
+		return DisplayTableHeaderGroup
+	case "table-footer-group":
+		return DisplayTableFooterGroup
+	case "table-column":
+		return DisplayTableColumn
+	case "table-column-group":
+		return DisplayTableColumnGroup
+	case "table-caption":
+		return DisplayTableCaption
+	case "list-item", "block list-item", "block flow list-item":
+		return DisplayListItem
+	case "none":
+		return DisplayNone
+	}
+	return DisplayInline
+}
+
+func parseFamilies(v []Token) []string {
+	var fams []string
+	cur := ""
+	flush := func() {
+		if s := strings.TrimSpace(cur); s != "" {
+			fams = append(fams, s)
+		}
+		cur = ""
+	}
+	for _, tk := range v {
+		switch tk.Type {
+		case TokComma:
+			flush()
+		case TokString:
+			cur += tk.Text
+		case TokIdent:
+			if cur != "" {
+				cur += " "
+			}
+			cur += tk.Text
+		}
+	}
+	flush()
+	return fams
+}
+
+func parseContent(v []Token) ([]ContentItem, bool) {
+	if len(v) == 1 && v[0].Type == TokIdent {
+		switch strings.ToLower(v[0].Text) {
+		case "none":
+			return nil, true
+		case "normal":
+			return nil, false
+		}
+	}
+	var items []ContentItem
+	for _, tk := range v {
+		switch tk.Type {
+		case TokString:
+			items = append(items, ContentItem{Kind: ContentString, Text: tk.Text})
+		case TokURL:
+			items = append(items, ContentItem{Kind: ContentURL, Text: tk.Text})
+		case TokIdent:
+			switch strings.ToLower(tk.Text) {
+			case "open-quote":
+				items = append(items, ContentItem{Kind: ContentOpenQuote})
+			case "close-quote":
+				items = append(items, ContentItem{Kind: ContentCloseQuote})
+			}
+		case TokFunction:
+			args := withoutCommas(tk.Args)
+			switch strings.ToLower(tk.Text) {
+			case "counter":
+				if len(args) > 0 {
+					it := ContentItem{Kind: ContentCounter, Text: args[0].Text, Style: "decimal"}
+					if len(args) > 1 {
+						it.Style = strings.ToLower(args[1].Text)
+					}
+					items = append(items, it)
+				}
+			case "counters":
+				if len(args) > 1 {
+					it := ContentItem{Kind: ContentCounters, Text: args[0].Text, Sep: args[1].Text, Style: "decimal"}
+					if len(args) > 2 {
+						it.Style = strings.ToLower(args[2].Text)
+					}
+					items = append(items, it)
+				}
+			case "attr":
+				if len(args) > 0 {
+					items = append(items, ContentItem{Kind: ContentAttr, Text: args[0].Text})
+				}
+			case "element", "-prince-element":
+				if len(args) > 0 {
+					it := ContentItem{Kind: ContentElement, Text: args[0].Text}
+					if len(args) > 1 {
+						it.Policy = strings.ToLower(args[1].Text)
+					}
+					items = append(items, it)
+				}
+			case "string":
+				// string(name) from string-set: unsupported, render nothing.
+			}
+		}
+	}
+	return items, true
+}
+
+func withoutCommas(v []Token) []Token {
+	out := v[:0:0]
+	for _, t := range v {
+		if t.Type != TokComma {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func parseCounterOps(v []Token, increment bool) []CounterOp {
+	if len(v) == 1 && v[0].Is("none") {
+		return nil
+	}
+	var ops []CounterOp
+	for i := 0; i < len(v); i++ {
+		if v[i].Type != TokIdent {
+			continue
+		}
+		op := CounterOp{Name: v[i].Text, Value: 0}
+		if increment {
+			op.Value = 1
+		}
+		if i+1 < len(v) && v[i+1].Type == TokNumber {
+			op.Value = int(v[i+1].Num)
+			i++
+		}
+		ops = append(ops, op)
+	}
+	return ops
+}
+
+func (c *ctx) parseTransform(v []Token) []Transform {
+	if len(v) == 1 && v[0].Is("none") {
+		return nil
+	}
+	var out []Transform
+	for _, tk := range v {
+		if tk.Type != TokFunction {
+			continue
+		}
+		args := withoutCommas(tk.Args)
+		name := strings.ToLower(tk.Text)
+		switch name {
+		case "translate", "translatex", "translatey":
+			tr := Transform{Kind: "translate", Args: []Value{Pt(0), Pt(0)}}
+			vals := make([]Value, 0, 2)
+			for _, a := range args {
+				if val, ok := c.length(a, true); ok {
+					vals = append(vals, val)
+				}
+			}
+			switch name {
+			case "translate":
+				if len(vals) > 0 {
+					tr.Args[0] = vals[0]
+				}
+				if len(vals) > 1 {
+					tr.Args[1] = vals[1]
+				}
+			case "translatex":
+				if len(vals) > 0 {
+					tr.Args[0] = vals[0]
+				}
+			case "translatey":
+				if len(vals) > 0 {
+					tr.Args[1] = vals[0]
+				}
+			}
+			out = append(out, tr)
+		case "rotate":
+			if len(args) > 0 {
+				deg := args[0].Num
+				switch args[0].Unit {
+				case "rad":
+					deg = deg * 180 / 3.141592653589793
+				case "turn":
+					deg *= 360
+				case "grad":
+					deg *= 0.9
+				}
+				out = append(out, Transform{Kind: "rotate", Deg: deg})
+			}
+		case "scale", "scalex", "scaley":
+			sx, sy := 1.0, 1.0
+			if len(args) > 0 {
+				sx = args[0].Num
+				sy = sx
+			}
+			if len(args) > 1 {
+				sy = args[1].Num
+			}
+			if name == "scalex" {
+				sy = 1
+			}
+			if name == "scaley" {
+				sy, sx = sx, 1
+			}
+			out = append(out, Transform{Kind: "scale", Args: []Value{Num(sx), Num(sy)}})
+		case "matrix":
+			if len(args) == 6 {
+				var m [6]float64
+				for i := range m {
+					m[i] = args[i].Num
+				}
+				out = append(out, Transform{Kind: "matrix", M: m})
+			}
+		}
+	}
+	return out
+}
+
+func clampWeight(w int) int {
+	if w < 1 {
+		return 1
+	}
+	if w > 1000 {
+		return 1000
+	}
+	return w
+}
+
+func bolder(w int) int {
+	switch {
+	case w < 350:
+		return 400
+	case w < 550:
+		return 700
+	case w < 900:
+		return 900
+	}
+	return w
+}
+
+func lighter(w int) int {
+	switch {
+	case w < 100:
+		return w
+	case w < 550:
+		return 100
+	case w < 750:
+		return 400
+	}
+	return 700
+}
+
+// isInherited lists inherited properties for unset.
+func isInherited(name string) bool {
+	switch name {
+	case "color", "font-family", "font-size", "font-weight", "font-style", "font", "line-height",
+		"text-align", "text-transform", "white-space", "word-break", "overflow-wrap", "word-wrap",
+		"text-wrap", "text-indent", "letter-spacing", "word-spacing", "direction", "visibility",
+		"border-collapse", "border-spacing", "caption-side", "list-style", "list-style-type",
+		"orphans", "widows", "quotes":
+		return true
+	}
+	return false
+}
+
+// copyProp copies one property from src to dst (for inherit/initial).
+func copyProp(dst, src *Style, name string) {
+	if src == nil {
+		src = initial()
+	}
+	switch name {
+	case "display":
+		dst.Display = src.Display
+	case "color":
+		dst.Color = src.Color
+	case "background", "background-color":
+		dst.Background = src.Background
+	case "font-family":
+		dst.FontFamily = src.FontFamily
+	case "font-size":
+		dst.FontSize = src.FontSize
+	case "font-weight":
+		dst.FontWeight = src.FontWeight
+	case "font-style":
+		dst.FontStyle = src.FontStyle
+	case "line-height":
+		dst.LineHeight = src.LineHeight
+	case "text-align":
+		dst.TextAlign = src.TextAlign
+	case "text-transform":
+		dst.TextTransform = src.TextTransform
+	case "text-decoration":
+		dst.TextDecoration = src.TextDecoration
+	case "white-space":
+		dst.WhiteSpace = src.WhiteSpace
+	case "direction":
+		dst.Direction = src.Direction
+	case "width":
+		dst.Width = src.Width
+	case "height":
+		dst.Height = src.Height
+	case "margin":
+		dst.Margin = src.Margin
+	case "padding":
+		dst.Padding = src.Padding
+	case "border":
+		dst.Border = src.Border
+	case "border-radius":
+		dst.Radius = src.Radius
+	case "vertical-align":
+		dst.VerticalAlign, dst.VerticalAlignLength = src.VerticalAlign, src.VerticalAlignLength
+	case "text-overflow":
+		dst.TextOverflow = src.TextOverflow
+	case "overflow":
+		dst.Overflow = src.Overflow
+	case "float":
+		dst.Float = src.Float
+	case "position":
+		dst.Position, dst.Running = src.Position, src.Running
+	case "border-collapse":
+		dst.BorderCollapse = src.BorderCollapse
+	case "border-spacing":
+		dst.BorderSpacing = src.BorderSpacing
+	case "list-style-type", "list-style":
+		dst.ListStyleType = src.ListStyleType
+	case "content":
+		dst.Content, dst.ContentSet = src.Content, src.ContentSet
+	}
+}

@@ -1,0 +1,1219 @@
+package layout
+
+import (
+	"sort"
+	"strings"
+	"unicode"
+
+	"github.com/invopop/merino/internal/css"
+	"github.com/invopop/merino/internal/text"
+)
+
+// itemKind classifies inline items.
+type itemKind uint8
+
+const (
+	itemText   itemKind = iota
+	itemOpen            // start edge of an inline box
+	itemClose           // end edge of an inline box
+	itemAtomic          // inline-block, image
+	itemBreak           // forced line break
+	itemFloat           // float to place
+)
+
+// item is one flattened piece of inline content.
+type item struct {
+	kind  itemKind
+	box   *Box
+	style *css.Style
+	// text
+	runes  []rune // after white-space processing and text-transform
+	start  int    // offset of runes[0] in the paragraph
+	runs   []text.Run
+	prefix []float64 // prefix[i] = advance of runes[:i]
+	nowrap bool
+	// edges for open/close (margin+border+padding on that side)
+	edge float64
+	// atomic
+	frag                    *Fragment
+	w, h                    float64
+	base                    float64 // baseline from top (atomic)
+	marginTop, marginBottom float64
+}
+
+// paragraph is the flattened inline content of a block container.
+type paragraph struct {
+	items []*item
+	text  []rune
+	// map paragraph rune index → item index
+	owner  []int
+	breaks []text.Break
+	rtl    bool
+}
+
+// flatten walks the inline content of a block container.
+func (d *Doc) flatten(b *Box, cbW float64) *paragraph {
+	p := &paragraph{rtl: b.Style.Direction == css.RTL}
+	var prevSpace = true // collapse leading spaces
+	var walk func(n *Box)
+	walk = func(n *Box) {
+		for _, c := range n.Children {
+			switch c.Kind {
+			case TextBox:
+				if len(c.Text) == 0 {
+					continue
+				}
+				it := &item{kind: itemText, box: c, style: c.Style}
+				if c.Pseudo != "" && strings.HasPrefix(c.Pseudo, "counter:") {
+					it.runes = []rune(d.counterText(c))
+					prevSpace = false
+				} else {
+					it.runes, prevSpace = processWhiteSpace(c.Text, c.Style, prevSpace)
+				}
+				if c.Style.TextTransform != css.TransformNone {
+					it.runes = transformText(it.runes, c.Style.TextTransform)
+				}
+				if len(it.runes) == 0 {
+					continue
+				}
+				it.nowrap = !c.Style.WhiteSpace.Wraps() || c.Style.TextWrap == css.TextWrapNoWrap
+				it.start = len(p.text)
+				p.text = append(p.text, it.runes...)
+				for range it.runes {
+					p.owner = append(p.owner, len(p.items))
+				}
+				p.items = append(p.items, it)
+			case InlineBox:
+				if c.Style.Float != css.FloatNone {
+					p.items = append(p.items, &item{kind: itemFloat, box: c, style: c.Style})
+					continue
+				}
+				e := resolveEdges(c.Style, cbW)
+				p.items = append(p.items, &item{kind: itemOpen, box: c, style: c.Style,
+					edge: e.margin[css.Left] + e.border[css.Left] + e.padding[css.Left]})
+				walk(c)
+				p.items = append(p.items, &item{kind: itemClose, box: c, style: c.Style,
+					edge: e.margin[css.Right] + e.border[css.Right] + e.padding[css.Right]})
+			case AtomicInlineBox:
+				if c.Style.Float != css.FloatNone {
+					p.items = append(p.items, &item{kind: itemFloat, box: c, style: c.Style})
+					continue
+				}
+				it := &item{kind: itemAtomic, box: c, style: c.Style}
+				d.measureAtomic(it, cbW)
+				// An atomic inline breaks the space-collapsing chain like a character.
+				prevSpace = false
+				it.start = len(p.text)
+				p.text = append(p.text, '￼')
+				p.owner = append(p.owner, len(p.items))
+				p.items = append(p.items, it)
+			case LineBreakBox:
+				it := &item{kind: itemBreak, box: c, style: c.Style, start: len(p.text)}
+				p.text = append(p.text, '\n')
+				p.owner = append(p.owner, len(p.items))
+				p.items = append(p.items, it)
+				prevSpace = true
+			default:
+				// Block-level boxes inside inline content (floats, or
+				// misnested blocks): floats are placed, others ignored here.
+				if c.Style.Float != css.FloatNone {
+					p.items = append(p.items, &item{kind: itemFloat, box: c, style: c.Style})
+				}
+			}
+		}
+	}
+	walk(b)
+	// Trailing collapsible space of the paragraph is removed at line end.
+	p.breaks = text.Breaks(p.text)
+	// word-break: break-all adds an opportunity at every grapheme boundary.
+	extra := false
+	for _, it := range p.items {
+		if it.kind == itemText && it.style.WordBreak == css.WordBreakBreakAll {
+			extra = true
+			break
+		}
+	}
+	if extra {
+		pos := map[int]bool{}
+		for _, br := range p.breaks {
+			pos[br.Pos] = true
+		}
+		var all []text.Break
+		all = append(all, p.breaks...)
+		for _, it := range p.items {
+			if it.kind != itemText || it.style.WordBreak != css.WordBreakBreakAll {
+				continue
+			}
+			for _, g := range text.Graphemes(it.runes) {
+				if g == 0 {
+					continue
+				}
+				if !pos[it.start+g] {
+					pos[it.start+g] = true
+					all = append(all, text.Break{Pos: it.start + g})
+				}
+			}
+		}
+		sort.Slice(all, func(i, j int) bool { return all[i].Pos < all[j].Pos })
+		p.breaks = all
+	}
+	// Resolve bidi over the whole paragraph, then shape each item with
+	// its share of the runs.
+	para := text.BidiRuns(p.text, p.rtl)
+	for _, it := range p.items {
+		if it.kind != itemText {
+			continue
+		}
+		var spans []text.BidiSpan
+		for _, b := range para {
+			lo, hi := maxInt(b.Start, it.start), minInt(b.End, it.start+len(it.runes))
+			if hi > lo {
+				spans = append(spans, text.BidiSpan{Start: lo - it.start, End: hi - it.start, RTL: b.RTL})
+			}
+		}
+		if spans == nil {
+			spans = []text.BidiSpan{{Start: 0, End: len(it.runes), RTL: p.rtl}}
+		}
+		it.runs = d.fonts.Shape(text.Item{Text: it.runes, Families: it.style.FontFamily, Weight: it.style.FontWeight,
+			Style: it.style.FontStyle, Size: it.style.FontSize, RTL: p.rtl, Lang: d.lang,
+			Override: it.style.UnicodeBidi == css.BidiOverride, Bidi: spans})
+		it.prefix = prefixAdvances(it.runs, len(it.runes), it.style.LetterSpacing)
+	}
+	return p
+}
+
+// prefixAdvances builds cumulative advances by rune index from shaped runs.
+func prefixAdvances(runs []text.Run, n int, letterSpacing float64) []float64 {
+	per := make([]float64, n)
+	for _, r := range runs {
+		for _, g := range r.Glyphs {
+			if g.Cluster >= 0 && g.Cluster < n {
+				per[g.Cluster] += g.Advance + letterSpacing
+			}
+		}
+	}
+	prefix := make([]float64, n+1)
+	for i := 0; i < n; i++ {
+		prefix[i+1] = prefix[i] + per[i]
+	}
+	return prefix
+}
+
+func (it *item) width(from, to int) float64 {
+	if it.kind != itemText || from >= to {
+		return 0
+	}
+	if to > len(it.prefix)-1 {
+		to = len(it.prefix) - 1
+	}
+	if from < 0 {
+		from = 0
+	}
+	return it.prefix[to] - it.prefix[from]
+}
+
+// processWhiteSpace applies the white-space property to a text node.
+func processWhiteSpace(src []rune, st *css.Style, prevSpace bool) ([]rune, bool) {
+	ws := st.WhiteSpace
+	out := make([]rune, 0, len(src))
+	for _, r := range src {
+		switch r {
+		case '\r':
+			continue
+		case '\n':
+			if ws.PreservesNewlines() {
+				out = append(out, '\n')
+				prevSpace = true
+				continue
+			}
+			if prevSpace {
+				continue
+			}
+			out = append(out, ' ')
+			prevSpace = true
+		case ' ', '\t', '\f':
+			if ws == css.WhiteSpacePre || ws == css.WhiteSpacePreWrap || ws == css.WhiteSpaceBreakSpaces {
+				if r == '\t' {
+					out = append(out, ' ', ' ', ' ', ' ')
+				} else {
+					out = append(out, ' ')
+				}
+				prevSpace = false
+				continue
+			}
+			if prevSpace {
+				continue
+			}
+			out = append(out, ' ')
+			prevSpace = true
+		default:
+			out = append(out, r)
+			prevSpace = false
+		}
+	}
+	return out, prevSpace
+}
+
+func transformText(src []rune, t css.TextTransform) []rune {
+	switch t {
+	case css.TransformUppercase:
+		return []rune(strings.ToUpper(string(src)))
+	case css.TransformLowercase:
+		return []rune(strings.ToLower(string(src)))
+	case css.TransformCapitalize:
+		out := make([]rune, len(src))
+		start := true
+		for i, r := range src {
+			if start && unicode.IsLetter(r) {
+				out[i] = unicode.ToUpper(r)
+				start = false
+				continue
+			}
+			out[i] = r
+			if unicode.IsSpace(r) || r == '-' || r == '(' {
+				start = true
+			}
+		}
+		return out
+	}
+	return src
+}
+
+// line is one line box under construction.
+type line struct {
+	y      float64
+	left   float64
+	width  float64
+	pieces []piece
+	// vertical metrics
+	ascent, descent float64
+}
+
+// piece is an item slice placed on a line.
+type piece struct {
+	it       *item
+	from, to int // rune range within item (text)
+	w        float64
+	rtl      bool // resolved bidi direction of the piece
+}
+
+// runEnd returns the end (exclusive) of the shaped run containing rune
+// index pos of a text item, and whether that run is right-to-left.
+func (it *item) runEnd(pos int) (int, bool) {
+	for _, r := range it.runs {
+		if pos >= r.Start && pos < r.End {
+			return r.End, r.RTL
+		}
+	}
+	return len(it.runes), false
+}
+
+// layoutInline lays out the inline content of b into line fragments
+// starting at (x, y) with the given width. Returns the fragments (lines),
+// the total height, and the last baseline.
+//
+//nolint:gocyclo // line building and float placement together; to be split
+func (d *Doc) layoutInline(b *Box, x, y, width float64, fl *floatCtx, pg *pager) ([]*Fragment, float64, float64) {
+	p := d.flatten(b, width)
+	st := b.Style
+	strutA, strutD := d.strut(st)
+	var frags []*Fragment
+	curY := y
+	lastBaseline := 0.0
+	indent := st.TextIndent.Resolve(width, 0)
+
+	// Current line state.
+	var ln *line
+	newLine := func() {
+		ln = &line{y: curY}
+		avail := width
+		left := x
+		if fl != nil {
+			l, r := fl.available(curY, strutA+strutD, x, width)
+			left, avail = l, r-l
+		}
+		ln.left, ln.width = left, avail
+		if len(frags) == 0 {
+			ln.left += indent
+			ln.width -= indent
+		}
+		ln.ascent, ln.descent = strutA, strutD
+	}
+	newLine()
+	lineWidth := func() float64 {
+		w := 0.0
+		for _, pc := range ln.pieces {
+			w += pc.w
+		}
+		return w
+	}
+	// Open inline boxes carried across lines.
+	var open []*item
+	// Floats that did not fit beside the current line's content.
+	var deferred []*Box
+	// forceLine makes the next flush emit a line even without content.
+	forceLine := false
+
+	flushLine := func(last bool) {
+		// Drop trailing collapsible spaces.
+		for len(ln.pieces) > 0 {
+			pc := &ln.pieces[len(ln.pieces)-1]
+			if pc.it.kind == itemText && pc.to > pc.from && pc.it.runes[pc.to-1] == ' ' && pc.it.style.WhiteSpace.Collapses() {
+				pc.to--
+				pc.w = pc.it.width(pc.from, pc.to)
+				if pc.to == pc.from {
+					ln.pieces = ln.pieces[:len(ln.pieces)-1]
+					continue
+				}
+			}
+			break
+		}
+		// Add close edges for boxes still open at line end? CSS draws no
+		// end edge on continued lines; nothing to add.
+		empty := true
+		for _, pc := range ln.pieces {
+			if pc.it.kind == itemText || pc.it.kind == itemAtomic {
+				empty = false
+				break
+			}
+		}
+		var frag *Fragment
+		if empty {
+			// No text or atomic content: no line box (CSS 2.1 §9.4.2),
+			// except for a forced break with content after it, which
+			// leaves an empty line of the strut's height ("<br><br>").
+			if !forceLine {
+				return
+			}
+			frag = &Fragment{IsLine: true, X: x + ln.left, Y: curY, W: ln.width, H: strutA + strutD, Baseline: strutA}
+		} else {
+			frag = d.buildLine(b, ln, strutA, strutD, last)
+		}
+		forceLine = false
+		// Pagination: a line is atomic.
+		if pg != nil {
+			ny := pg.fit(frag.Y, frag.H)
+			if ny != frag.Y {
+				shiftFragment(frag, 0, ny-frag.Y)
+			}
+		}
+		frags = append(frags, frag)
+		curY = frag.Y + frag.H
+		lastBaseline = frag.Y + frag.Baseline
+		for _, fb := range deferred {
+			if fl != nil {
+				fl.place(d, fb, curY, x, width)
+			}
+		}
+		deferred = nil
+		newLine()
+		// Re-open boxes on the new line with no start edge.
+		for range open {
+			// edges are not re-added; backgrounds continue (handled in buildLine via open list)
+		}
+	}
+
+	addPiece := func(pc piece) {
+		ln.pieces = append(ln.pieces, pc)
+	}
+
+	// Iterate items; text items are split at break opportunities.
+	bi := 0 // index into p.breaks
+	nextBreak := func(pos int) (int, bool) {
+		for bi < len(p.breaks) && p.breaks[bi].Pos <= pos {
+			bi++
+		}
+		if bi < len(p.breaks) {
+			return p.breaks[bi].Pos, p.breaks[bi].Mandatory
+		}
+		return len(p.text), false
+	}
+	_ = nextBreak
+
+	for idx, it := range p.items {
+		switch it.kind {
+		case itemOpen:
+			open = append(open, it)
+			addPiece(piece{it: it, w: it.edge})
+		case itemClose:
+			if len(open) > 0 {
+				open = open[:len(open)-1]
+			}
+			addPiece(piece{it: it, w: it.edge})
+		case itemFloat:
+			if fl != nil {
+				mark := fl.save()
+				fl.place(d, it.box, curY, x, width)
+				l, r := fl.available(curY, maxf(ln.ascent+ln.descent, 1), x, width)
+				if r-l < lineWidth()-0.01 && hasContent(ln) {
+					// Does not fit beside what is already on the line:
+					// place it once the line is done.
+					fl.restore(mark)
+					deferred = append(deferred, it.box)
+				} else {
+					ln.left, ln.width = l, r-l
+				}
+			}
+		case itemBreak:
+			// A <br> with content after it ends the line even when the
+			// line is empty; a trailing one adds nothing.
+			for _, nx := range p.items[idx+1:] {
+				if nx.kind == itemAtomic || nx.kind == itemBreak || nx.kind == itemText && strings.TrimSpace(string(nx.runes)) != "" {
+					forceLine = true
+					break
+				}
+			}
+			flushLine(false)
+		case itemAtomic:
+			w := it.w
+			if lineWidth()+w > ln.width+0.01 && len(ln.pieces) > 0 && hasContent(ln) {
+				flushLine(false)
+			}
+			addPiece(piece{it: it, w: w})
+		case itemText:
+			pos := 0
+			n := len(it.runes)
+			for pos < n {
+				// Segment [pos, segEnd) up to the next break opportunity.
+				segEnd := n
+				mandatory := false
+				absPos := it.start + pos
+				for _, br := range p.breaks {
+					if br.Pos > absPos {
+						rel := br.Pos - it.start
+						if rel < n {
+							segEnd = rel
+							mandatory = br.Mandatory
+						} else {
+							segEnd = n
+							mandatory = br.Mandatory && br.Pos == it.start+n
+						}
+						break
+					}
+				}
+				if it.nowrap && !mandatory {
+					// No soft breaks inside: extend to the end of the item
+					// (mandatory breaks still split).
+					segEnd = n
+					for _, br := range p.breaks {
+						if br.Pos > absPos && br.Mandatory && br.Pos-it.start <= n {
+							segEnd = br.Pos - it.start
+							mandatory = true
+							break
+						}
+					}
+				}
+				// Trailing spaces of the segment hang: measure without them.
+				measEnd := segEnd
+				for measEnd > pos && it.runes[measEnd-1] == ' ' && it.style.WhiteSpace.Collapses() {
+					measEnd--
+				}
+				segW := it.width(pos, measEnd)
+				if lineWidth()+segW > ln.width+0.01 && hasContent(ln) {
+					flushLine(false)
+				}
+				if segW > ln.width+0.01 && !hasContent(ln) && it.style.WhiteSpace.Wraps() {
+					// A word wider than the line breaks inside the word, as
+					// the reference does even without overflow-wrap.
+					// Emergency break inside the word at grapheme boundaries.
+					cut := pos
+					for g := pos + 1; g <= measEnd; g++ {
+						if it.width(pos, g) > ln.width+0.01 {
+							break
+						}
+						cut = g
+					}
+					if cut > pos {
+						_, rtl := it.runEnd(pos)
+						addPiece(piece{it: it, from: pos, to: cut, w: it.width(pos, cut), rtl: rtl})
+						pos = cut
+						flushLine(false)
+						continue
+					}
+				}
+				// Emit the segment as one piece per bidi run so lines can be
+				// reordered visually.
+				for sp := pos; sp < segEnd; {
+					re, rtl := it.runEnd(sp)
+					if re > segEnd {
+						re = segEnd
+					}
+					if re <= sp {
+						re = segEnd
+					}
+					addPiece(piece{it: it, from: sp, to: re, w: it.width(sp, re), rtl: rtl})
+					sp = re
+				}
+				pos = segEnd
+				if mandatory && segEnd > 0 && it.runes[segEnd-1] == '\n' {
+					// Remove the newline rune from the piece.
+					pc := &ln.pieces[len(ln.pieces)-1]
+					pc.to--
+					pc.w = it.width(pc.from, pc.to)
+					flushLine(false)
+				} else if mandatory {
+					flushLine(false)
+				}
+			}
+		}
+	}
+	flushLine(true)
+	total := curY - y
+	if len(frags) == 0 {
+		total = 0
+	}
+	return frags, total, lastBaseline
+}
+
+func hasContent(ln *line) bool {
+	for _, pc := range ln.pieces {
+		if pc.it.kind == itemAtomic {
+			return true
+		}
+		if pc.it.kind == itemText && pc.to > pc.from {
+			for _, r := range pc.it.runes[pc.from:pc.to] {
+				if r != ' ' {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// buildLine computes vertical metrics, aligns horizontally and emits the
+// line fragment with text and inline box fragments.
+func (d *Doc) buildLine(b *Box, ln *line, strutA, strutD float64, last bool) *Fragment {
+	st := b.Style
+	// Vertical metrics: baseline-aligned items extend ascent/descent;
+	// top/bottom aligned items handled after.
+	ascent, descent := strutA, strutD
+	type vinfo struct {
+		a, d  float64
+		shift float64 // baseline shift (positive = up)
+	}
+	infos := make([]vinfo, len(ln.pieces))
+	for i, pc := range ln.pieces {
+		switch pc.it.kind {
+		case itemText, itemOpen, itemClose:
+			a, dd := d.strut(pc.it.style)
+			shift := 0.0
+			va := pc.it.style.VerticalAlign
+			if pc.it.style == st {
+				// Text directly in the container sits on the root inline
+				// box; the container's own vertical-align is for its parent.
+				va = css.VAlignBaseline
+			} else {
+				shift = baselineShift(pc.it.style, d, st)
+			}
+			infos[i] = vinfo{a, dd, shift}
+			if va != css.VAlignTop && va != css.VAlignBottom {
+				ascent = maxf(ascent, a+shift)
+				descent = maxf(descent, dd-shift)
+			}
+		case itemAtomic:
+			it := pc.it
+			a := it.base + it.marginTop
+			dd := it.h + it.marginTop + it.marginBottom - a
+			shift := 0.0
+			switch it.style.VerticalAlign {
+			case css.VAlignMiddle:
+				// Align the midpoint with baseline + x-height/2 of the parent.
+				xh := d.xHeight(st)
+				shift = -(a - (it.h+it.marginTop+it.marginBottom)/2) + xh/2
+			case css.VAlignTextTop:
+				pa, _ := d.strut(st)
+				shift = -(a - pa)
+			case css.VAlignTextBottom:
+				_, pd := d.strut(st)
+				shift = dd - pd
+			case css.VAlignLength:
+				shift = it.style.VerticalAlignLength.Resolve(d.lineHeight(st), 0)
+			case css.VAlignSub:
+				shift = -st.FontSize * 0.2
+			case css.VAlignSuper:
+				shift = st.FontSize * 0.35
+			}
+			infos[i] = vinfo{a, dd, shift}
+			if it.style.VerticalAlign != css.VAlignTop && it.style.VerticalAlign != css.VAlignBottom {
+				ascent = maxf(ascent, a+shift)
+				descent = maxf(descent, dd-shift)
+			}
+		}
+	}
+	// top/bottom aligned items may enlarge the line box.
+	for i, pc := range ln.pieces {
+		va := pc.it.style.VerticalAlign
+		if pc.it.style == st && pc.it.kind == itemText {
+			va = css.VAlignBaseline
+		}
+		if va == css.VAlignTop || va == css.VAlignBottom {
+			h := infos[i].a + infos[i].d
+			if h > ascent+descent {
+				if va == css.VAlignTop {
+					descent = h - ascent
+				} else {
+					ascent = h - descent
+				}
+			}
+		}
+	}
+	lineH := ascent + descent
+	frag := &Fragment{Box: b, X: ln.left, Y: ln.y, W: ln.width, H: lineH, IsLine: true, Baseline: ascent}
+
+	// Horizontal alignment.
+	total := 0.0
+	for _, pc := range ln.pieces {
+		total += pc.w
+	}
+	free := ln.width - total
+	align := st.TextAlign
+	rtl := st.Direction == css.RTL
+	switch align {
+	case css.AlignStart:
+		if rtl {
+			align = css.AlignRight
+		} else {
+			align = css.AlignLeft
+		}
+	case css.AlignEnd:
+		if rtl {
+			align = css.AlignLeft
+		} else {
+			align = css.AlignRight
+		}
+	}
+	startX := 0.0
+	justifyExtra := 0.0
+	if free > 0 {
+		switch align {
+		case css.AlignRight:
+			startX = free
+		case css.AlignCenter:
+			startX = free / 2
+		case css.AlignJustify:
+			if !last {
+				spaces := 0
+				for _, pc := range ln.pieces {
+					if pc.it.kind == itemText {
+						for _, r := range pc.it.runes[pc.from:pc.to] {
+							if r == ' ' {
+								spaces++
+							}
+						}
+					}
+				}
+				if spaces > 0 {
+					justifyExtra = free / float64(spaces)
+				}
+			}
+		}
+	}
+	// Visual order (UAX #9 L2 with two levels): the paragraph direction
+	// orders the runs; embedded runs of the other direction keep their own
+	// internal order.
+	order := visualOrder(ln.pieces, rtl)
+
+	pen := startX
+	baseline := ascent
+	// Inline box fragments: track open boxes to produce background rects.
+	type openBox struct {
+		box   *Box
+		x     float64
+		first bool
+		shift float64
+	}
+	var opens []openBox
+	var boxFrags []*Fragment
+	closeBox := func(ob openBox, endX float64, lastEdge bool) {
+		bf := &Fragment{Box: ob.box, X: ob.x, W: endX - ob.x, First: ob.first, Last: lastEdge}
+		e := resolveEdges(ob.box.Style, 0)
+		f := d.face(ob.box.Style)
+		var fa, fd float64
+		if f != nil {
+			m := f.Metrics(ob.box.Style.FontSize)
+			fa, fd = m.Ascent, m.Descent
+		} else {
+			fa, fd = ob.box.Style.FontSize*0.8, ob.box.Style.FontSize*0.2
+		}
+		top := baseline - ob.shift - fa - e.padding[css.Top] - e.border[css.Top]
+		bottom := baseline - ob.shift + fd + e.padding[css.Bottom] + e.border[css.Bottom]
+		bf.Y = top
+		bf.H = bottom - top
+		boxFrags = append(boxFrags, bf)
+	}
+
+	for _, idx := range order {
+		pc := ln.pieces[idx]
+		it := pc.it
+		switch it.kind {
+		case itemOpen:
+			e := resolveEdges(it.box.Style, 0)
+			opens = append(opens, openBox{box: it.box, x: pen + e.margin[css.Left], first: true, shift: infos[idx].shift})
+			pen += pc.w
+		case itemClose:
+			e := resolveEdges(it.box.Style, 0)
+			// find matching open
+			for k := len(opens) - 1; k >= 0; k-- {
+				if opens[k].box == it.box {
+					closeBox(opens[k], pen+pc.w-e.margin[css.Right], true)
+					opens = append(opens[:k], opens[k+1:]...)
+					break
+				}
+			}
+			pen += pc.w
+		case itemAtomic:
+			it := pc.it
+			af := it.frag
+			shift := infos[idx].shift
+			var top float64
+			switch it.style.VerticalAlign {
+			case css.VAlignTop:
+				top = it.marginTop
+			case css.VAlignBottom:
+				top = lineH - it.h - it.marginBottom
+			default:
+				top = baseline - shift - infos[idx].a + it.marginTop
+			}
+			e := resolveEdges(it.style, 0)
+			if af != nil {
+				shiftFragment(af, pen+e.margin[css.Left]-af.X, ln.y+top-af.Y)
+				frag.Children = append(frag.Children, af)
+			}
+			pen += pc.w
+		case itemText:
+			if pc.to <= pc.from {
+				continue
+			}
+			tf := d.textFragment(it, pc.from, pc.to, justifyExtra, pc.rtl)
+			shift := infos[idx].shift
+			var top float64
+			a, dd := infos[idx].a, infos[idx].d
+			va := it.style.VerticalAlign
+			if it.style == st {
+				va = css.VAlignBaseline
+			}
+			switch va {
+			case css.VAlignTop:
+				top = 0
+				tf.Baseline = a
+			case css.VAlignBottom:
+				top = lineH - (a + dd)
+				tf.Baseline = a
+			default:
+				top = baseline - shift - a
+				tf.Baseline = a
+			}
+			tfrag := &Fragment{Box: it.box, X: pen, Y: ln.y + top, W: tf.Width, H: a + dd, Text: tf}
+			frag.Children = append(frag.Children, tfrag)
+			pen += tf.Width
+		}
+	}
+	// Boxes still open at the end of the line: draw without end edge.
+	for _, ob := range opens {
+		closeBox(ob, pen, false)
+	}
+	// Line-relative → absolute coordinates for box fragments; put them
+	// before text so they paint underneath.
+	for _, bf := range boxFrags {
+		bf.X += ln.left
+		bf.Y += ln.y
+	}
+	// Text and atomic fragments were placed relative to the line start.
+	for _, c := range frag.Children {
+		if c.Text != nil {
+			c.X += ln.left
+		} else {
+			shiftFragment(c, ln.left, 0)
+		}
+	}
+	frag.Children = append(boxFrags, frag.Children...)
+	return frag
+}
+
+// visualOrder returns the indexes of the pieces in visual (left to right)
+// order. Edge pieces take the direction of the content they wrap and
+// atomic pieces the paragraph direction.
+func visualOrder(pieces []piece, paraRTL bool) []int {
+	n := len(pieces)
+	dir := make([]bool, n)
+	for i, pc := range pieces {
+		switch pc.it.kind {
+		case itemText:
+			dir[i] = pc.rtl
+		default:
+			dir[i] = paraRTL
+		}
+	}
+	// Edges follow their neighbouring text.
+	for i, pc := range pieces {
+		switch pc.it.kind {
+		case itemOpen:
+			for j := i + 1; j < n; j++ {
+				if pieces[j].it.kind == itemText {
+					dir[i] = dir[j]
+					break
+				}
+			}
+		case itemClose:
+			for j := i - 1; j >= 0; j-- {
+				if pieces[j].it.kind == itemText {
+					dir[i] = dir[j]
+					break
+				}
+			}
+		}
+	}
+	order := make([]int, n)
+	for i := range order {
+		order[i] = i
+	}
+	reverse := func(a, b int) {
+		for a < b {
+			order[a], order[b] = order[b], order[a]
+			a++
+			b--
+		}
+	}
+	if paraRTL {
+		reverse(0, n-1)
+		// Runs of LTR pieces read left to right again.
+		for i := 0; i < n; {
+			if dir[order[i]] {
+				i++
+				continue
+			}
+			j := i
+			for j < n && !dir[order[j]] {
+				j++
+			}
+			reverse(i, j-1)
+			i = j
+		}
+	} else {
+		for i := 0; i < n; {
+			if !dir[order[i]] {
+				i++
+				continue
+			}
+			j := i
+			for j < n && dir[order[j]] {
+				j++
+			}
+			reverse(i, j-1)
+			i = j
+		}
+	}
+	return order
+}
+
+// baselineShift returns how far an inline item's baseline moves up for
+// vertical-align values other than top/bottom.
+func baselineShift(st *css.Style, d *Doc, parent *css.Style) float64 {
+	switch st.VerticalAlign {
+	case css.VAlignSub:
+		return -parent.FontSize * 0.2
+	case css.VAlignSuper:
+		return parent.FontSize * 0.35
+	case css.VAlignLength:
+		return st.VerticalAlignLength.Resolve(d.lineHeight(st), 0)
+	case css.VAlignMiddle:
+		a, dd := d.strut(st)
+		return -(a-dd)/2 + d.xHeight(parent)/2
+	case css.VAlignTextTop:
+		pa, _ := d.strut(parent)
+		a, _ := d.strut(st)
+		return pa - a
+	case css.VAlignTextBottom:
+		_, pd := d.strut(parent)
+		_, dd := d.strut(st)
+		return dd - pd
+	}
+	return 0
+}
+
+func (d *Doc) xHeight(st *css.Style) float64 {
+	f := d.face(st)
+	if f == nil {
+		return st.FontSize * 0.5
+	}
+	return f.Metrics(st.FontSize).XHeight
+}
+
+// textFragment builds the glyphs for runes [from, to) of a text item.
+// The range lies within one bidi run; it may span several face or script
+// runs, which are laid out right to left when the text is.
+func (d *Doc) textFragment(it *item, from, to int, justify float64, rtl bool) *TextFrag {
+	st := it.style
+	tf := &TextFrag{Size: st.FontSize, Color: st.Color, Decoration: st.TextDecoration, Runes: it.runes[from:to]}
+	pen := 0.0
+	var runs []text.Run
+	for _, run := range it.runs {
+		if run.End <= from || run.Start >= to {
+			continue
+		}
+		runs = append(runs, run)
+	}
+	if rtl {
+		for i, j := 0, len(runs)-1; i < j; i, j = i+1, j-1 {
+			runs[i], runs[j] = runs[j], runs[i]
+		}
+	}
+	// Within a run HarfBuzz already returns glyphs in visual order.
+	for _, run := range runs {
+		if tf.Face == nil {
+			tf.Face = run.Face
+		}
+		texts := clusterTexts(run, it.runes)
+		for gi, g := range run.Glyphs {
+			if g.Cluster < from || g.Cluster >= to {
+				continue
+			}
+			txt := texts[gi]
+			tf.Glyphs = append(tf.Glyphs, PlacedGlyph{GID: g.GID, X: pen + g.XOffset, Y: -g.YOffset, Text: txt})
+			pen += g.Advance + st.LetterSpacing
+			if justify > 0 && g.Cluster < len(it.runes) && it.runes[g.Cluster] == ' ' {
+				pen += justify
+			}
+			if run.Face != tf.Face {
+				tf.mixed = append(tf.mixed, mixedGlyph{len(tf.Glyphs) - 1, run.Face})
+			}
+		}
+	}
+	tf.Width = pen
+	return tf
+}
+
+// clusterTexts assigns the runes of each cluster to its glyphs: ligatures
+// carry every rune they replace, marks keep their own, so the PDF text
+// layer loses nothing.
+func clusterTexts(run text.Run, runes []rune) []string {
+	out := make([]string, len(run.Glyphs))
+	if len(run.Glyphs) == 0 {
+		return out
+	}
+	// Distinct cluster starts in increasing order.
+	starts := make([]int, 0, len(run.Glyphs))
+	seen := map[int]bool{}
+	for _, g := range run.Glyphs {
+		if !seen[g.Cluster] {
+			seen[g.Cluster] = true
+			starts = append(starts, g.Cluster)
+		}
+	}
+	sort.Ints(starts)
+	end := map[int]int{}
+	for i, c := range starts {
+		if i+1 < len(starts) {
+			end[c] = starts[i+1]
+		} else {
+			end[c] = run.End
+		}
+	}
+	// Glyphs of a cluster in array order share its runes one by one; the
+	// first glyph takes whatever is left over.
+	byCluster := map[int][]int{}
+	for gi, g := range run.Glyphs {
+		byCluster[g.Cluster] = append(byCluster[g.Cluster], gi)
+	}
+	for c, gis := range byCluster {
+		lo, hi := c, end[c]
+		if lo < 0 {
+			lo = 0
+		}
+		if hi > len(runes) {
+			hi = len(runes)
+		}
+		if hi <= lo {
+			continue
+		}
+		cl := runes[lo:hi]
+		n := len(gis)
+		if n == 1 {
+			out[gis[0]] = string(cl)
+			continue
+		}
+		for k, gi := range gis {
+			switch k {
+			case 0:
+				if len(cl) > n-1 {
+					out[gi] = string(cl[:len(cl)-(n-1)])
+				} else if len(cl) > 0 {
+					out[gi] = string(cl[:1])
+				}
+			default:
+				idx := len(cl) - (n - k)
+				if idx >= 0 && idx < len(cl) {
+					out[gi] = string(cl[idx])
+				}
+			}
+		}
+	}
+	return out
+}
+
+// shiftFragment moves a fragment tree.
+func shiftFragment(f *Fragment, dx, dy float64) {
+	f.X += dx
+	f.Y += dy
+	for _, c := range f.Children {
+		shiftFragment(c, dx, dy)
+	}
+}
+
+// textIntrinsic returns the min/max content widths of a text box.
+func (d *Doc) textIntrinsic(b *Box) (float64, float64) {
+	runes, _ := processWhiteSpace(b.Text, b.Style, true)
+	if b.Style.TextTransform != css.TransformNone {
+		runes = transformText(runes, b.Style.TextTransform)
+	}
+	if strings.HasPrefix(b.Pseudo, "counter:") {
+		runes = []rune(d.counterText(b))
+	}
+	// Trim trailing space.
+	for len(runes) > 0 && runes[len(runes)-1] == ' ' && b.Style.WhiteSpace.Collapses() {
+		runes = runes[:len(runes)-1]
+	}
+	if len(runes) == 0 {
+		return 0, 0
+	}
+	runs := d.fonts.Shape(text.Item{Text: runes, Families: b.Style.FontFamily, Weight: b.Style.FontWeight,
+		Style: b.Style.FontStyle, Size: b.Style.FontSize, RTL: b.Style.Direction == css.RTL, Lang: d.lang})
+	prefix := prefixAdvances(runs, len(runes), b.Style.LetterSpacing)
+	total := prefix[len(runes)]
+	if !b.Style.WhiteSpace.Wraps() {
+		return total, total
+	}
+	// Max: longest segment between mandatory breaks; min: longest piece
+	// between any breaks.
+	brs := text.Breaks(runes)
+	mn, mx := 0.0, 0.0
+	segStart, lineStart := 0, 0
+	for _, br := range brs {
+		end := br.Pos
+		mend := end
+		for mend > segStart && runes[mend-1] == ' ' {
+			mend--
+		}
+		mn = maxf(mn, prefix[mend]-prefix[segStart])
+		segStart = end
+		if br.Mandatory {
+			lend := end
+			for lend > lineStart && (runes[lend-1] == ' ' || runes[lend-1] == '\n') {
+				lend--
+			}
+			mx = maxf(mx, prefix[lend]-prefix[lineStart])
+			lineStart = end
+		}
+	}
+	lend := len(runes)
+	for lend > lineStart && runes[lend-1] == ' ' {
+		lend--
+	}
+	mx = maxf(mx, prefix[lend]-prefix[lineStart])
+	if d.breakable || b.Style.OverflowWrap == css.OverflowWrapAnywhere || b.Style.WordBreak == css.WordBreakBreakAll {
+		// Words may break anywhere: the minimum is the widest grapheme.
+		mn = 0
+		for i := 0; i < len(runes); i++ {
+			mn = maxf(mn, prefix[i+1]-prefix[i])
+		}
+	}
+	return mn, mx
+}
+
+// inlineContentIntrinsic measures the inline content of a block/inline
+// box as a paragraph.
+func (d *Doc) inlineContentIntrinsic(b *Box) (float64, float64) {
+	p := d.flatten(b, 0)
+	mn, mx := 0.0, 0.0
+	// Max: sum of all widths between forced breaks. Min: widest
+	// unbreakable run (text segments glued to adjacent open/close edges
+	// and atomics without a break opportunity between).
+	lineW := 0.0    // width of the current line including trailing spaces
+	lineTrim := 0.0 // width up to the last non-space content
+	segW := 0.0
+	for _, it := range p.items {
+		switch it.kind {
+		case itemOpen, itemClose:
+			lineW += it.edge
+			lineTrim = lineW
+			segW += it.edge
+		case itemAtomic:
+			// An inline-block contributes its own min/max content (plus
+			// margins), not the width it was laid out at.
+			amin, amax := it.w, it.w
+			if it.box.Image == nil {
+				e := resolveEdges(it.box.Style, 0)
+				m := e.margin[css.Left] + e.margin[css.Right]
+				imin, imax := d.intrinsic(it.box)
+				amin, amax = imin+m, imax+m
+			}
+			lineW += amax
+			lineTrim = lineW
+			segW += amin
+			mn = maxf(mn, segW)
+			segW = 0
+		case itemBreak:
+			mx = maxf(mx, lineTrim)
+			lineW, lineTrim = 0, 0
+			mn = maxf(mn, segW)
+			segW = 0
+		case itemText:
+			n := len(it.runes)
+			pos := 0
+			for pos < n {
+				segEnd := n
+				mand := false
+				for _, br := range p.breaks {
+					if br.Pos > it.start+pos {
+						if br.Pos-it.start < n {
+							segEnd = br.Pos - it.start
+							mand = br.Mandatory
+						}
+						break
+					}
+				}
+				if it.nowrap && !mand {
+					segEnd = n
+				}
+				measEnd := segEnd
+				for measEnd > pos && it.runes[measEnd-1] == ' ' {
+					measEnd--
+				}
+				w := it.width(pos, measEnd)
+				full := it.width(pos, segEnd)
+				segW += w
+				anywhere := d.breakable || it.style.OverflowWrap == css.OverflowWrapAnywhere || it.style.WordBreak == css.WordBreakBreakAll
+				if anywhere && !it.nowrap {
+					for g := pos; g < measEnd; g++ {
+						mn = maxf(mn, it.width(g, g+1))
+					}
+					segW = 0
+				}
+				if segEnd < n || !it.nowrap {
+					mn = maxf(mn, segW)
+					segW = 0
+				}
+				if measEnd > pos {
+					lineTrim = lineW + w
+				}
+				lineW += full
+				if mand {
+					mx = maxf(mx, lineTrim)
+					lineW, lineTrim = 0, 0
+				}
+				pos = segEnd
+			}
+		}
+	}
+	mn = maxf(mn, segW)
+	mx = maxf(mx, lineTrim)
+	return mn, mx
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}

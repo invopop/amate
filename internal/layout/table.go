@@ -1,0 +1,606 @@
+package layout
+
+import (
+	"math"
+
+	"github.com/invopop/merino/internal/css"
+)
+
+type gridCell struct {
+	box      *Box
+	row, col int
+	rs, cs   int
+}
+
+type tableGrid struct {
+	rows     []*Box // row boxes in visual order (header, body, footer)
+	groups   []*Box // parallel: group of each row
+	cells    []*gridCell
+	ncols    int
+	header   int // number of header rows at the top
+	footer   int
+	occupied map[[2]int]*gridCell
+}
+
+// buildGrid places cells in the grid honoring spans.
+func buildGrid(t *Box) *tableGrid {
+	g := &tableGrid{occupied: map[[2]int]*gridCell{}}
+	var head, body, foot []*Box
+	for _, grp := range t.Children {
+		if grp.Kind != TableRowGroupBox {
+			continue
+		}
+		switch grp.Style.Display {
+		case css.DisplayTableHeaderGroup:
+			head = append(head, grp)
+		case css.DisplayTableFooterGroup:
+			foot = append(foot, grp)
+		default:
+			body = append(body, grp)
+		}
+	}
+	add := func(groups []*Box) int {
+		n := 0
+		for _, grp := range groups {
+			for _, r := range grp.Children {
+				if r.Kind == TableRowBox {
+					g.rows = append(g.rows, r)
+					g.groups = append(g.groups, grp)
+					n++
+				}
+			}
+		}
+		return n
+	}
+	g.header = add(head)
+	add(body)
+	g.footer = add(foot)
+	for ri, r := range g.rows {
+		col := 0
+		for _, c := range r.Children {
+			if c.Kind != TableCellBox {
+				continue
+			}
+			for g.occupied[[2]int{ri, col}] != nil {
+				col++
+			}
+			gc := &gridCell{box: c, row: ri, col: col, rs: maxInt(c.RowSpan, 1), cs: maxInt(c.ColSpan, 1)}
+			if gc.rs > len(g.rows)-ri {
+				gc.rs = len(g.rows) - ri
+			}
+			for dr := 0; dr < gc.rs; dr++ {
+				for dc := 0; dc < gc.cs; dc++ {
+					g.occupied[[2]int{ri + dr, col + dc}] = gc
+				}
+			}
+			g.cells = append(g.cells, gc)
+			col += gc.cs
+			if col > g.ncols {
+				g.ncols = col
+			}
+		}
+	}
+	return g
+}
+
+type column struct {
+	min, max float64
+	pct      float64 // specified percentage (0 none)
+	fixed    float64 // specified length (<0 none)
+	fit      bool    // width: fit-content / max-content
+	width    float64
+}
+
+// cellEdges returns the border/padding of a cell, halving borders in the
+// collapsed model.
+func cellEdges(c *Box, collapse bool, cbW float64) edges {
+	e := resolveEdges(c.Style, cbW)
+	if collapse {
+		for i := range e.border {
+			e.border[i] /= 2
+		}
+	}
+	for i := range e.margin {
+		e.margin[i] = 0
+	}
+	return e
+}
+
+// columnWidths runs the automatic table layout algorithm.
+func (d *Doc) columnWidths(t *Box, g *tableGrid, cbW float64, tableContentW float64, haveWidth bool) ([]column, float64) {
+	st := t.Style
+	collapse := st.BorderCollapse
+	hs := 0.0
+	if !collapse {
+		hs = st.BorderSpacing[0]
+	}
+	cols := make([]column, g.ncols)
+	for i := range cols {
+		cols[i].fixed = -1
+	}
+	// Non-spanning cells first.
+	for _, gc := range g.cells {
+		if gc.cs != 1 {
+			continue
+		}
+		e := cellEdges(gc.box, collapse, cbW)
+		mn, mx := d.intrinsic(gc.box) // includes cell bp (full borders)
+		if collapse {
+			// intrinsic used full borders; adjust to half
+			full := resolveEdges(gc.box.Style, cbW)
+			adj := (full.border[css.Left] + full.border[css.Right]) / 2
+			mn -= adj
+			mx -= adj
+		}
+		_ = e
+		c := &cols[gc.col]
+		c.min = maxf(c.min, mn)
+		c.max = maxf(c.max, mx)
+		cs := gc.box.Style
+		switch cs.Width.K {
+		case css.Percent:
+			c.pct = maxf(c.pct, cs.Width.V)
+		case css.Length:
+			w := cs.Width.V
+			if cs.BoxSizing != css.BorderBox {
+				w += e.bpHorizontal()
+			}
+			if w > c.fixed {
+				c.fixed = w
+			}
+			c.min = maxf(c.min, w)
+			c.max = maxf(c.max, w)
+		case css.FitContent, css.MaxContent:
+			// Treated as auto: the reference still shares extra space with them.
+		}
+	}
+	// Spanning cells distribute their excess.
+	for _, gc := range g.cells {
+		if gc.cs == 1 {
+			continue
+		}
+		mn, mx := d.intrinsic(gc.box)
+		spanMin, spanMax := 0.0, 0.0
+		for i := gc.col; i < gc.col+gc.cs && i < len(cols); i++ {
+			spanMin += cols[i].min
+			spanMax += cols[i].max
+		}
+		spacing := hs * float64(gc.cs-1)
+		if extra := mn - spacing - spanMin; extra > 0 {
+			per := extra / float64(gc.cs)
+			for i := gc.col; i < gc.col+gc.cs && i < len(cols); i++ {
+				cols[i].min += per
+			}
+		}
+		if extra := mx - spacing - spanMax; extra > 0 {
+			per := extra / float64(gc.cs)
+			for i := gc.col; i < gc.col+gc.cs && i < len(cols); i++ {
+				cols[i].max += per
+			}
+		}
+	}
+	for i := range cols {
+		if cols[i].max < cols[i].min {
+			cols[i].max = cols[i].min
+		}
+	}
+	spacingTotal := hs * float64(g.ncols+1)
+	sumMin, sumMax := spacingTotal, spacingTotal
+	for _, c := range cols {
+		sumMin += c.min
+		sumMax += c.max
+	}
+	// Table width.
+	var W float64
+	if haveWidth {
+		W = maxf(tableContentW, sumMin)
+	} else {
+		W = maxf(sumMin, minf(sumMax, tableContentW))
+	}
+	avail := W - spacingTotal
+	// Assign: fixed and percentage columns first.
+	assigned := 0.0
+	var auto []int
+	autoMin, autoMax := 0.0, 0.0
+	for i := range cols {
+		c := &cols[i]
+		switch {
+		case c.pct > 0:
+			c.width = maxf(c.min, avail*c.pct/100)
+			assigned += c.width
+		case c.fixed >= 0:
+			c.width = maxf(c.min, c.fixed)
+			assigned += c.width
+		case c.fit && haveWidth:
+			c.width = c.max
+			assigned += c.width
+		default:
+			auto = append(auto, i)
+			autoMin += c.min
+			autoMax += c.max
+		}
+	}
+	remaining := avail - assigned
+	if len(auto) > 0 {
+		switch {
+		case remaining >= autoMax:
+			// Distribute extra proportionally to max widths (or equally).
+			extra := remaining - autoMax
+			for _, i := range auto {
+				c := &cols[i]
+				share := 0.0
+				if autoMax > 0 {
+					share = extra * c.max / autoMax
+				} else {
+					share = extra / float64(len(auto))
+				}
+				c.width = c.max + share
+			}
+		case remaining >= autoMin:
+			// The reference shares the width in proportion to max-content (not by
+			// interpolating between min and max as browsers do); columns
+			// that would drop below their minimum are pinned there and the
+			// rest is reshared among the others.
+			pinned := make([]bool, len(cols))
+			for {
+				avail, sumMax, n := remaining, 0.0, 0
+				for _, i := range auto {
+					if pinned[i] {
+						avail -= cols[i].min
+						continue
+					}
+					sumMax += cols[i].max
+					n++
+				}
+				changed := false
+				for _, i := range auto {
+					if pinned[i] {
+						continue
+					}
+					w := avail / float64(n)
+					if sumMax > 0 {
+						w = avail * cols[i].max / sumMax
+					}
+					if w < cols[i].min-1e-6 {
+						pinned[i] = true
+						changed = true
+						continue
+					}
+					cols[i].width = w
+				}
+				if !changed {
+					break
+				}
+			}
+			for _, i := range auto {
+				if pinned[i] {
+					cols[i].width = cols[i].min
+				}
+			}
+		default:
+			for _, i := range auto {
+				cols[i].width = cols[i].min
+			}
+		}
+	} else if remaining > 0.01 {
+		// Only fixed/percent columns: percent columns absorb, else spread.
+		var pcts []int
+		for i := range cols {
+			if cols[i].pct > 0 {
+				pcts = append(pcts, i)
+			}
+		}
+		if len(pcts) > 0 && !haveWidth {
+			// shrink table instead
+			W -= remaining
+		} else {
+			per := remaining / float64(len(cols))
+			for i := range cols {
+				cols[i].width += per
+			}
+		}
+	} else if remaining < -0.01 {
+		// Over-constrained: scale fixed/pct columns down to their minimums proportionally.
+		over := -remaining
+		var slack float64
+		for i := range cols {
+			slack += cols[i].width - cols[i].min
+		}
+		for i := range cols {
+			if slack > 0 {
+				cols[i].width -= over * (cols[i].width - cols[i].min) / slack
+			}
+		}
+		total := spacingTotal
+		for _, c := range cols {
+			total += c.width
+		}
+		W = maxf(W, total)
+	}
+	total := spacingTotal
+	for _, c := range cols {
+		total += c.width
+	}
+	if !haveWidth {
+		W = total
+	}
+	tableDebug(cols, W)
+	return cols, W
+}
+
+// layoutTable lays out a table box.
+func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floatCtx, pg *pager, P *margins, o layoutOpts) *Fragment {
+	st := t.Style
+	e := resolveEdges(st, cbW)
+	collapse := st.BorderCollapse
+	if collapse {
+		// Collapsed borders: the table has no padding (CSS 2.1 §17.6.2)
+		// and shares half of its border with the outer cells.
+		for i := range e.border {
+			e.border[i] /= 2
+			e.padding[i] = 0
+		}
+	}
+	for _, i := range []int{css.Left, css.Right} {
+		if e.marginAuto[i] {
+			e.margin[i] = 0
+		}
+	}
+	g := buildGrid(t)
+	// Width.
+	haveWidth := false
+	tableContentW := cbW - e.horizontal()
+	if o.forceW >= 0 {
+		tableContentW = o.forceW
+		haveWidth = true
+	} else if w := contentWidth(st, &e, cbW); w >= 0 {
+		tableContentW = w
+		haveWidth = true
+	} else if o.shrink {
+		tableContentW = o.avail - e.horizontal()
+	}
+	tableContentW = clampWidth(st, &e, tableContentW, cbW)
+	cols, W := d.columnWidths(t, g, cbW, tableContentW, haveWidth)
+	// Auto margins centre or push the table.
+	if free := cbW - W - e.bpHorizontal() - e.margin[css.Left] - e.margin[css.Right]; free > 0 {
+		switch {
+		case e.marginAuto[css.Left] && e.marginAuto[css.Right]:
+			e.margin[css.Left], e.margin[css.Right] = free/2, free/2
+		case e.marginAuto[css.Left]:
+			e.margin[css.Left] = free
+		case e.marginAuto[css.Right]:
+			e.margin[css.Right] = free
+		default:
+			if st.Direction == css.RTL {
+				e.margin[css.Left] += free
+			}
+		}
+	}
+	bx := x + e.margin[css.Left]
+	if !o.noTopMargin {
+		P.add(e.margin[css.Top])
+	}
+	by := y + P.value()
+	P.reset()
+	contentX := bx + e.border[css.Left] + e.padding[css.Left]
+	contentY := by + e.border[css.Top] + e.padding[css.Top]
+	hs, vs := 0.0, 0.0
+	if !collapse {
+		hs, vs = st.BorderSpacing[0], st.BorderSpacing[1]
+	}
+	// Column x positions (right to left in RTL tables).
+	colX := make([]float64, g.ncols+1)
+	cx := contentX + hs
+	for i := 0; i < g.ncols; i++ {
+		colX[i] = cx
+		cx += cols[i].width + hs
+	}
+	colX[g.ncols] = cx
+	rtl := st.Direction == css.RTL
+	if rtl {
+		right := contentX + W
+		for i := 0; i < g.ncols; i++ {
+			colX[i] = right - (colX[i] - contentX) - cols[i].width
+		}
+	}
+
+	frag := &Fragment{Box: t, X: bx, Y: by, W: W + e.bpHorizontal()}
+	groupFrags := map[*Box]*Fragment{}
+	var groupOrder []*Fragment
+	groupFrag := func(grp *Box) *Fragment {
+		if f, ok := groupFrags[grp]; ok {
+			return f
+		}
+		f := &Fragment{Box: grp, X: contentX, W: W}
+		groupFrags[grp] = f
+		groupOrder = append(groupOrder, f)
+		return f
+	}
+
+	// Lay out rows. Each row: cells at column widths, height = max.
+	type rowResult struct {
+		frag   *Fragment
+		height float64
+	}
+	cellLayout := func(gc *gridCell, rowY float64) (*Fragment, float64) {
+		cb := gc.box
+		ce := cellEdges(cb, collapse, cbW)
+		width := 0.0
+		for i := gc.col; i < gc.col+gc.cs && i < g.ncols; i++ {
+			width += cols[i].width
+		}
+		width += hs * float64(gc.cs-1)
+		contentW := maxf(width-ce.bpHorizontal(), 0)
+		cellX := colX[gc.col]
+		if rtl && gc.cs > 1 {
+			last := gc.col + gc.cs - 1
+			if last >= g.ncols {
+				last = g.ncols - 1
+			}
+			cellX = colX[last]
+		}
+		P := &margins{}
+		cf := d.layoutBlockContainer(cb, cellX, rowY, width, 0, false, nil, nil, P, layoutOpts{forceW: contentW, forceH: -1})
+		// Cell edges with halved borders: recompute the fragment box.
+		cf.X = cellX
+		cf.W = width
+		inner := cf.H
+		return cf, inner
+	}
+	layoutRow := func(ri int, rowY float64) rowResult {
+		r := g.rows[ri]
+		rf := &Fragment{Box: r, X: contentX, Y: rowY, W: W}
+		rowH := 0.0
+		if r.Style.Height.K == css.Length {
+			rowH = r.Style.Height.V
+		}
+		type placed struct {
+			gc *gridCell
+			f  *Fragment
+		}
+		var cellsHere []placed
+		for _, gc := range g.cells {
+			if gc.row != ri {
+				continue
+			}
+			cf, h := cellLayout(gc, rowY)
+			cellsHere = append(cellsHere, placed{gc, cf})
+			if gc.rs == 1 {
+				rowH = maxf(rowH, h)
+			} else {
+				// Row-spanning cells: give the first row at least a share.
+				rowH = maxf(rowH, h/float64(gc.rs))
+			}
+		}
+		for _, p := range cellsHere {
+			cf := p.f
+			cellH := rowH
+			if p.gc.rs > 1 {
+				cellH = rowH // extended later when spanned rows are known
+			}
+			d.alignCell(cf, cellH)
+			rf.Children = append(rf.Children, cf)
+		}
+		rf.H = rowH
+		return rowResult{rf, rowH}
+	}
+
+	curY := contentY + vs
+	var headerRows []rowResult
+	repeatHeader := func(atY float64) float64 {
+		h := 0.0
+		for ri := 0; ri < g.header; ri++ {
+			rr := layoutRow(ri, atY+h)
+			gf := groupFrag(g.groups[ri])
+			gf.Children = append(gf.Children, rr.frag)
+			h += rr.height + vs
+		}
+		return h
+	}
+	for ri := 0; ri < len(g.rows); ri++ {
+		rr := layoutRow(ri, curY)
+		if pg != nil {
+			ny := pg.fit(curY, rr.height)
+			if ny != curY {
+				// Move to the next page, repeating header rows first.
+				curY = ny
+				if ri >= g.header && g.header > 0 {
+					curY += repeatHeader(curY)
+				}
+				rr = layoutRow(ri, curY)
+			}
+		}
+		gf := groupFrag(g.groups[ri])
+		gf.Children = append(gf.Children, rr.frag)
+		if ri < g.header {
+			headerRows = append(headerRows, rr)
+		}
+		curY += rr.height + vs
+	}
+	_ = headerRows
+	// Group fragment extents.
+	for _, gf := range groupOrder {
+		if len(gf.Children) == 0 {
+			continue
+		}
+		top, bottom := math.Inf(1), math.Inf(-1)
+		for _, rf := range gf.Children {
+			top = minf(top, rf.Y)
+			bottom = maxf(bottom, rf.Y+rf.H)
+		}
+		gf.Y, gf.H = top, bottom-top
+		frag.Children = append(frag.Children, gf)
+	}
+	h := curY - contentY
+	if len(g.rows) == 0 {
+		h = 0
+	}
+	if fh := contentHeight(st, &e, cbH, cbHKnown); fh > h {
+		h = fh
+	}
+	frag.H = h + e.bpVertical()
+	P.reset()
+	P.add(e.margin[css.Bottom])
+	return frag
+}
+
+// alignCell applies vertical-align within a cell of the given height.
+func (d *Doc) alignCell(cf *Fragment, cellH float64) {
+	inner := cf.H
+	cf.H = cellH
+	extra := cellH - inner
+	if extra <= 0 {
+		return
+	}
+	var dy float64
+	switch cf.Box.Style.VerticalAlign {
+	case css.VAlignMiddle:
+		dy = extra / 2
+	case css.VAlignBottom:
+		dy = extra
+	default:
+		dy = 0
+	}
+	if dy != 0 {
+		for _, c := range cf.Children {
+			shiftFragment(c, 0, dy)
+		}
+	}
+}
+
+// tableIntrinsic measures a table's min/max content widths.
+func (d *Doc) tableIntrinsic(t *Box) (float64, float64) {
+	st := t.Style
+	g := buildGrid(t)
+	collapse := st.BorderCollapse
+	hs := 0.0
+	if !collapse {
+		hs = st.BorderSpacing[0]
+	}
+	mins := make([]float64, g.ncols)
+	maxs := make([]float64, g.ncols)
+	for _, gc := range g.cells {
+		mn, mx := d.intrinsic(gc.box)
+		if gc.cs == 1 {
+			mins[gc.col] = maxf(mins[gc.col], mn)
+			maxs[gc.col] = maxf(maxs[gc.col], mx)
+			continue
+		}
+		per := mn / float64(gc.cs)
+		perMax := mx / float64(gc.cs)
+		for i := gc.col; i < gc.col+gc.cs && i < g.ncols; i++ {
+			mins[i] = maxf(mins[i], per)
+			maxs[i] = maxf(maxs[i], perMax)
+		}
+	}
+	spacing := hs * float64(g.ncols+1)
+	smin, smax := spacing, spacing
+	for i := range mins {
+		smin += mins[i]
+		smax += maxf(maxs[i], mins[i])
+	}
+	if st.Width.K == css.Length {
+		return maxf(smin, st.Width.V), maxf(smin, st.Width.V)
+	}
+	return smin, smax
+}

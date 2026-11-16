@@ -1,0 +1,611 @@
+// Package layout turns a styled DOM into positioned fragments on pages.
+package layout
+
+import (
+	"strconv"
+	"strings"
+
+	"golang.org/x/net/html"
+
+	"github.com/invopop/merino/internal/css"
+)
+
+// BoxKind classifies boxes for layout.
+type BoxKind uint8
+
+// Box kinds.
+const (
+	BlockBox         BoxKind = iota // block container (block, list-item, anonymous)
+	InlineBox                       // non-replaced inline element
+	TextBox                         // text run
+	AtomicInlineBox                 // inline-block, inline-flex, inline-table, inline replaced
+	FlexBox                         // flex container
+	TableBox                        // table wrapper
+	TableRowGroupBox                // thead/tbody/tfoot
+	TableRowBox                     // tr
+	TableCellBox                    // td/th
+	ReplacedBox                     // block-level img
+	LineBreakBox                    // <br>
+)
+
+func (k BoxKind) String() string {
+	return [...]string{"block", "inline", "text", "atomic", "flex", "table", "rowgroup", "row", "cell", "replaced", "br"}[k]
+}
+
+// Box is a node of the box tree.
+type Box struct {
+	Kind      BoxKind
+	Node      *html.Node
+	Style     *css.Style
+	Parent    *Box
+	Children  []*Box
+	Text      []rune
+	Image     *Image
+	Pseudo    string
+	Anonymous bool
+	Href      string
+	ColSpan   int
+	RowSpan   int
+	Marker    bool // list-item marker box
+	// Inline content of a block or cell is a single anonymous block child
+	// when mixed with blocks; otherwise inline children live directly.
+
+	// intrinsic size caches (word-based, and character-based for flex minimums)
+	minW, maxW    float64
+	intrinsicSet  bool
+	minWB, maxWB  float64
+	intrinsicSetB bool
+}
+
+// IsInline reports whether the box takes part in inline formatting.
+func (b *Box) IsInline() bool {
+	switch b.Kind {
+	case InlineBox, TextBox, AtomicInlineBox, LineBreakBox:
+		return true
+	}
+	return false
+}
+
+func (b *Box) add(c *Box) {
+	c.Parent = b
+	b.Children = append(b.Children, c)
+}
+
+// Tag returns the element name, or "" for anonymous/text boxes.
+func (b *Box) Tag() string {
+	if b.Node != nil && b.Node.Type == html.ElementNode {
+		return b.Node.Data
+	}
+	return ""
+}
+
+func attr(n *html.Node, key string) string {
+	if n == nil {
+		return ""
+	}
+	for _, a := range n.Attr {
+		if a.Key == key {
+			return a.Val
+		}
+	}
+	return ""
+}
+
+// builder constructs the box tree.
+type builder struct {
+	res     *css.Resolver
+	images  ImageLoader
+	running map[string]*Box
+}
+
+// ImageLoader resolves an image source to a decoded image, or nil.
+type ImageLoader func(src string) *Image
+
+// BuildTree creates the box tree for the document body. Running elements
+// are removed from the flow and returned by name.
+func BuildTree(doc *html.Node, res *css.Resolver, images ImageLoader) (root *Box, running map[string]*Box) {
+	b := &builder{res: res, images: images, running: map[string]*Box{}}
+	var htmlEl *html.Node
+	for c := doc.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.ElementNode && c.Data == "html" {
+			htmlEl = c
+		}
+	}
+	if htmlEl == nil {
+		htmlEl = doc
+	}
+	root = b.element(htmlEl)
+	if root == nil {
+		root = &Box{Kind: BlockBox, Style: res.Style(htmlEl), Node: htmlEl}
+	}
+	fixupTree(root)
+	for _, rb := range b.running {
+		fixupTree(rb)
+	}
+	return root, b.running
+}
+
+// element builds the box for an element and its subtree.
+func (b *builder) element(n *html.Node) *Box {
+	st := b.res.Style(n)
+	if st.Display == css.DisplayNone {
+		return nil
+	}
+	box := &Box{Node: n, Style: st}
+	switch n.Data {
+	case "br":
+		box.Kind = LineBreakBox
+		return box
+	case "img":
+		box.Kind = ReplacedBox
+		if st.IsInlineLevel() {
+			box.Kind = AtomicInlineBox
+		}
+		if b.images != nil {
+			box.Image = b.images(attr(n, "src"))
+		}
+		if box.Image == nil {
+			box.Image = &Image{W: 0, H: 0, Missing: true}
+		}
+		return box
+	case "a":
+		box.Href = attr(n, "href")
+	case "td", "th":
+		box.ColSpan, _ = strconv.Atoi(attr(n, "colspan"))
+		box.RowSpan, _ = strconv.Atoi(attr(n, "rowspan"))
+		if box.ColSpan < 1 {
+			box.ColSpan = 1
+		}
+		if box.RowSpan < 1 {
+			box.RowSpan = 1
+		}
+	}
+	box.Kind = kindFor(st.Display)
+	if st.Position == css.PositionRunning {
+		// Out of flow: becomes the content of page margin boxes.
+		box.Kind = BlockBox
+		b.children(n, box)
+		b.running[st.Running] = box
+		return nil
+	}
+	if st.Position == css.PositionFixed || st.Position == css.PositionAbsolute {
+		// Only the screen watermark uses this; out of scope for print.
+		return nil
+	}
+	// `content` on an element replaces its children (GCPM).
+	if st.ContentSet && len(st.Content) > 0 && n.Data != "img" {
+		b.generated(box, st.Content, st)
+		return box
+	}
+	b.children(n, box)
+	return box
+}
+
+func kindFor(d css.Display) BoxKind {
+	switch d {
+	case css.DisplayInline:
+		return InlineBox
+	case css.DisplayInlineBlock, css.DisplayInlineFlex, css.DisplayInlineTable:
+		return AtomicInlineBox
+	case css.DisplayFlex:
+		return FlexBox
+	case css.DisplayTable:
+		return TableBox
+	case css.DisplayTableRow:
+		return TableRowBox
+	case css.DisplayTableCell:
+		return TableCellBox
+	case css.DisplayTableRowGroup, css.DisplayTableHeaderGroup, css.DisplayTableFooterGroup:
+		return TableRowGroupBox
+	case css.DisplayTableColumn, css.DisplayTableColumnGroup, css.DisplayTableCaption:
+		return BlockBox
+	}
+	return BlockBox
+}
+
+// children appends the ::before box, child boxes and the ::after box.
+func (b *builder) children(n *html.Node, box *Box) {
+	if ps := b.res.Pseudo(n, "before"); ps != nil {
+		pb := &Box{Node: n, Style: ps, Pseudo: "before", Kind: kindFor(ps.Display)}
+		if pb.Kind == InlineBox || pb.Kind == BlockBox {
+			b.generated(pb, ps.Content, ps)
+			box.add(pb)
+		}
+	}
+	if box.Style.Display == css.DisplayListItem {
+		marker := &Box{Node: n, Style: markerStyle(box.Style), Kind: InlineBox, Marker: true, Pseudo: "marker"}
+		if txt := markerText(box.Style.ListStyleType); txt != "" {
+			marker.add(&Box{Kind: TextBox, Text: []rune(txt), Style: marker.Style, Node: n})
+			box.add(marker)
+		}
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		switch c.Type {
+		case html.ElementNode:
+			if cb := b.element(c); cb != nil {
+				box.add(cb)
+			}
+		case html.TextNode:
+			if c.Data == "" {
+				continue
+			}
+			box.add(&Box{Kind: TextBox, Text: []rune(c.Data), Style: box.Style, Node: c})
+		}
+	}
+	if ps := b.res.Pseudo(n, "after"); ps != nil {
+		pb := &Box{Node: n, Style: ps, Pseudo: "after", Kind: kindFor(ps.Display)}
+		if pb.Kind == InlineBox || pb.Kind == BlockBox {
+			b.generated(pb, ps.Content, ps)
+			box.add(pb)
+		}
+	}
+}
+
+// generated fills a box from a content list. Counters are resolved later
+// (page counters need pagination), so counter items become TextBoxes
+// flagged through Box.Pseudo == "counter:<name>".
+func (b *builder) generated(box *Box, items []css.ContentItem, st *css.Style) {
+	for _, it := range items {
+		switch it.Kind {
+		case css.ContentString:
+			box.add(&Box{Kind: TextBox, Text: []rune(it.Text), Style: st, Node: box.Node})
+		case css.ContentCounter, css.ContentCounters:
+			cb := &Box{Kind: TextBox, Text: []rune("0"), Style: st, Node: box.Node, Pseudo: "counter:" + it.Text + ":" + it.Style}
+			box.add(cb)
+		case css.ContentAttr:
+			if box.Node != nil {
+				box.add(&Box{Kind: TextBox, Text: []rune(attr(box.Node, it.Text)), Style: st, Node: box.Node})
+			}
+		case css.ContentURL:
+			ib := &Box{Kind: AtomicInlineBox, Style: st, Node: box.Node}
+			if b.images != nil {
+				ib.Image = b.images(it.Text)
+			}
+			if ib.Image != nil {
+				box.add(ib)
+			}
+		case css.ContentOpenQuote:
+			if len(st.Quotes) > 0 {
+				box.add(&Box{Kind: TextBox, Text: []rune(st.Quotes[0]), Style: st, Node: box.Node})
+			}
+		case css.ContentCloseQuote:
+			if len(st.Quotes) > 1 {
+				box.add(&Box{Kind: TextBox, Text: []rune(st.Quotes[1]), Style: st, Node: box.Node})
+			}
+		case css.ContentElement:
+			// Only valid in page margin boxes; handled by the page layout.
+			box.Pseudo = "element:" + it.Text
+		}
+	}
+}
+
+func markerStyle(parent *css.Style) *css.Style {
+	st := parent.Clone()
+	st.Display = css.DisplayInline
+	st.Margin = [4]css.Value{css.Pt(0), css.Pt(0), css.Pt(0), css.Pt(0)}
+	st.Padding = st.Margin
+	for i := range st.Border {
+		st.Border[i] = css.Border{}
+	}
+	st.Background = css.Transparent
+	st.ContentSet = false
+	st.Content = nil
+	return st
+}
+
+func markerText(t string) string {
+	switch t {
+	case "none", "":
+		return ""
+	case "disc":
+		return "• "
+	case "circle":
+		return "◦ "
+	case "square":
+		return "▪ "
+	case "decimal", "decimal-leading-zero", "lower-alpha", "upper-alpha", "lower-roman", "upper-roman", "lower-latin", "upper-latin":
+		return "" // numbered markers need counters; rendered via counter boxes later
+	}
+	if len(t) > 0 && !strings.ContainsAny(t, " ") && len([]rune(t)) <= 3 {
+		return t + " "
+	}
+	return ""
+}
+
+// fixupTree wraps mixed inline/block children in anonymous blocks, builds
+// anonymous table parts and blockifies flex items.
+func fixupTree(b *Box) {
+	for _, c := range b.Children {
+		fixupTree(c)
+	}
+	switch b.Kind {
+	case BlockBox, TableCellBox:
+		wrapInlines(b)
+	case FlexBox:
+		blockifyFlexItems(b)
+	case TableBox:
+		fixupTable(b)
+	case TableRowGroupBox:
+		fixupRowGroup(b)
+	case TableRowBox:
+		fixupRow(b)
+	case InlineBox:
+		// Block inside inline: treat the inline as a block container for
+		// simplicity (rare in the templates: <a><img> is inline-level).
+		for _, c := range b.Children {
+			if !c.IsInline() {
+				b.Kind = BlockBox
+				wrapInlines(b)
+				break
+			}
+		}
+	}
+}
+
+func isWhitespaceText(c *Box) bool {
+	if c.Kind != TextBox {
+		return false
+	}
+	for _, r := range c.Text {
+		if r != ' ' && r != '\n' && r != '\t' && r != '\r' && r != '\f' {
+			return false
+		}
+	}
+	return c.Style.WhiteSpace.Collapses()
+}
+
+// inlineLevel reports boxes that belong to an inline run: inline boxes
+// and out-of-flow floats, which do not break the run (CSS 2.1 §9.2.1.1).
+func inlineLevel(c *Box) bool {
+	return c.IsInline() || (c.Style.Float == css.FloatLeft || c.Style.Float == css.FloatRight)
+}
+
+// wrapInlines ensures a block container has either only inline children
+// or only block-level children (anonymous blocks around inline runs).
+func wrapInlines(b *Box) {
+	hasBlock := false
+	for _, c := range b.Children {
+		if !inlineLevel(c) {
+			hasBlock = true
+			break
+		}
+	}
+	if !hasBlock {
+		return
+	}
+	var out []*Box
+	var run []*Box
+	flush := func() {
+		if len(run) == 0 {
+			return
+		}
+		onlySpace := true
+		for _, c := range run {
+			if !isWhitespaceText(c) {
+				onlySpace = false
+				break
+			}
+		}
+		if !onlySpace {
+			anon := &Box{Kind: BlockBox, Style: anonymousStyle(b.Style), Anonymous: true, Parent: b}
+			for _, c := range run {
+				anon.add(c)
+			}
+			out = append(out, anon)
+		}
+		run = nil
+	}
+	for _, c := range b.Children {
+		if inlineLevel(c) {
+			run = append(run, c)
+		} else {
+			flush()
+			out = append(out, c)
+		}
+	}
+	flush()
+	b.Children = out
+}
+
+// anonymousStyle inherits from the parent with box properties reset.
+func anonymousStyle(parent *css.Style) *css.Style {
+	st := parent.Clone()
+	st.Display = css.DisplayBlock
+	st.Position = css.PositionStatic
+	st.Float = css.FloatNone
+	st.Width = css.Value{K: css.Auto}
+	st.Height = css.Value{K: css.Auto}
+	st.MinWidth, st.MinHeight = css.Pt(0), css.Pt(0)
+	st.MaxWidth, st.MaxHeight = css.Value{K: css.Auto}, css.Value{K: css.Auto}
+	zero := [4]css.Value{css.Pt(0), css.Pt(0), css.Pt(0), css.Pt(0)}
+	st.Margin, st.Padding = zero, zero
+	for i := range st.Border {
+		st.Border[i] = css.Border{}
+	}
+	st.Radius = [4]float64{}
+	st.Background = css.Transparent
+	st.ContentSet, st.Content = false, nil
+	st.BreakInside, st.BreakBefore, st.BreakAfter = css.BreakAuto, css.BreakAuto, css.BreakAuto
+	st.Transform = nil
+	st.Overflow = css.OverflowVisible
+	st.FlexGrow, st.FlexShrink, st.FlexBasis = 0, 1, css.Value{K: css.Auto}
+	st.Order = 0
+	st.AlignSelf = css.AlignAuto
+	return st
+}
+
+func blockifyFlexItems(b *Box) {
+	var out []*Box
+	var run []*Box
+	flush := func() {
+		if len(run) == 0 {
+			return
+		}
+		onlySpace := true
+		for _, c := range run {
+			if !isWhitespaceText(c) {
+				onlySpace = false
+			}
+		}
+		if !onlySpace {
+			anon := &Box{Kind: BlockBox, Style: anonymousStyle(b.Style), Anonymous: true, Parent: b}
+			for _, c := range run {
+				anon.add(c)
+			}
+			out = append(out, anon)
+		}
+		run = nil
+	}
+	for _, c := range b.Children {
+		switch c.Kind {
+		case TextBox, InlineBox, LineBreakBox:
+			run = append(run, c)
+		case AtomicInlineBox:
+			flush()
+			c.Kind = blockKindOf(c)
+			out = append(out, c)
+		default:
+			flush()
+			out = append(out, c)
+		}
+	}
+	flush()
+	b.Children = out
+}
+
+func blockKindOf(c *Box) BoxKind {
+	switch c.Style.Display {
+	case css.DisplayInlineFlex:
+		return FlexBox
+	case css.DisplayInlineTable:
+		return TableBox
+	}
+	if c.Image != nil {
+		return ReplacedBox
+	}
+	return BlockBox
+}
+
+// fixupTable makes the table's children row groups (wrapping stray rows),
+// dropping anything else that is not a caption.
+func fixupTable(t *Box) {
+	var out []*Box
+	var rows []*Box
+	flushRows := func() {
+		if len(rows) == 0 {
+			return
+		}
+		g := &Box{Kind: TableRowGroupBox, Style: anonymousStyle(t.Style), Anonymous: true, Parent: t}
+		g.Style.Display = css.DisplayTableRowGroup
+		for _, r := range rows {
+			g.add(r)
+		}
+		fixupRowGroup(g)
+		out = append(out, g)
+		rows = nil
+	}
+	for _, c := range t.Children {
+		switch c.Kind {
+		case TableRowGroupBox:
+			flushRows()
+			out = append(out, c)
+		case TableRowBox:
+			rows = append(rows, c)
+		case TableCellBox:
+			rows = append(rows, wrapCellInRow(t, c))
+		default:
+			if isWhitespaceText(c) {
+				continue
+			}
+			if c.Style.Display == css.DisplayTableCaption {
+				flushRows()
+				out = append(out, c)
+				continue
+			}
+			// Misplaced content: put it in a cell of its own row.
+			cell := &Box{Kind: TableCellBox, Style: anonymousStyle(t.Style), Anonymous: true, ColSpan: 1, RowSpan: 1}
+			cell.Style.Display = css.DisplayTableCell
+			cell.add(c)
+			wrapInlines(cell)
+			rows = append(rows, wrapCellInRow(t, cell))
+		}
+	}
+	flushRows()
+	t.Children = out
+}
+
+func wrapCellInRow(t *Box, cell *Box) *Box {
+	r := &Box{Kind: TableRowBox, Style: anonymousStyle(t.Style), Anonymous: true, Parent: t}
+	r.Style.Display = css.DisplayTableRow
+	r.add(cell)
+	return r
+}
+
+func fixupRowGroup(g *Box) {
+	var out []*Box
+	var cells []*Box
+	flush := func() {
+		if len(cells) == 0 {
+			return
+		}
+		r := &Box{Kind: TableRowBox, Style: anonymousStyle(g.Style), Anonymous: true, Parent: g}
+		r.Style.Display = css.DisplayTableRow
+		for _, c := range cells {
+			r.add(c)
+		}
+		out = append(out, r)
+		cells = nil
+	}
+	for _, c := range g.Children {
+		switch c.Kind {
+		case TableRowBox:
+			flush()
+			out = append(out, c)
+			fixupRow(c)
+		case TableCellBox:
+			cells = append(cells, c)
+		default:
+			if isWhitespaceText(c) {
+				continue
+			}
+			cell := &Box{Kind: TableCellBox, Style: anonymousStyle(g.Style), Anonymous: true, ColSpan: 1, RowSpan: 1}
+			cell.Style.Display = css.DisplayTableCell
+			cell.add(c)
+			wrapInlines(cell)
+			cells = append(cells, cell)
+		}
+	}
+	flush()
+	g.Children = out
+}
+
+func fixupRow(r *Box) {
+	var out []*Box
+	var loose []*Box
+	flush := func() {
+		if len(loose) == 0 {
+			return
+		}
+		cell := &Box{Kind: TableCellBox, Style: anonymousStyle(r.Style), Anonymous: true, ColSpan: 1, RowSpan: 1}
+		cell.Style.Display = css.DisplayTableCell
+		for _, c := range loose {
+			cell.add(c)
+		}
+		wrapInlines(cell)
+		out = append(out, cell)
+		loose = nil
+	}
+	for _, c := range r.Children {
+		if c.Kind == TableCellBox {
+			flush()
+			out = append(out, c)
+			continue
+		}
+		if isWhitespaceText(c) {
+			continue
+		}
+		loose = append(loose, c)
+	}
+	flush()
+	r.Children = out
+}

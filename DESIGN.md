@@ -1,0 +1,106 @@
+# merino — design notes
+
+A paged HTML+CSS renderer in Go that produces the PDFs pdf.go sends to
+customers today. Scope is what gobl.html's templates use (see
+`pdf-eval/FEATURES.md`): flexbox, tables, floats, inline text with a few
+fonts, SVG images, `@page` with a running footer and page counters,
+PDF/A-3 with embedded files.
+
+## Pipeline
+
+```
+HTML bytes
+  → dom        golang.org/x/net/html tree
+  → css        parse <style>, cascade, computed Style per element (+ ::before/::after, @page, @font-face)
+  → text       fonts (woff2/ttf, variable instances, fallback), shaping, break opportunities
+  → layout     box tree → fragments laid out on pages (block, inline, flex, table, floats, running elements)
+  → paint      fragments → display list (rects, glyph runs, images, links, clips, transforms)
+  → pdf        display list → PDF (synthesised TrueType subsets, images, links, XMP, PDF/A-3)
+```
+
+Units: everything after CSS parsing is in points (1/72 in), float64,
+origin top-left. The pdf package flips to PDF space.
+
+## Package contracts
+
+- `css.Resolver`: `Style(node)`, `Pseudo(node, "before"|"after")`,
+  `Page()`, `FontFaces()`. `css.Style` is the computed style: typed
+  fields, lengths already in points, percentages kept as percentages.
+- `text.Fonts`: `Match(families, weight, style) *Face`, per-rune
+  fallback, `Shape(run) []Glyph` (advances in points at the run's size,
+  cluster → rune index), `Breaks(text) []Break` (UAX#14 opportunities).
+- `layout.Document`: `Layout(dom, resolver, fonts, page) → []Page`
+  where a Page holds positioned fragments.
+- `paint.List`: ordered drawing ops; one list per page.
+- `pdf.Document`: `AddPage(w, h) *Page`, page ops in top-left points
+  (`FillRect`, `Path`/`DrawPath`, `Glyphs`, `Image`, `Link`, clips and
+  transforms), `AddImage`, `Write(io.Writer)`. Fonts are embedded as
+  TrueType subsets synthesised from `text.Face` outlines at the variation
+  instance; PDF/A-3 (B, U, or A with a minimal structure tree) adds the
+  sRGB output intent, merged XMP (Factur-X extension schema kept) and
+  associated files.
+- `svg.Image`: parsed SVG painted as vector paths into a page; `Rasterize`
+  is the fallback.
+
+## Paged-media extensions we reproduce
+
+- `position: running(name)` + `@page { @bottom-center { content: element(name) } }`
+- `@prince-overlay { content: element(watermark) }`
+- `counter(page)`, `counter(pages)` in `content`, resolved after pagination
+- `float: top | bottom` page floats, `-prince-float-defer-page`
+- Default `orphans`/`widows` of 2, table header repetition on page breaks
+
+## Reference behaviours measured
+
+Each of these was measured with a small HTML probe rendered by the
+production renderer image and is mirrored in the code noted.
+
+- **Page breaks reserve the bottom edges of open boxes.** Content fits a
+  page only above the sum of the bottom padding and border of every
+  ancestor that continues past the break (`box-decoration-break: clone`
+  behaviour); margins are not reserved. `pager.reserve`, pushed in
+  `layoutBlockBox`.
+- **`break-inside: avoid` blocks taller than a page** still start on a
+  fresh page and then break inside. Floats inside count towards the
+  height that must fit.
+- **Flex automatic minimum is the word-based min-content** (a long email
+  widens its column); the earlier "character-based" reading came from a
+  collapsed table whose own padding we wrongly counted. `intrinsic()` drops
+  table padding under `border-collapse: collapse`.
+- **Auto table columns share width in proportion to max-content**, both
+  with spare room and when over-constrained; a column that would drop
+  below its minimum is pinned there and the rest reshared (`columnWidths`).
+- **A replaced element's specified height stays** when `max-width` clamps
+  its width (the image is stretched, CSS 2.1 §10.4).
+- **Line breaking tailors UAX#14** (`text.tailorBreaks`): no break after a
+  hyphen that follows a digit (`9078-cb1e`), after U+2010, after `?`/`!`
+  before a letter, or after `|` before a word; a break before an en dash;
+  and a break after any space even before `/`, `!` or `)` (LB13 does not
+  apply).
+- **No kerning across a break opportunity**: each unbreakable segment is
+  shaped on its own, so `L-T` keeps the `L-` pair but not `-T`
+  (`Shape` splits runs at break positions).
+- **Google Fonts are fetched as the woff2 subsets with `unicode-range`**
+  that Google serves the production renderer's UA (`… Firefox/999.0`). A rune outside every
+  subset (→ U+2192 is not in Inter's `latin` range) falls back to the
+  bundled Liberation fonts exactly as the reference does; fonts are matched per
+  rune (`Fonts.MatchRune`).
+- **Whitespace draws no glyph**, so a fallback font used only for an em
+  space never appears in the PDF.
+- **A `<br>` with content after it leaves an empty line**; a trailing one
+  does not. Floats placed directly in the page's formatting context are
+  painted with the root fragment.
+- The reference drops a `ul`'s top margin when its only `li` is empty (not
+  mirrored; seen once, in a note generated from Markdown).
+
+## Evaluation
+
+The harness lives in `~/workspace/invopop/pdf-eval` (local only). Run
+
+```
+GOTOOLCHAIN=go1.26.2 bin/pdfeval run -candidate cmd:merino=$HOME/workspace/invopop/merino/bin/merino -corpus corpus/examples
+```
+
+and open the report. The difference between two versions of the production
+renderer is the bar: p95 drift ≤ 3 pt,
+≤ 10% of words moved more than 2 pt, ink difference ≤ 25%.
