@@ -84,14 +84,30 @@ func (pt *Painter) Render(res *layout.Result) {
 		// named pages); the flow keeps the default page's width.
 		ml, mt := pg.Margins[css.Left], pg.Margins[css.Top]
 		ch := pg.H - mt - pg.Margins[css.Bottom]
-		p := pt.doc.AddPage(pg.W, pg.H)
+		// Printer's marks: the media box grows by the bleed plus a fixed
+		// 48pt left and right and 57pt top and bottom (measured), the page
+		// box sitting in the middle as the trim box.
+		extraX, extraY, bleed := 0.0, 0.0, 0.0
+		if ps := pg.PageStyle; ps != nil && ps.PrintMarks() {
+			bleed = ps.BleedWidth()
+			extraX, extraY = bleed+48, bleed+57
+		}
+		p := pt.doc.AddPage(pg.W+2*extraX, pg.H+2*extraY)
 		pt.page = p
-		// The page context's background paints the whole page box.
+		if extraX > 0 {
+			mh := pg.H + 2*extraY
+			p.TrimBox = &[4]float64{extraX, mh - extraY - pg.H, extraX + pg.W, mh - extraY}
+			p.BleedBox = &[4]float64{extraX - bleed, mh - extraY - pg.H - bleed, extraX + pg.W + bleed, mh - extraY + bleed}
+			p.Save()
+			p.Transform(1, 0, 0, 1, extraX, extraY)
+		}
+		// The page context's background paints the whole page box (and
+		// the bleed around it).
 		if pg.Style != nil && (pg.Style.Background.Visible() || pg.BgImage != nil) {
 			pt.offX, pt.offY = 0, 0
 			pt.visTop, pt.visBot = -1e9, 1e9
 			pt.clipToVisible = false
-			pt.background(&layout.Fragment{X: 0, Y: 0, W: pg.W, H: pg.H, Box: &layout.Box{Style: pg.Style, BgImage: pg.BgImage}})
+			pt.background(&layout.Fragment{X: -bleed, Y: -bleed, W: pg.W + 2*bleed, H: pg.H + 2*bleed, Box: &layout.Box{Style: pg.Style, BgImage: pg.BgImage}})
 		}
 		// Body content: clip to the page area's height (what spills over a
 		// page break paints on the next page) but not its width, as the
@@ -128,6 +144,61 @@ func (pt *Painter) Render(res *layout.Result) {
 		for _, f := range pg.Overlay {
 			pt.overlay(f)
 		}
+		if extraX > 0 {
+			pt.marks(pg, bleed)
+			p.Restore()
+		}
+	}
+}
+
+// marks draws crop marks at the page box's corners and cross marks at
+// its sides, in page box coordinates: measured against the reference,
+// crop marks are 24pt lines starting 6pt (the bleed) out from each
+// corner, cross marks a 60pt line, a 24pt line and a 6pt circle centred
+// 18pt out from the middle of each side, all 0.1pt wide.
+func (pt *Painter) marks(pg *layout.Page, bleed float64) {
+	ps := pg.PageStyle
+	length, offset := 24.0, bleed
+	if ps.MarkLength > 0 {
+		length = ps.MarkLength
+	}
+	if ps.MarkOffset > 0 {
+		offset = ps.MarkOffset
+	}
+	black := pdf.Color{A: 1}
+	line := func(x0, y0, x1, y1 float64) {
+		pt.page.Path([]pdf.PathOp{{Op: 'M', Pts: [3][2]float64{{x0, y0}}}, {Op: 'L', Pts: [3][2]float64{{x1, y1}}}}, nil, &black, 0.1)
+	}
+	w, h := pg.W, pg.H
+	if ps.MarksCrop {
+		for _, c := range [][2]float64{{0, 0}, {w, 0}, {0, h}, {w, h}} {
+			sx, sy := -1.0, -1.0
+			if c[0] > 0 {
+				sx = 1
+			}
+			if c[1] > 0 {
+				sy = 1
+			}
+			line(c[0], c[1]+sy*offset, c[0], c[1]+sy*(offset+length))
+			line(c[0]+sx*offset, c[1], c[0]+sx*(offset+length), c[1])
+		}
+	}
+	if ps.MarksCross {
+		cross := func(cx, cy float64) {
+			line(cx-30, cy, cx+30, cy)
+			line(cx, cy-12, cx, cy+12)
+			const k = 0.5523 * 6
+			ops := []pdf.PathOp{{Op: 'M', Pts: [3][2]float64{{cx + 6, cy}}},
+				{Op: 'C', Pts: [3][2]float64{{cx + 6, cy + k}, {cx + k, cy + 6}, {cx, cy + 6}}},
+				{Op: 'C', Pts: [3][2]float64{{cx - k, cy + 6}, {cx - 6, cy + k}, {cx - 6, cy}}},
+				{Op: 'C', Pts: [3][2]float64{{cx - 6, cy - k}, {cx - k, cy - 6}, {cx, cy - 6}}},
+				{Op: 'C', Pts: [3][2]float64{{cx + k, cy - 6}, {cx + 6, cy - k}, {cx + 6, cy}}}}
+			pt.page.Path(ops, nil, &black, 0.1)
+		}
+		cross(w/2, -18)
+		cross(w/2, h+18)
+		cross(-18, h/2)
+		cross(w+18, h/2)
 	}
 }
 

@@ -175,8 +175,15 @@ func (d *Document) Write(w io.Writer) error {
 			annots = " /Annots [" + strings.Join(refs, " ") + "]"
 		}
 		annots += tags.addPage(p, num)
-		d.set(num, []byte(fmt.Sprintf("<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %s %s] /Contents %d 0 R /Resources %s%s >>",
-			pagesObj, num2(p.W), num2(p.H), content, res.String(), annots)))
+		boxes := ""
+		if p.TrimBox != nil {
+			boxes += fmt.Sprintf(" /TrimBox [%s %s %s %s]", num2(p.TrimBox[0]), num2(p.TrimBox[1]), num2(p.TrimBox[2]), num2(p.TrimBox[3]))
+		}
+		if p.BleedBox != nil {
+			boxes += fmt.Sprintf(" /BleedBox [%s %s %s %s]", num2(p.BleedBox[0]), num2(p.BleedBox[1]), num2(p.BleedBox[2]), num2(p.BleedBox[3]))
+		}
+		d.set(num, []byte(fmt.Sprintf("<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %s %s]%s /Contents %d 0 R /Resources %s%s >>",
+			pagesObj, num2(p.W), num2(p.H), boxes, content, res.String(), annots)))
 	}
 	d.set(pagesObj, []byte(fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.Join(kids, " "), len(kids))))
 

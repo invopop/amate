@@ -491,8 +491,37 @@ func (r *Resolver) PageFor(sel PageSelector) *PageStyle {
 	// Page margins default to 1in-ish in browsers; the reference renderer uses 54pt. The
 	// templates always set them.
 	ps.Margin = [4]float64{54, 54, 54, 54}
+	ps.Bleed = -1
 	for _, d := range decls {
 		switch d.d.Name {
+		case "marks":
+			ps.MarksCrop, ps.MarksCross = false, false
+			for _, tk := range d.d.Value {
+				switch strings.ToLower(tk.Text) {
+				case "crop":
+					ps.MarksCrop = true
+				case "cross":
+					ps.MarksCross = true
+				}
+			}
+		case "bleed":
+			if len(d.d.Value) > 0 {
+				if d.d.Value[0].Is("auto") {
+					ps.Bleed = -1
+				} else if val, ok := c.length(d.d.Value[0], false); ok {
+					ps.Bleed = val.Resolve(0, 0)
+				}
+			}
+		case "prince-mark-length", "-prince-mark-length", "prince-mark-offset", "-prince-mark-offset":
+			if len(d.d.Value) > 0 {
+				if val, ok := c.length(d.d.Value[0], false); ok {
+					if strings.HasSuffix(d.d.Name, "length") {
+						ps.MarkLength = val.Resolve(0, 0)
+					} else {
+						ps.MarkOffset = val.Resolve(0, 0)
+					}
+				}
+			}
 		case "size":
 			w, h := parsePageSize(d.d.Value, c)
 			if w > 0 && h > 0 {

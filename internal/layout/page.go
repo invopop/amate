@@ -84,6 +84,7 @@ func Layout(doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLo
 		p := &Page{Index: n, W: st.Width, H: st.Height, Margins: st.Margin, OffsetY: seq.tops[n]}
 		p.Content = []*Fragment{rootFrag}
 		p.Style = st.Style
+		p.PageStyle = st
 		if st.Style != nil && st.Style.BackgroundImage != "" && images != nil {
 			p.BgImage = images(st.Style.BackgroundImage)
 		}

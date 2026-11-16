@@ -287,4 +287,25 @@ type PageStyle struct {
 	Decls         map[string][]Token       // raw page declarations, for size etc.
 	Counters      []CounterOp              // counter-increment on the page
 	Raw           map[string][]Declaration // raw margin box declarations by name
+	// Marks: crop and cross marks outside the page box; Bleed is the
+	// bleed area (negative: auto, 6pt when there are marks); MarkLength
+	// and MarkOffset override the marks' geometry when positive.
+	MarksCrop, MarksCross  bool
+	Bleed                  float64
+	MarkLength, MarkOffset float64
+}
+
+// PrintMarks reports whether the page box is surrounded by marks.
+func (ps *PageStyle) PrintMarks() bool { return ps.MarksCrop || ps.MarksCross }
+
+// BleedWidth is the bleed around the page box: the given one, or 6pt
+// when there are marks (measured against the reference).
+func (ps *PageStyle) BleedWidth() float64 {
+	if ps.Bleed >= 0 {
+		return ps.Bleed
+	}
+	if ps.PrintMarks() {
+		return 6
+	}
+	return 0
 }

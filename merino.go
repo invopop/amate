@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -119,10 +120,10 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 
 	// Media queries measure the page, which the stylesheets themselves
 	// set: evaluate them for A4 first and again when @page says otherwise.
-	sheets, title, lang := collectSheets(doc, load, css.PrintMedia)
+	sheets, title, lang := collectSheets(doc, load, css.PrintMedia, o.Base)
 	res := css.NewResolver(doc, sheets...)
 	if ps := res.Page(); ps != nil && (math.Abs(ps.Width-a4WidthPt) > 1 || math.Abs(ps.Height-a4HeightPt) > 1) {
-		sheets, _, _ = collectSheets(doc, load, css.MediaFor(ps.Width*96/72, ps.Height*96/72))
+		sheets, _, _ = collectSheets(doc, load, css.MediaFor(ps.Width*96/72, ps.Height*96/72), o.Base)
 		res = css.NewResolver(doc, sheets...)
 	}
 
@@ -229,25 +230,40 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 // collectSheets gathers the document's stylesheets in cascade order:
 // <style> contents and <link rel=stylesheet> targets whose media applies,
 // each preceded by its @import targets (loaded through load, nested up to
-// a fixed depth, never twice). It also picks up the title and language.
-func collectSheets(doc *html.Node, load func(string) ([]byte, error), media css.Media) (sheets []*css.Stylesheet, title, lang string) {
+// a fixed depth, never twice). References inside a linked or imported
+// sheet (its imports and @font-face sources) resolve against that
+// sheet's own location, as a remote font stylesheet needs. It also picks
+// up the title and language.
+func collectSheets(doc *html.Node, load func(string) ([]byte, error), media css.Media, docBase string) (sheets []*css.Stylesheet, title, lang string) {
 	seen := map[string]bool{}
-	var add func(data []byte, depth int)
-	add = func(data []byte, depth int) {
+	var add func(data []byte, base string, depth int)
+	add = func(data []byte, base string, depth int) {
 		sh, err := css.Parse(data, media)
 		if err != nil {
 			return
 		}
 		for _, imp := range sh.Imports {
+			imp = resolveRef(base, imp)
 			if depth >= 8 || seen[imp] {
 				continue
 			}
 			seen[imp] = true
 			if b, err := load(imp); err == nil {
-				add(b, depth+1)
+				add(b, imp, depth+1)
+			}
+		}
+		for i := range sh.FontFaces {
+			for j := range sh.FontFaces[i].Src {
+				sh.FontFaces[i].Src[j].URL = resolveRef(base, sh.FontFaces[i].Src[j].URL)
 			}
 		}
 		sheets = append(sheets, sh)
+	}
+	sheetRef := func(href string) string {
+		if isHTTP(docBase) {
+			return resolveRef(docBase, href)
+		}
+		return href
 	}
 	var walk func(n *html.Node)
 	walk = func(n *html.Node) {
@@ -267,7 +283,7 @@ func collectSheets(doc *html.Node, load func(string) ([]byte, error), media css.
 				for c := n.FirstChild; c != nil; c = c.NextSibling {
 					sb.WriteString(c.Data)
 				}
-				add([]byte(sb.String()), 0)
+				add([]byte(sb.String()), "", 0)
 			case "link":
 				if !strings.Contains(strings.ToLower(attr(n, "rel")), "stylesheet") {
 					break
@@ -275,8 +291,9 @@ func collectSheets(doc *html.Node, load func(string) ([]byte, error), media css.
 				if m := attr(n, "media"); m != "" && !media(m) {
 					break
 				}
-				if data, err := load(attr(n, "href")); err == nil {
-					add(data, 0)
+				ref := sheetRef(attr(n, "href"))
+				if data, err := load(ref); err == nil {
+					add(data, ref, 0)
 				}
 			}
 		}
@@ -353,6 +370,29 @@ func (o Options) load(ctx context.Context, ref string) ([]byte, error) {
 
 func isHTTP(s string) bool {
 	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")
+}
+
+// resolveRef resolves a reference found in a stylesheet against the
+// sheet's own location: an http(s) sheet gives absolute URLs, a local
+// sheet a path relative to the document base through its directory. A
+// sheet with no location (a <style> block) leaves references as they
+// are.
+func resolveRef(base, ref string) string {
+	if base == "" || ref == "" || strings.HasPrefix(ref, "data:") || isHTTP(ref) {
+		return ref
+	}
+	if isHTTP(base) {
+		if u, err := url.Parse(base); err == nil {
+			if r, err := u.Parse(ref); err == nil {
+				return r.String()
+			}
+		}
+		return ref
+	}
+	if strings.HasPrefix(ref, "/") || filepath.IsAbs(ref) {
+		return ref
+	}
+	return path.Join(path.Dir(base), ref)
 }
 
 // localPath turns a reference into a file path: no query or fragment,

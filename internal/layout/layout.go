@@ -119,6 +119,8 @@ type Page struct {
 	// BgImage its loaded background image.
 	Style   *css.Style
 	BgImage *Image
+	// PageStyle is the @page style the page was made from (marks, bleed).
+	PageStyle *css.PageStyle
 }
 
 // Doc carries the state of one layout run.

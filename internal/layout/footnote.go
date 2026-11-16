@@ -44,7 +44,8 @@ func (d *Doc) placeFootnotes(pg *pager, lineY, lineH float64, fns []*Box) float6
 	}
 	fnX := e.margin[css.Left]
 	fnW := maxf(d.cw-e.margin[css.Left]-e.margin[css.Right], 1)
-	if pg.cols != nil {
+	columnNote := pg.cols != nil && len(fns) > 0 && fns[0].Style.ColumnFloat
+	if columnNote {
 		// A column footnote sits at the bottom of the call's column.
 		cs := pg.cols
 		fnX = cs.colX(cs.colOf(lineY)) + e.margin[css.Left]
@@ -61,13 +62,16 @@ func (d *Doc) placeFootnotes(pg *pager, lineY, lineH float64, fns []*Box) float6
 		frags = append(frags, f)
 		total += f.H + fe.margin[css.Top] + fe.margin[css.Bottom]
 	}
-	areaH := func(p int) float64 {
+	// The area's own edges: paid once per page, when it opens.
+	head := e.margin[css.Top] + e.border[css.Top] + e.padding[css.Top]
+	foot := e.margin[css.Bottom] + e.border[css.Bottom] + e.padding[css.Bottom]
+	extra := func(p int) float64 {
 		if len(d.fnPage[p]) > 0 {
 			return 0
 		}
-		return e.margin[css.Top] + e.border[css.Top] + e.padding[css.Top]
+		return head + foot
 	}
-	need := total + areaH(page)
+	need := total + extra(page)
 	if lineY+lineH > pg.limit(lineY)-need+0.01 {
 		// Move the line, and the footnotes with it.
 		lineY = pg.nextTop(lineY)
@@ -76,21 +80,35 @@ func (d *Doc) placeFootnotes(pg *pager, lineY, lineH float64, fns []*Box) float6
 		} else {
 			page = pg.pageOf(lineY)
 		}
-		need = total + areaH(page)
+		need = total + extra(page)
 	}
 	pageY := toPage(lineY)
 	base := outer.limit(pageY)
+	var area *Fragment
+	for _, f := range d.fnPage[page] {
+		if f.Box != nil && f.Box.Pseudo == "footnotes" {
+			area = f
+			break
+		}
+	}
+	opened := len(d.fnPage[page]) == 0
 	for _, f := range d.fnPage[page] {
 		shiftFragment(f, 0, -need)
 	}
-	y := base - need
-	if areaH(page) > 0 {
-		area := &Fragment{Box: &Box{Kind: BlockBox, Style: d.page.MarginBoxes["footnotes"]}, X: fnX, Y: y + e.margin[css.Top], W: fnW,
-			H: e.border[css.Top] + e.padding[css.Top], Pinned: true, Page: page}
+	switch {
+	case area != nil:
+		// The area grows upwards; its bottom stays at the page's.
+		area.H += need
+	case opened && d.page.MarginBoxes["footnotes"] != nil:
+		// The @footnotes box paints the area's background and edges.
+		area = &Fragment{Box: &Box{Kind: BlockBox, Style: d.page.MarginBoxes["footnotes"], Pseudo: "footnotes"}, X: fnX, Y: base - need + e.margin[css.Top], W: fnW,
+			H: need - e.margin[css.Top] - e.margin[css.Bottom], Pinned: true, Page: page}
 		d.fnPage[page] = append(d.fnPage[page], area)
 		d.pinned = append(d.pinned, area)
-		y += e.margin[css.Top] + e.border[css.Top] + e.padding[css.Top]
 	}
+	// New bodies end just above the area's bottom edges; earlier ones
+	// moved up to make room.
+	y := base - foot - total
 	for i, f := range frags {
 		fe := resolveEdges(fns[i].Style, d.cw)
 		shiftFragment(f, 0, y+fe.margin[css.Top]-f.Y)
@@ -99,12 +117,15 @@ func (d *Doc) placeFootnotes(pg *pager, lineY, lineH float64, fns []*Box) float6
 		d.pinned = append(d.pinned, f)
 		y += f.H + fe.margin[css.Top] + fe.margin[css.Bottom]
 	}
-	outer.reserveBottom(page, need)
 	if pg.cols != nil {
-		// The current column ends above the area from now on.
+		// Inside columns only the call's column ends above the area from
+		// now on, whether the note is a column footnote or spans the page
+		// (measured: the reference lets the next column run its full
+		// height past a page footnote's area).
 		cs := pg.cols
-		i := cs.colOf(lineY)
-		cs.reserve(i, need)
+		cs.reserve(cs.colOf(lineY), need)
+	} else {
+		outer.reserveBottom(page, need)
 	}
 	return lineY
 }

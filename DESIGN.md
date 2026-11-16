@@ -251,7 +251,11 @@ reference PDF:
   by `::footnote-marker` in the page's footnote area, styled by
   `@footnotes`; the area grows from the page bottom as lines with calls
   are placed, and a line whose footnote no longer fits moves to the next
-  page with it. `float: column footnote` uses the call's column.
+  page with it. `float: column footnote` uses the call's column. The
+  area box spans its bodies with the `@footnotes` edges on both ends. A
+  page footnote met inside columns sits across the page bottom but only
+  the call's column ends above it: the next column on that page runs
+  its full height (measured, the reference does the same).
 - **Page-side layout**: `float: outside | inside`, `margin-outside` /
   `margin-inside` and `text-align: inside | outside` resolve against the
   page the box lands on (left pages are the even-numbered ones of the
@@ -271,9 +275,18 @@ reference PDF:
   raster image at the given dpi; `prince-text-replace` swaps characters
   in an element's text; `cmyk()` colours convert to RGB.
 
+- **Printer's marks** (`paint.marks`): `@page { marks: crop cross;
+  bleed: … }` grows the media box by the bleed (6pt by default) plus
+  48pt left and right and 57pt top and bottom (measured), writes the
+  trim and bleed boxes, and draws the marks: crop marks are 24pt lines
+  starting a bleed's width out from each corner, cross marks a 60pt
+  line, a 24pt line and a 6pt circle centred 18pt out from each side,
+  0.1pt wide; `prince-mark-length` and `prince-mark-offset` override.
+  The page background covers the bleed.
+
 Not implemented from those samples: named flows (`flow-into`/`flow()`),
 CSS grid, MathML, `transform` on HTML boxes, the fonts the reference
-ships with, crop marks and bleed.
+ships with.
 
 ## Text
 
@@ -331,7 +344,9 @@ job directory) or an http(s) URL. Without a Base, local files are refused,
 so a document rendered by a service can only reach `data:` and http(s)
 URLs. `<link rel=stylesheet>`, `@import` (top level, nested to depth 8,
 media evaluated), `@font-face` sources and images all go through the same
-memoised loader.
+memoised loader. References inside a linked or imported sheet (its own
+imports and font sources) resolve against that sheet's location, so a
+remote font stylesheet's relative font files are found.
 
 ## Evaluation
 

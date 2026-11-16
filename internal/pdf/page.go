@@ -12,13 +12,16 @@ import (
 // Page collects drawing operations. Coordinates are points with the
 // origin at the top-left corner and y growing downwards.
 type Page struct {
-	doc    *Document
-	W, H   float64
-	buf    bytes.Buffer
-	fonts  map[string]*fontRes
-	xobjs  map[string]*Image
-	alphas map[string]string
-	annots []string
+	doc  *Document
+	W, H float64
+	// TrimBox and BleedBox, in PDF (bottom-up) coordinates, when the
+	// page carries printer's marks; nil otherwise.
+	TrimBox, BleedBox *[4]float64
+	buf               bytes.Buffer
+	fonts             map[string]*fontRes
+	xobjs             map[string]*Image
+	alphas            map[string]string
+	annots            []string
 	// patches locate the glyph codes in buf, rewritten to subset glyph
 	// IDs once the fonts are built.
 	patches []glyphPatch
