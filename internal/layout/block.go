@@ -11,9 +11,17 @@ import (
 // margins accumulates adjoining vertical margins (CSS 2.1 §8.3.1).
 type margins struct {
 	pos, neg float64
+	// truncate drops whatever collapses into this accumulator until the
+	// first box resolves it: the margin at the top of the first page is
+	// truncated like one at a page break (the reference renderer starts
+	// the document's first box flush with the page area).
+	truncate bool
 }
 
 func (m *margins) add(v float64) {
+	if m.truncate {
+		return
+	}
 	if v >= 0 {
 		m.pos = maxf(m.pos, v)
 	} else {
@@ -22,6 +30,9 @@ func (m *margins) add(v float64) {
 }
 
 func (m *margins) merge(o *margins) {
+	if m.truncate {
+		return
+	}
 	m.pos = maxf(m.pos, o.pos)
 	m.neg = minf(m.neg, o.neg)
 }
@@ -469,7 +480,11 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 		h = fh
 	}
 	if cfl != fl {
-		if fh < 0 {
+		// Floats extend a formatting context root's auto height, except
+		// a running element's: the reference lets them overflow the page
+		// margin box (a logo float hanging below the footer's last line
+		// leaves the footer where it was).
+		if fh < 0 && st.Position != css.PositionRunning {
 			h = maxf(h, cfl.bottom()-contentY)
 		}
 		frag.Children = append(frag.Children, cfl.frags...)

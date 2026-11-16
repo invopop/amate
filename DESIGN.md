@@ -92,6 +92,28 @@ production renderer image and is mirrored in the code noted.
   painted with the root fragment.
 - The reference drops a `ul`'s top margin when its only `li` is empty (not
   mirrored; seen once, in a note generated from Markdown).
+- **A float after content on a line ends the line.** The float is placed
+  below the line and the inline content that follows starts a new line
+  beside it, even when both would have fit; a float before any content
+  sits at the line's top with the text beside it (`layoutInline`,
+  `itemFloat`). This is where the footer logo (`float: left;
+  margin-top: -7mm` after the "Powered by" text) gets its position.
+- **Floats do not extend a running element's auto height.** They overflow
+  the page margin box instead (`layoutBlockContainer`, the
+  `PositionRunning` exception); other formatting-context roots grow to
+  contain their floats.
+- **Percentage column widths inflate an auto table's max-content** the
+  way browsers do (`percentMax`), so `td:last-child { width: 1% }` makes
+  the totals table fill its half of the page with the label column taking
+  the slack. Inside a shrink-to-fit container (inline-block, float) the
+  table keeps its plain content width.
+- **The margin at the top of the first page is truncated**, like one at
+  a page break: the collapsed top margin of the document's first box is
+  dropped, whether it comes from `body`, a heading or nested blocks, until
+  a border or padding stops the collapse (`margins.truncate`).
+- **`font-style: italic` without an italic face is synthesised** by
+  shearing the upright face with a text matrix of `1 0 0.2 1`
+  (`paint.syntheticSlant`).
 
 ## Evaluation
 

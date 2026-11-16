@@ -16,10 +16,10 @@ rasterised ink:
 | corpus | passing |
 |---|---|
 | gobl.html examples (129) | 128 (the one failure needs the multipage JavaScript templates) |
-| production invoices (401) | 398 |
+| production invoices (401) | 399 |
 
 Median word drift against the reference is 0.06 pt and median ink
-difference 3.4%. The harness and the reference corpus hold customer
+difference 1.5%. The harness and the reference corpus hold customer
 documents, so they live outside this repository.
 
 Not done yet: the multipage header/footer templates gobl.html implements

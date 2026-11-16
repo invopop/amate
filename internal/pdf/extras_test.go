@@ -268,7 +268,7 @@ func TestFontObjects(t *testing.T) {
 			glyphs = append(glyphs, PlacedGlyph{GID: uint32(gid), X: x, Y: 100, Text: string(r)})
 			x += glyphAdvance(face, uint32(gid)) * 10 / face.Upem()
 		}
-		p.Glyphs(face, 10, Color{A: 1}, glyphs)
+		p.Glyphs(face, 10, Color{A: 1}, glyphs, 0)
 		p.Link(50, 90, 40, 12, "https://example.com")
 	})
 

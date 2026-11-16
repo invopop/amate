@@ -50,7 +50,10 @@ type TextFrag struct {
 	Runes      []rune
 	Width      float64
 	Baseline   float64 // from top of the fragment
-	mixed      []mixedGlyph
+	// Italic is the requested style; a face without an italic variant is
+	// drawn slanted (synthetic oblique) by the painter.
+	Italic bool
+	mixed  []mixedGlyph
 }
 
 type mixedGlyph struct {
@@ -310,7 +313,9 @@ func (d *Doc) intrinsic(b *Box) (minW, maxW float64) {
 			w, _ := d.replacedSize(b, -1, false, 0)
 			cmin, cmax = w, w
 		} else {
-			cmin, cmax = d.inlineContentIntrinsic(b)
+			// An inline-block with block children (a table, say) sizes
+			// like a block; one with inline content like a line.
+			cmin, cmax = d.blockIntrinsic(b)
 		}
 	case TableBox:
 		cmin, cmax = d.tableIntrinsic(b)

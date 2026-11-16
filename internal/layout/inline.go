@@ -349,8 +349,6 @@ func (d *Doc) layoutInline(b *Box, x, y, width float64, fl *floatCtx, pg *pager)
 	}
 	// Open inline boxes carried across lines.
 	var open []*item
-	// Floats that did not fit beside the current line's content.
-	var deferred []*Box
 	// forceLine makes the next flush emit a line even without content.
 	forceLine := false
 
@@ -400,12 +398,6 @@ func (d *Doc) layoutInline(b *Box, x, y, width float64, fl *floatCtx, pg *pager)
 		frags = append(frags, frag)
 		curY = frag.Y + frag.H
 		lastBaseline = frag.Y + frag.Baseline
-		for _, fb := range deferred {
-			if fl != nil {
-				fl.place(d, fb, curY, x, width)
-			}
-		}
-		deferred = nil
 		newLine()
 		// Re-open boxes on the new line with no start edge.
 		for range open {
@@ -442,17 +434,17 @@ func (d *Doc) layoutInline(b *Box, x, y, width float64, fl *floatCtx, pg *pager)
 			addPiece(piece{it: it, w: it.edge})
 		case itemFloat:
 			if fl != nil {
-				mark := fl.save()
+				if hasContent(ln) {
+					// A float after content on the line ends that line: the
+					// float goes below it and the inline content that
+					// follows starts a new line beside the float, even when
+					// both would have fit on the current line (measured
+					// against the reference renderer).
+					flushLine(false)
+				}
 				fl.place(d, it.box, curY, x, width)
 				l, r := fl.available(curY, maxf(ln.ascent+ln.descent, 1), x, width)
-				if r-l < lineWidth()-0.01 && hasContent(ln) {
-					// Does not fit beside what is already on the line:
-					// place it once the line is done.
-					fl.restore(mark)
-					deferred = append(deferred, it.box)
-				} else {
-					ln.left, ln.width = l, r-l
-				}
+				ln.left, ln.width = l, r-l
 			}
 		case itemBreak:
 			// A <br> with content after it ends the line even when the
@@ -945,7 +937,8 @@ func (d *Doc) xHeight(st *css.Style) float64 {
 // runs, which are laid out right to left when the text is.
 func (d *Doc) textFragment(it *item, from, to int, justify float64, rtl bool) *TextFrag {
 	st := it.style
-	tf := &TextFrag{Size: st.FontSize, Color: st.Color, Decoration: st.TextDecoration, Runes: it.runes[from:to]}
+	tf := &TextFrag{Size: st.FontSize, Color: st.Color, Decoration: st.TextDecoration, Runes: it.runes[from:to],
+		Italic: st.FontStyle != css.FontNormal}
 	pen := 0.0
 	var runs []text.Run
 	for _, run := range it.runs {

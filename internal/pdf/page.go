@@ -281,8 +281,10 @@ func (p *Page) writePath(ops []PathOp) {
 	}
 }
 
-// Glyphs draws positioned glyphs of one face and size.
-func (p *Page) Glyphs(face *text.Face, size float64, c Color, glyphs []PlacedGlyph) {
+// Glyphs draws positioned glyphs of one face and size. skew shears the
+// glyphs horizontally (x += skew·y) for a synthetic oblique; 0 draws them
+// upright.
+func (p *Page) Glyphs(face *text.Face, size float64, c Color, glyphs []PlacedGlyph, skew float64) {
 	if len(glyphs) == 0 || size <= 0 {
 		return
 	}
@@ -299,7 +301,7 @@ func (p *Page) Glyphs(face *text.Face, size float64, c Color, glyphs []PlacedGly
 		// One TJ array per baseline run.
 		y := glyphs[i].Y
 		x0 := glyphs[i].X
-		fmt.Fprintf(&p.buf, "1 0 0 -1 %s %s Tm [", num(x0), num(y))
+		fmt.Fprintf(&p.buf, "1 0 %s -1 %s %s Tm [", num(skew), num(x0), num(y))
 		pen := x0
 		var pending []uint32
 		flush := func() {

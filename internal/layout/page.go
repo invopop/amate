@@ -30,7 +30,7 @@ func Layout(doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLo
 	d.cw = ps.Width - ps.Margin[css.Left] - ps.Margin[css.Right]
 	d.ch = ps.Height - ps.Margin[css.Top] - ps.Margin[css.Bottom]
 	pg := &pager{ch: d.ch}
-	P := &margins{}
+	P := &margins{truncate: true}
 	fl := &floatCtx{}
 	rootFrag := d.layoutBlockBox(root, 0, 0, d.cw, d.ch, true, fl, pg, P, layoutOpts{forceW: -1, forceH: -1})
 	bottom := rootFrag.Y + rootFrag.H

@@ -190,6 +190,7 @@ func (d *Doc) columnWidths(t *Box, g *tableGrid, cbW float64, tableContentW floa
 		sumMin += c.min
 		sumMax += c.max
 	}
+	sumMax = percentMax(cols, sumMax, spacingTotal)
 	// Table width.
 	var W float64
 	if haveWidth {
@@ -326,6 +327,38 @@ func (d *Doc) columnWidths(t *Box, g *tableGrid, cbW float64, tableContentW floa
 	}
 	tableDebug(cols, W)
 	return cols, W
+}
+
+// percentMax widens a table's max-content width so that every column
+// with a percentage width gets its content at that share, and the other
+// columns share the rest (CSS Tables 3 §4.2 and what browsers do). It is
+// why the `width: 1%` trick on the last column of an auto-width table
+// stretches the table to its container while keeping that column tight.
+// The max-content only grows this way when the table is laid out against
+// its containing block; a shrink-to-fit container (inline-block, float)
+// sizes the table on its plain content widths, as the reference does.
+func percentMax(cols []column, sumMax, spacing float64) float64 {
+	totalPct, nonPct := 0.0, 0.0
+	for _, c := range cols {
+		if c.pct > 0 {
+			totalPct += c.pct
+		} else {
+			nonPct += c.max
+		}
+	}
+	if totalPct <= 0 {
+		return sumMax
+	}
+	w := sumMax
+	if totalPct < 100 {
+		w = maxf(w, spacing+nonPct*100/(100-totalPct))
+	}
+	for _, c := range cols {
+		if c.pct > 0 {
+			w = maxf(w, spacing+c.max*100/minf(c.pct, 100))
+		}
+	}
+	return w
 }
 
 // layoutTable lays out a table box.

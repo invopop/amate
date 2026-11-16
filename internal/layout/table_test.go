@@ -1,0 +1,53 @@
+package layout
+
+import (
+	"testing"
+)
+
+const tableCSS = `<style>
+body { margin: 0; font-family: "Liberation Sans"; font-size: 10pt }
+table { border-collapse: collapse } td { padding: 0 }
+.w { width: 400pt }
+</style>`
+
+// cellText returns the width of the first text fragment in the cell with
+// the given id.
+func cellText(t *testing.T, r *Result, id string) float64 {
+	t.Helper()
+	tf := textOf(byID(t, r, id))
+	if tf == nil {
+		t.Fatalf("#%s has no text", id)
+	}
+	return tf.Text.Width
+}
+
+// TestPercentColumnsStretchTable pins the measured handling of percentage
+// column widths in auto-width tables: a `width: 1%` column makes the table
+// fill its containing block, a 30% column sizes the table so the column
+// gets 30% of it, and neither applies inside a shrink-to-fit container.
+func TestPercentColumnsStretchTable(t *testing.T) {
+	r := layoutHTML(t, tableCSS+
+		`<div class="w"><table id="a" style="margin-left:auto;margin-right:0"><tr><td id="a1">Total</td><td style="width:1%">€1</td></tr></table></div>`+
+		`<div class="w"><table id="b"><tr><td id="b1">AAAA</td><td id="b2" style="width:30%">BB</td></tr></table></div>`+
+		`<div class="w"><span style="display:inline-block"><table id="c"><tr><td id="c1">Total</td><td id="c2" style="width:1%">€1</td></tr></table></span></div>`)
+
+	a := byID(t, r, "a")
+	if !near(a.W, 400) || !near(a.X, 0) {
+		t.Errorf("1%% column: table x=%.2f w=%.2f, want the full 400pt container", a.X, a.W)
+	}
+
+	b := byID(t, r, "b")
+	wA, wB := cellText(t, r, "b1"), cellText(t, r, "b2")
+	want := wA * 100 / 70
+	if alt := wB * 100 / 30; alt > want {
+		want = alt
+	}
+	if !near(b.W, want) {
+		t.Errorf("30%% column: table w=%.2f, want %.2f (max of %.2f/0.7 and %.2f/0.3)", b.W, want, wA, wB)
+	}
+
+	c := byID(t, r, "c")
+	if want := cellText(t, r, "c1") + cellText(t, r, "c2"); !near(c.W, want) {
+		t.Errorf("inline-block: table w=%.2f, want its content width %.2f", c.W, want)
+	}
+}

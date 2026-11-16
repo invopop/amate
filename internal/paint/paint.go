@@ -295,6 +295,10 @@ func tableOf(b *layout.Box) *layout.Box {
 	return nil
 }
 
+// syntheticSlant is the horizontal shear applied to an upright face that
+// has to stand in for an italic one: x' = x + 0.2·y, about 11°.
+const syntheticSlant = 0.2
+
 func (pt *Painter) text(f *layout.Fragment) {
 	tf := f.Text
 	baseY := f.Y + tf.Baseline
@@ -308,7 +312,12 @@ func (pt *Painter) text(f *layout.Fragment) {
 		for i, pg := range g.Glyphs {
 			placed[i] = pdf.PlacedGlyph{GID: pg.GID, X: f.X + pg.X, Y: baseY + pg.Y, Text: pg.Text}
 		}
-		pt.page.Glyphs(g.Face, tf.Size, col(tf.Color), placed)
+		skew := 0.0
+		if tf.Italic && g.Face.Style == css.FontNormal {
+			// No italic face: slant the upright one (synthetic oblique).
+			skew = syntheticSlant
+		}
+		pt.page.Glyphs(g.Face, tf.Size, col(tf.Color), placed, skew)
 	}
 	if tf.Decoration != 0 && tf.Face != nil {
 		m := tf.Face.Metrics(tf.Size)
