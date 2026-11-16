@@ -114,6 +114,38 @@ production renderer image and is mirrored in the code noted.
 - **`font-style: italic` without an italic face is synthesised** by
   shearing the upright face with a text matrix of `1 0 0.2 1`
   (`paint.syntheticSlant`).
+- **Media queries are evaluated for the page** (`css.MediaFor`): type
+  `print` or `all`; `width`/`height` features (including the range
+  syntax) measure the page box in CSS px; `orientation` follows;
+  `prefers-color-scheme: light` is true and `dark` false; resolution
+  features are true; hover and pointer features and anything unknown are
+  false. Sheets are parsed for A4 first and again when `@page` sets
+  another size.
+- **Each inline element child of a flex container is a flex item**; only
+  runs of text share an anonymous item and whitespace between items is
+  dropped (`blockifyFlexItems`). `<span>` pairs under
+  `justify-content: space-between` spread as expected.
+- **Replaced elements with percentage widths** contribute zero to
+  min-content and their natural width (under a fixed `max-width`) to
+  max-content (`intrinsic`): a `width: 100%; max-width: 300px` logo sizes
+  its auto table column, a `max-width: 100%` logo does not widen its flex
+  column.
+- **Only the first `<thead>` and `<tfoot>` are header and footer**; later
+  ones stay in place as row groups (CSS 2.1 §17.2.1), which is where a
+  second `<thead>` holding the totals goes.
+- Generated content with `display: table` (the classic clearfix) is an
+  empty block that honours `clear`; `width: max-content | min-content |
+  fit-content` and `height: fit-content` size on the intrinsic widths.
+
+## Resources
+
+`Options.Fetch` serves http(s) URLs and `Options.Base` resolves relative
+references: a directory (the CLI passes the input file's directory or the
+job directory) or an http(s) URL. Without a Base, local files are refused,
+so a document rendered by a service can only reach `data:` and http(s)
+URLs. `<link rel=stylesheet>`, `@import` (top level, nested to depth 8,
+media evaluated), `@font-face` sources and images all go through the same
+memoised loader.
 
 ## Evaluation
 

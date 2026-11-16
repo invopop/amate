@@ -244,6 +244,21 @@ func (d *Doc) usedWidth(b *Box, e *edges, cbW float64, o layoutOpts) float64 {
 		return o.forceW
 	}
 	cw := contentWidth(st, e, cbW)
+	if cw < 0 && (st.Width.K == css.MaxContent || st.Width.K == css.MinContent || st.Width.K == css.FitContent) {
+		// Content-based width keywords size the box on its intrinsic
+		// widths and then behave like a specified width (auto margins
+		// can centre or push it).
+		mn, mx := d.intrinsic(b)
+		switch st.Width.K {
+		case css.MaxContent:
+			cw = mx - bp
+		case css.MinContent:
+			cw = mn - bp
+		default:
+			cw = minf(maxf(mn-bp, cbW-e.horizontal()), mx-bp)
+		}
+		cw = maxf(cw, 0)
+	}
 	if cw < 0 && o.shrink {
 		mn, mx := d.intrinsic(b)
 		availC := o.avail - e.horizontal()

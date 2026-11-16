@@ -205,12 +205,10 @@ func kindFor(d css.Display) BoxKind {
 
 // children appends the ::before box, child boxes and the ::after box.
 func (b *builder) children(n *html.Node, box *Box) {
-	if ps := b.res.Pseudo(n, "before"); ps != nil {
-		pb := &Box{Node: n, Style: ps, Pseudo: "before", Kind: kindFor(ps.Display)}
-		if pb.Kind == InlineBox || pb.Kind == BlockBox {
-			b.generated(pb, ps.Content, ps)
-			box.add(pb)
-		}
+	if ps := b.res.Pseudo(n, "before"); ps != nil && ps.Display != css.DisplayNone {
+		pb := &Box{Node: n, Style: ps, Pseudo: "before", Kind: pseudoKind(ps.Display)}
+		b.generated(pb, ps.Content, ps)
+		box.add(pb)
 	}
 	if box.Style.Display == css.DisplayListItem {
 		marker := &Box{Node: n, Style: markerStyle(box.Style), Kind: InlineBox, Marker: true, Pseudo: "marker"}
@@ -232,13 +230,22 @@ func (b *builder) children(n *html.Node, box *Box) {
 			box.add(&Box{Kind: TextBox, Text: []rune(c.Data), Style: box.Style, Node: c})
 		}
 	}
-	if ps := b.res.Pseudo(n, "after"); ps != nil {
-		pb := &Box{Node: n, Style: ps, Pseudo: "after", Kind: kindFor(ps.Display)}
-		if pb.Kind == InlineBox || pb.Kind == BlockBox {
-			b.generated(pb, ps.Content, ps)
-			box.add(pb)
-		}
+	if ps := b.res.Pseudo(n, "after"); ps != nil && ps.Display != css.DisplayNone {
+		pb := &Box{Node: n, Style: ps, Pseudo: "after", Kind: pseudoKind(ps.Display)}
+		b.generated(pb, ps.Content, ps)
+		box.add(pb)
 	}
+}
+
+// pseudoKind picks the box kind of generated content: inline stays
+// inline, everything else (block, and the `display: table` of the
+// classic clearfix, which has no rows to be a table) is a block that
+// still honours `clear`.
+func pseudoKind(d css.Display) BoxKind {
+	if kindFor(d) == InlineBox {
+		return InlineBox
+	}
+	return BlockBox
 }
 
 // generated fills a box from a content list. Counters are resolved later
@@ -458,8 +465,17 @@ func blockifyFlexItems(b *Box) {
 	}
 	for _, c := range b.Children {
 		switch c.Kind {
-		case TextBox, InlineBox, LineBreakBox:
+		case TextBox:
 			run = append(run, c)
+		case LineBreakBox:
+			// A <br> between flex items separates nothing.
+			flush()
+		case InlineBox:
+			// Each inline element child is a flex item of its own; only
+			// contiguous text runs share an anonymous item (Flexbox §4).
+			flush()
+			c.Kind = BlockBox
+			out = append(out, c)
 		case AtomicInlineBox:
 			flush()
 			c.Kind = blockKindOf(c)

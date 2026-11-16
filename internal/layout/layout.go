@@ -202,7 +202,8 @@ func clampWidth(st *css.Style, e *edges, w, cbW float64) float64 {
 
 // contentHeight resolves a specified height, or -1 for auto.
 func contentHeight(st *css.Style, e *edges, cbH float64, cbHKnown bool) float64 {
-	if st.Height.IsAuto() {
+	if st.Height.IsAuto() || st.Height.K == css.MaxContent || st.Height.K == css.MinContent || st.Height.K == css.FitContent {
+		// Content-based keywords on height are the content height.
 		return -1
 	}
 	if st.Height.K == css.Percent && !cbHKnown {
@@ -312,6 +313,19 @@ func (d *Doc) intrinsic(b *Box) (minW, maxW float64) {
 		if b.Image != nil {
 			w, _ := d.replacedSize(b, -1, false, 0)
 			cmin, cmax = w, w
+			if st.MaxWidth.K == css.Length && cmax > st.MaxWidth.V {
+				cmax = st.MaxWidth.V
+			}
+			if st.Width.K == css.Percent || st.MaxWidth.K == css.Percent {
+				// A percentage width or max-width resolves against the
+				// box being sized, so it counts as zero for min-content
+				// (CSS Sizing 3 §5.2.1) while max-content keeps the natural
+				// width under a fixed max-width (measured: that is what
+				// lets a `width: 100%; max-width: 300px` logo size its
+				// table column, and what keeps a `max-width: 100%` logo
+				// from widening its flex column).
+				cmin = 0
+			}
 		} else {
 			// An inline-block with block children (a table, say) sizes
 			// like a block; one with inline content like a line.

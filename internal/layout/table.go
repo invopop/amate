@@ -30,14 +30,23 @@ func buildGrid(t *Box) *tableGrid {
 		if grp.Kind != TableRowGroupBox {
 			continue
 		}
+		// Only the first header and the first footer group are moved to
+		// the table's top and bottom; any further ones stay in place as
+		// ordinary row groups (CSS 2.1 §17.2.1), which is how a second
+		// <thead> holding the totals ends up after the line items.
 		switch grp.Style.Display {
 		case css.DisplayTableHeaderGroup:
-			head = append(head, grp)
+			if len(head) == 0 {
+				head = append(head, grp)
+				continue
+			}
 		case css.DisplayTableFooterGroup:
-			foot = append(foot, grp)
-		default:
-			body = append(body, grp)
+			if len(foot) == 0 {
+				foot = append(foot, grp)
+				continue
+			}
 		}
+		body = append(body, grp)
 	}
 	add := func(groups []*Box) int {
 		n := 0

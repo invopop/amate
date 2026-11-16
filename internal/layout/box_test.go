@@ -57,6 +57,47 @@ func buildFor(t *testing.T, path string) (*Box, map[string]*Box) {
 	return BuildTree(doc, res, nil)
 }
 
+// TestFlexInlineChildrenAreItems pins the measured flex item formation:
+// each inline element child is an item of its own, a text run gets an
+// anonymous item, and whitespace between them is dropped.
+func TestFlexInlineChildrenAreItems(t *testing.T) {
+	r := layoutHTML(t, `<style>body{margin:0;font-family:"Liberation Sans";font-size:10pt;line-height:12pt}
+.r{display:flex;justify-content:space-between;width:300pt}</style>`+
+		`<div class="r" id="a"><span>L1</span><span id="r1">R1</span></div>`+
+		`<div class="r" id="b">T2 text<span id="r2">R2</span></div>`+
+		`<div class="r" id="c"><span id="l3">L3</span> <span id="m3">M3</span> <span id="r3">R3</span></div>`)
+	for _, c := range []struct {
+		id   string
+		want float64 // right edge of the item
+	}{{"r1", 300}, {"r2", 300}} {
+		f := byID(t, r, c.id)
+		if !near(f.X+f.W, c.want) {
+			t.Errorf("#%s right edge %.2f, want %.2f (space-between)", c.id, f.X+f.W, c.want)
+		}
+	}
+	if len(byID(t, r, "a").Children) != 2 || len(byID(t, r, "b").Children) != 2 || len(byID(t, r, "c").Children) != 3 {
+		t.Errorf("item counts: a=%d b=%d c=%d, want 2 2 3", len(byID(t, r, "a").Children), len(byID(t, r, "b").Children), len(byID(t, r, "c").Children))
+	}
+	l, m, rr := byID(t, r, "l3"), byID(t, r, "m3"), byID(t, r, "r3")
+	if gap := (300 - l.W - m.W - rr.W) / 2; !near(m.X, l.W+gap) {
+		t.Errorf("middle item at %.2f, want %.2f (equal gaps, whitespace dropped)", m.X, l.W+gap)
+	}
+}
+
+// TestClearfixPseudo checks that a `::after { display: table; clear:
+// both }` clearfix contains the floats like the `display: block` one.
+func TestClearfixPseudo(t *testing.T) {
+	r := layoutHTML(t, `<style>body{margin:0;font-family:"Liberation Sans";font-size:10pt;line-height:12pt}
+.row:after{content:" ";display:table;clear:both} .col{float:left;width:50%;height:40pt}</style>`+
+		`<div id="w"><div class="row"><div class="col">A</div><div class="col">B</div></div></div><div id="p">after</div>`)
+	if w := byID(t, r, "w"); !near(w.H, 40) {
+		t.Errorf("wrapper height %.2f, want 40 (clearfix contains the floats)", w.H)
+	}
+	if p := byID(t, r, "p"); !near(p.Y, 40) {
+		t.Errorf("following paragraph at %.2f, want 40", p.Y)
+	}
+}
+
 // TestBuildTreeRunningFooter checks that the position: running(footer)
 // element of a gobl.html invoice is lifted out of the flow into the
 // running map, which the page margin boxes draw from.

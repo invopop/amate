@@ -1,6 +1,10 @@
 package layout
 
 import (
+	"bytes"
+	"encoding/base64"
+	"image"
+	"image/png"
 	"strings"
 	"testing"
 
@@ -30,7 +34,25 @@ func layoutHTML(t *testing.T, src string) *Result {
 		}
 	}
 	res := css.NewResolver(doc, sheets...)
-	return Layout(doc, res, text.NewFonts(text.Options{}), nil, "")
+	return Layout(doc, res, text.NewFonts(text.Options{}), testImages, "")
+}
+
+// testImages decodes base64 data: URLs, enough for tests that need an
+// image with a natural size.
+func testImages(src string) *Image {
+	i := strings.IndexByte(src, ',')
+	if !strings.HasPrefix(src, "data:") || i < 0 {
+		return nil
+	}
+	data, err := base64.StdEncoding.DecodeString(src[i+1:])
+	if err != nil {
+		return nil
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil
+	}
+	return &Image{Data: data, MIME: "image/png", W: float64(cfg.Width) * 0.75, H: float64(cfg.Height) * 0.75}
 }
 
 // findFrag returns the first fragment (depth first) satisfying pred,
@@ -99,3 +121,36 @@ func textOf(f *Fragment) *Fragment {
 }
 
 func near(a, b float64) bool { return a-b < 0.05 && b-a < 0.05 }
+
+// TestReplacedPercentIntrinsic pins the intrinsic contributions of images
+// with percentage sizes: zero min-content, natural width under a fixed
+// max-width for max-content. A 40×20 image is given inline.
+func TestReplacedPercentIntrinsic(t *testing.T) {
+	src := pngDataURL(40, 20)
+	r := layoutHTML(t, `<style>body{margin:0;font-family:"Liberation Sans";font-size:10pt} table{border-collapse:collapse} td{padding:0}</style>`+
+		`<div style="width:400pt"><table><tr><td><img id="a" src="`+src+`" style="width:100%;max-width:20px"></td><td id="t1">Invoice</td></tr></table></div>`+
+		`<div style="width:400pt;display:flex"><div id="f" style="flex:1"><img id="g" src="`+src+`" style="max-width:100%"></div><div style="flex:1">x</div></div>`+
+		`<div style="width:400pt;display:flex"><div id="h" style="flex:1"><img src="`+src+`" style="width:600px"></div><div style="flex:1">x</div></div>`)
+	a := byID(t, r, "a")
+	if !near(a.W, 15) {
+		t.Errorf("percentage-width image in an auto column: w=%.2f, want 15 (the 20px max-width)", a.W)
+	}
+	if g := byID(t, r, "g"); !near(g.W, 30) {
+		t.Errorf("image natural width %.2f, want 30 (40px): the test image did not load", g.W)
+	}
+	if f := byID(t, r, "f"); !near(f.W, 200) {
+		t.Errorf("flex column with a max-width:100%% image: w=%.2f, want 200 (image adds no minimum)", f.W)
+	}
+	if h := byID(t, r, "h"); !near(h.W, 450) {
+		t.Errorf("flex column with a 600px image: w=%.2f, want 450 (a fixed width is a minimum)", h.W)
+	}
+}
+
+// pngDataURL encodes a blank PNG of the given pixel size as a data: URL.
+func pngDataURL(w, h int) string {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, w, h))); err != nil {
+		panic(err)
+	}
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+}

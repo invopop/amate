@@ -1132,15 +1132,13 @@ func (d *Doc) inlineContentIntrinsic(b *Box) (float64, float64) {
 			lineTrim = lineW
 			segW += it.edge
 		case itemAtomic:
-			// An inline-block contributes its own min/max content (plus
-			// margins), not the width it was laid out at.
-			amin, amax := it.w, it.w
-			if it.box.Image == nil {
-				e := resolveEdges(it.box.Style, 0)
-				m := e.margin[css.Left] + e.margin[css.Right]
-				imin, imax := d.intrinsic(it.box)
-				amin, amax = imin+m, imax+m
-			}
+			// An atomic inline contributes its own min/max content (plus
+			// margins), not the width it was laid out at: an inline-block
+			// its content widths, an image its natural size.
+			e := resolveEdges(it.box.Style, 0)
+			m := e.margin[css.Left] + e.margin[css.Right]
+			imin, imax := d.intrinsic(it.box)
+			amin, amax := imin+m, imax+m
 			lineW += amax
 			lineTrim = lineW
 			segW += amin

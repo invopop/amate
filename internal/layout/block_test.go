@@ -27,6 +27,26 @@ func TestFirstPageTopMarginTruncated(t *testing.T) {
 	}
 }
 
+// TestWidthKeywords checks the content-based width keywords and that auto
+// margins then position the box like a specified width would.
+func TestWidthKeywords(t *testing.T) {
+	r := layoutHTML(t, `<style>body{margin:0;font-family:"Liberation Sans";font-size:10pt;line-height:12pt;width:300pt}</style>`+
+		`<div id="a" style="width:max-content;margin-left:auto">Total</div>`+
+		`<div id="b" style="width:fit-content">Total</div>`+
+		`<div id="c" style="height:fit-content">Total</div>`)
+	a, b, c := byID(t, r, "a"), byID(t, r, "b"), byID(t, r, "c")
+	w := textOf(a).Text.Width
+	if !near(a.W, w) || !near(a.X+a.W, 300) {
+		t.Errorf("max-content: x=%.2f w=%.2f, want w=%.2f against the right edge", a.X, a.W, w)
+	}
+	if !near(b.W, w) {
+		t.Errorf("fit-content: w=%.2f, want %.2f", b.W, w)
+	}
+	if !near(c.H, 12) {
+		t.Errorf("height: fit-content gives %.2f, want the content height 12", c.H)
+	}
+}
+
 // TestRunningElementFloatsOverflow pins the measured rule that floats do
 // not extend a running element's auto height: the footer keeps the height
 // of its lines and padding, and the float hangs out of it.

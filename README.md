@@ -22,6 +22,12 @@ Median word drift against the reference is 0.06 pt and median ink
 difference 1.5%. The harness and the reference corpus hold customer
 documents, so they live outside this repository.
 
+Ten public invoice, receipt and article templates that gobl.html never
+produced (Sparksuite, Anvil, Bootstrap 3 and 5, receipt-templates, Tufte CSS,
+github-markdown-css) render legibly too; CSS grid, `box-shadow`, gradient
+backgrounds, `transform` outside SVG, `position: fixed`, emoji and form
+controls are the gaps they show.
+
 Not done yet: the multipage header/footer templates gobl.html implements
 with the renderer's JavaScript API, full PDF/A-3a semantic tagging (the
 structure tree is one paragraph per line), and the pdf.go integration. See
@@ -44,6 +50,11 @@ out, err := merino.Render(ctx, htmlBytes, merino.Options{
 stylesheets, images); the default client declares a Firefox-like user agent
 so that Google Fonts serves the same woff2 subsets the production renderer
 gets. Fetched fonts are cached under `Options.CacheDir`.
+
+`Options.Base` resolves relative references (stylesheets, `@import`, fonts,
+images) against a local directory or an http(s) URL; the CLI sets it to the
+input's directory. Without it a document can only reach `data:` and http(s)
+URLs, which is the right default for a service.
 
 CLI:
 

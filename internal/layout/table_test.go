@@ -21,6 +21,17 @@ func cellText(t *testing.T, r *Result, id string) float64 {
 	return tf.Text.Width
 }
 
+// TestSecondHeaderGroupStaysInPlace checks that only the first <thead> is
+// hoisted to the top: a second one (a totals row after the body) keeps
+// its place.
+func TestSecondHeaderGroupStaysInPlace(t *testing.T) {
+	r := layoutHTML(t, tableCSS+`<table><thead><tr><td id="h">Head</td></tr></thead><tbody><tr><td id="b">Body</td></tr></tbody><thead><tr><td id="t">Total</td></tr></thead></table>`)
+	h, b, tt := byID(t, r, "h"), byID(t, r, "b"), byID(t, r, "t")
+	if !(h.Y < b.Y && b.Y < tt.Y) {
+		t.Errorf("rows at head=%.1f body=%.1f total=%.1f, want head < body < total", h.Y, b.Y, tt.Y)
+	}
+}
+
 // TestPercentColumnsStretchTable pins the measured handling of percentage
 // column widths in auto-width tables: a `width: 1%` column makes the table
 // fill its containing block, a 30% column sizes the table so the column

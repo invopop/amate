@@ -123,36 +123,44 @@ type Stylesheet struct {
 	Rules     []Rule
 	Pages     []PageRule
 	FontFaces []FontFace
+	// Imports lists the @import targets whose media applies, in order;
+	// their rules precede this sheet's in the cascade.
+	Imports []string
 }
 
-// Media decides whether an @media prelude applies. Nil means print.
+// Media decides whether an @media prelude applies. Nil means PrintMedia.
 type Media func(query string) bool
 
-// PrintMedia accepts print and all, rejects screen; features are ignored.
-func PrintMedia(query string) bool {
-	for _, q := range strings.Split(query, ",") {
-		q = strings.ToLower(strings.TrimSpace(q))
-		words := strings.Fields(q)
-		neg := false
-		typ := "all"
-		for _, w := range words {
-			switch w {
-			case "not":
-				neg = !neg
-			case "only", "and":
-			case "print", "screen", "all", "speech":
-				typ = w
+// parseImport splits an @import prelude into its URL and media query.
+func parseImport(prelude string) (url, media string) {
+	p := strings.TrimSpace(prelude)
+	switch {
+	case strings.HasPrefix(strings.ToLower(p), "url("):
+		end := strings.IndexByte(p, ')')
+		if end < 0 {
+			return "", ""
+		}
+		url = strings.Trim(strings.TrimSpace(p[4:end]), `"'`)
+		media = strings.TrimSpace(p[end+1:])
+	case len(p) > 1 && (p[0] == '"' || p[0] == '\''):
+		end := strings.IndexByte(p[1:], p[0])
+		if end < 0 {
+			return "", ""
+		}
+		url = p[1 : 1+end]
+		media = strings.TrimSpace(p[2+end:])
+	}
+	// supports() and layer() conditions are not evaluated: drop them.
+	for _, cond := range []string{"supports(", "layer(", "layer"} {
+		if strings.HasPrefix(strings.ToLower(media), cond) {
+			if i := strings.IndexByte(media, ')'); i >= 0 && strings.HasSuffix(cond, "(") {
+				media = strings.TrimSpace(media[i+1:])
+			} else {
+				media = strings.TrimSpace(strings.TrimPrefix(media, cond))
 			}
 		}
-		ok := typ == "print" || typ == "all"
-		if neg {
-			ok = !ok
-		}
-		if ok {
-			return true
-		}
 	}
-	return false
+	return url, media
 }
 
 // Parse parses a stylesheet. Rules in rejected @media blocks are dropped.
@@ -296,7 +304,16 @@ func (st *parser) run(p *tcss.Parser) error {
 				"left-top", "left-middle", "left-bottom", "right-top", "right-middle", "right-bottom":
 				f.kind = "marginbox"
 				f.box = name
-			case "import", "charset", "namespace":
+			case "import":
+				f.accept = false
+				// Only top-level imports count (CSS requires them before
+				// any other rule; one nested in a block is invalid).
+				if len(st.stack) == 0 {
+					if u, m := parseImport(prelude); u != "" && (m == "" || st.media(m)) {
+						st.sheet.Imports = append(st.sheet.Imports, u)
+					}
+				}
+			case "charset", "namespace":
 				f.accept = false
 			}
 			if gt == tcss.AtRuleGrammar {

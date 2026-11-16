@@ -63,6 +63,7 @@ func main() {
 		fail(err)
 	}
 	if st.IsDir() {
+		opts.Base = in
 		src, err = os.ReadFile(filepath.Join(in, "data.html"))
 		if err != nil {
 			fail(err)
@@ -91,6 +92,7 @@ func main() {
 			}
 		}
 	} else {
+		opts.Base = filepath.Dir(in)
 		src, err = os.ReadFile(in)
 		if err != nil {
 			fail(err)

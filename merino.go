@@ -6,16 +6,20 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/gif"  // decoders for <img> sources
 	_ "image/jpeg" // decoders for <img> sources
 	_ "image/png"  // decoders for <img> sources
 	"io"
+	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/net/html"
@@ -48,6 +52,11 @@ type Options struct {
 	// Fetch retrieves http(s) resources (fonts, stylesheets, images). Nil
 	// uses an HTTP client with a 20 s timeout per request.
 	Fetch Fetcher
+	// Base resolves relative references in the document (stylesheets,
+	// fonts, images): a local directory, or an http(s) URL to fetch them
+	// from. Empty refuses local files, so a document can only reach data:
+	// and http(s) URLs.
+	Base string
 	// CacheDir caches fetched fonts across runs. Empty uses the user cache.
 	CacheDir string
 	// SystemFonts allows falling back to fonts installed on the machine.
@@ -74,7 +83,7 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 	if o.Fetch == nil {
 		o.Fetch = defaultFetch
 	}
-	fetch := func(u string) ([]byte, error) { return o.Fetch(ctx, u) }
+	load := o.loader(ctx)
 	if o.CacheDir == "" {
 		if dir, err := os.UserCacheDir(); err == nil {
 			o.CacheDir = filepath.Join(dir, "merino")
@@ -86,11 +95,17 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 		}
 	}
 
-	sheets, title, lang := collectSheets(doc, fetch)
+	// Media queries measure the page, which the stylesheets themselves
+	// set: evaluate them for A4 first and again when @page says otherwise.
+	sheets, title, lang := collectSheets(doc, load, css.PrintMedia)
 	res := css.NewResolver(doc, sheets...)
+	if ps := res.Page(); ps != nil && (math.Abs(ps.Width-a4WidthPt) > 1 || math.Abs(ps.Height-a4HeightPt) > 1) {
+		sheets, _, _ = collectSheets(doc, load, css.MediaFor(ps.Width*96/72, ps.Height*96/72))
+		res = css.NewResolver(doc, sheets...)
+	}
 
 	// Fonts.
-	fonts := text.NewFonts(text.Options{CacheDir: o.CacheDir, Fetch: fetch, SystemFonts: o.SystemFonts})
+	fonts := text.NewFonts(text.Options{CacheDir: o.CacheDir, Fetch: load, SystemFonts: o.SystemFonts})
 	for _, ff := range res.FontFaces() {
 		if err := fonts.AddFontFace(ff, ""); err != nil {
 			dbg("font: %v\n", err)
@@ -103,7 +118,7 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 		if img, ok := cache[srcURL]; ok {
 			return img
 		}
-		img := loadImage(srcURL, fetch)
+		img := loadImage(srcURL, load)
 		cache[srcURL] = img
 		return img
 	}
@@ -158,7 +173,29 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 // collectSheets gathers the document's stylesheets in order (<style>
 // blocks and <link rel=stylesheet>, print media only) along with its
 // title and language.
-func collectSheets(doc *html.Node, fetch func(string) ([]byte, error)) (sheets []*css.Stylesheet, title, lang string) {
+// collectSheets gathers the document's stylesheets in cascade order:
+// <style> contents and <link rel=stylesheet> targets whose media applies,
+// each preceded by its @import targets (loaded through load, nested up to
+// a fixed depth, never twice). It also picks up the title and language.
+func collectSheets(doc *html.Node, load func(string) ([]byte, error), media css.Media) (sheets []*css.Stylesheet, title, lang string) {
+	seen := map[string]bool{}
+	var add func(data []byte, depth int)
+	add = func(data []byte, depth int) {
+		sh, err := css.Parse(data, media)
+		if err != nil {
+			return
+		}
+		for _, imp := range sh.Imports {
+			if depth >= 8 || seen[imp] {
+				continue
+			}
+			seen[imp] = true
+			if b, err := load(imp); err == nil {
+				add(b, depth+1)
+			}
+		}
+		sheets = append(sheets, sh)
+	}
 	var walk func(n *html.Node)
 	walk = func(n *html.Node) {
 		if n.Type == html.ElementNode {
@@ -170,27 +207,23 @@ func collectSheets(doc *html.Node, fetch func(string) ([]byte, error)) (sheets [
 					title = strings.TrimSpace(n.FirstChild.Data)
 				}
 			case "style":
-				if media := attr(n, "media"); media != "" && !css.PrintMedia(media) {
+				if m := attr(n, "media"); m != "" && !media(m) {
 					break
 				}
 				var sb strings.Builder
 				for c := n.FirstChild; c != nil; c = c.NextSibling {
 					sb.WriteString(c.Data)
 				}
-				if sh, err := css.Parse([]byte(sb.String()), nil); err == nil {
-					sheets = append(sheets, sh)
-				}
+				add([]byte(sb.String()), 0)
 			case "link":
 				if !strings.Contains(strings.ToLower(attr(n, "rel")), "stylesheet") {
 					break
 				}
-				if media := attr(n, "media"); media != "" && !css.PrintMedia(media) {
+				if m := attr(n, "media"); m != "" && !media(m) {
 					break
 				}
-				if data, err := fetch(attr(n, "href")); err == nil {
-					if sh, err := css.Parse(data, nil); err == nil {
-						sheets = append(sheets, sh)
-					}
+				if data, err := load(attr(n, "href")); err == nil {
+					add(data, 0)
 				}
 			}
 		}
@@ -200,6 +233,114 @@ func collectSheets(doc *html.Node, fetch func(string) ([]byte, error)) (sheets [
 	}
 	walk(doc)
 	return sheets, title, lang
+}
+
+// A4 in points, the page the first media evaluation assumes.
+const (
+	a4WidthPt  = 595.276
+	a4HeightPt = 841.89
+)
+
+// loader returns the function that fetches one document resource and
+// memoises it for the render: data: URLs are decoded, http(s) URLs go
+// through Fetch, and other references are resolved against Base.
+func (o Options) loader(ctx context.Context) func(string) ([]byte, error) {
+	var mu sync.Mutex
+	memo := map[string][]byte{}
+	return func(ref string) ([]byte, error) {
+		ref = strings.TrimSpace(ref)
+		mu.Lock()
+		b, ok := memo[ref]
+		mu.Unlock()
+		if ok {
+			return b, nil
+		}
+		b, err := o.load(ctx, ref)
+		if err == nil {
+			mu.Lock()
+			memo[ref] = b
+			mu.Unlock()
+		}
+		return b, err
+	}
+}
+
+func (o Options) load(ctx context.Context, ref string) ([]byte, error) {
+	switch {
+	case ref == "":
+		return nil, errors.New("empty reference")
+	case strings.HasPrefix(ref, "data:"):
+		if _, b, ok := dataURL(ref); ok {
+			return b, nil
+		}
+		return nil, errors.New("malformed data: URL")
+	case isHTTP(ref):
+		return o.Fetch(ctx, ref)
+	}
+	if isHTTP(o.Base) {
+		base, err := url.Parse(o.Base)
+		if err != nil {
+			return nil, err
+		}
+		u, err := base.Parse(ref)
+		if err != nil {
+			return nil, err
+		}
+		return o.Fetch(ctx, u.String())
+	}
+	if o.Base == "" {
+		return nil, fmt.Errorf("%s: local files need Options.Base", ref)
+	}
+	p := localPath(strings.TrimPrefix(ref, "file://"))
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(o.Base, p)
+	}
+	return os.ReadFile(p)
+}
+
+func isHTTP(s string) bool {
+	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")
+}
+
+// localPath turns a reference into a file path: no query or fragment,
+// percent-escapes decoded.
+func localPath(ref string) string {
+	if i := strings.IndexAny(ref, "?#"); i >= 0 {
+		ref = ref[:i]
+	}
+	if u, err := url.PathUnescape(ref); err == nil {
+		ref = u
+	}
+	return ref
+}
+
+// dataURL decodes a data: URL into its MIME type and payload.
+func dataURL(src string) (mime string, data []byte, ok bool) {
+	i := strings.IndexByte(src, ',')
+	if i < 0 || !strings.HasPrefix(src, "data:") {
+		return "", nil, false
+	}
+	meta := src[5:i]
+	payload := src[i+1:]
+	if j := strings.IndexByte(meta, ';'); j >= 0 {
+		mime = meta[:j]
+	} else {
+		mime = meta
+	}
+	if strings.HasSuffix(meta, ";base64") {
+		b, err := base64.StdEncoding.DecodeString(payload)
+		if err != nil {
+			b, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(payload, "="))
+			if err != nil {
+				return mime, nil, false
+			}
+		}
+		return mime, b, true
+	}
+	if u, err := url.PathUnescape(payload); err == nil {
+		payload = u
+	}
+	return mime, []byte(payload), true
 }
 
 func attr(n *html.Node, key string) string {
@@ -249,47 +390,15 @@ func defaultFetch(ctx context.Context, u string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(resp.Body, 50<<20))
 }
 
-// loadImage decodes a data: URL or fetched image into a layout image.
-func loadImage(src string, fetch func(string) ([]byte, error)) *layout.Image {
-	var data []byte
+// loadImage fetches and decodes an image reference into a layout image.
+func loadImage(src string, load func(string) ([]byte, error)) *layout.Image {
 	mime := ""
-	switch {
-	case strings.HasPrefix(src, "data:"):
-		i := strings.IndexByte(src, ',')
-		if i < 0 {
-			return nil
-		}
-		meta := src[5:i]
-		payload := src[i+1:]
-		if j := strings.IndexByte(meta, ';'); j >= 0 {
-			mime = meta[:j]
-		} else {
-			mime = meta
-		}
-		if strings.HasSuffix(meta, ";base64") {
-			b, err := base64.StdEncoding.DecodeString(payload)
-			if err != nil {
-				b, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(payload, "="))
-				if err != nil {
-					return nil
-				}
-			}
-			data = b
-		} else {
-			data = []byte(payload)
-		}
-	case strings.HasPrefix(src, "http://"), strings.HasPrefix(src, "https://"):
-		b, err := fetch(src)
-		if err != nil {
-			return nil
-		}
-		data = b
-	default:
-		b, err := os.ReadFile(src)
-		if err != nil {
-			return nil
-		}
-		data = b
+	if strings.HasPrefix(src, "data:") {
+		mime, _, _ = dataURL(src)
+	}
+	data, err := load(src)
+	if err != nil || len(data) == 0 {
+		return nil
 	}
 	img := &layout.Image{Data: data, MIME: mime}
 	if strings.Contains(mime, "svg") || bytes.Contains(data[:min(len(data), 512)], []byte("<svg")) {
