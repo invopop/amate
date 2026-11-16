@@ -1,0 +1,76 @@
+# merino
+
+A paged HTML+CSS renderer in Go that produces the PDFs [pdf.go](https://github.com/invopop/pdf.go)
+sends to customers. It is a Go library and a small CLI, with no external
+processes or C dependencies, and is scoped to what
+[gobl.html](https://github.com/invopop/gobl.html) templates use: flexbox,
+tables, floats, inline text with web fonts, SVG images, `@page` with
+running footers and page counters, PDF/A-3 with embedded files.
+
+## Status
+
+Evaluated against the current production renders of the same HTML with a
+local harness that compares text, word positions, pagination, fonts and
+rasterised ink:
+
+| corpus | passing |
+|---|---|
+| gobl.html examples (129) | 128 (the one failure needs the multipage JavaScript templates) |
+| production invoices (401) | 398 |
+
+Median word drift against the reference is 0.06 pt and median ink
+difference 3.4%. The harness and the reference corpus hold customer
+documents, so they live outside this repository.
+
+Not done yet: the multipage header/footer templates gobl.html implements
+with the renderer's JavaScript API, full PDF/A-3a semantic tagging (the
+structure tree is one paragraph per line), and the pdf.go integration. See
+`DESIGN.md` for the architecture and for every reference behaviour that was
+measured and mirrored.
+
+## Usage
+
+```go
+import "github.com/invopop/merino"
+
+out, err := merino.Render(ctx, htmlBytes, merino.Options{
+	PDFProfile:  "PDF/A-3a",
+	XMP:         xmp,
+	Attachments: []merino.Attachment{{Filename: "invoice.json", Relationship: "Data", Data: envelope}},
+})
+```
+
+`Options.Fetch` receives every http(s) URL the document references (fonts,
+stylesheets, images); the default client declares a Firefox-like user agent
+so that Google Fonts serves the same woff2 subsets the production renderer
+gets. Fetched fonts are cached under `Options.CacheDir`.
+
+CLI:
+
+```
+mage build
+bin/merino [-debug] [-no-system-fonts] [-cpuprofile out.prof] <in.html> <out.pdf>
+```
+
+`-debug` dumps the fragment tree. `MERINO_FLEXDBG=1` and `MERINO_TABLEDBG=1`
+print flex and table sizing decisions.
+
+## Fonts
+
+`internal/text/fonts` bundles Liberation Sans/Serif/Mono 2.x and Noto Sans
+Arabic (both SIL Open Font License, licence texts alongside), which are the
+families the production renderer image falls back to. Document fonts come
+from `@font-face` rules; system fonts are an opt-in last resort.
+
+## Development
+
+```
+mage build   # bin/merino
+mage test    # go test -race ./...
+mage lint    # golangci-lint run
+mage check   # lint, then test
+```
+
+Needs [mage](https://magefile.org) (`go install github.com/magefile/mage@latest`),
+Go 1.26 and `github.com/go-text/typesetting` at a post-0.3.5 commit (0.3.5
+drops kerning pairs).
