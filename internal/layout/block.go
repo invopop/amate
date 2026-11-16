@@ -329,6 +329,8 @@ func (d *Doc) layoutBlockBox(b *Box, x, y, cbW, cbH float64, cbHKnown bool, fl *
 		frag = d.layoutMulticol(b, x, y, cbW, cbH, cbHKnown, pg, P, o)
 	case b.Kind == FlexBox:
 		frag = d.layoutFlex(b, x, y, cbW, cbH, cbHKnown, fl, pg, P, o)
+	case b.Kind == GridBox:
+		frag = d.layoutGrid(b, x, y, cbW, cbH, cbHKnown, pg, P, o)
 	case b.Kind == TableBox:
 		frag = d.layoutTable(b, x, y, cbW, cbH, cbHKnown, fl, pg, P, o)
 	case b.Kind == ReplacedBox:

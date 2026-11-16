@@ -303,11 +303,34 @@ reference PDF:
   lets it overflow in blocks, cells, flex items and inline-blocks
   alike).
 
+- **CSS Grid** (`internal/layout/grid.go`): `display: grid` and
+  `inline-grid`, `grid-template-columns` / `-rows` with lengths,
+  percentages, `auto`, `min-content`, `max-content`, `fr`, `minmax()`,
+  `fit-content()` and `repeat()` (counted or `auto-fill`),
+  `grid-auto-columns` / `-rows`, `grid-auto-flow` (row, with `dense`),
+  `grid-template-areas` with `grid-area`, `grid-column` / `grid-row`
+  (lines, negative lines, `span`), `gap`, `justify-items` /
+  `justify-self`, `align-items` / `align-self`, `justify-content` and
+  `align-content`. Placement follows CSS Grid §8.5; track sizing is
+  §11 simplified: content-sized tracks take their items' min- and
+  max-content, spanning items spread what they still need over the
+  content-sized tracks they span, tracks grow to their limits, flexible
+  tracks share the rest, and auto tracks stretch under `justify-content:
+  normal`. Rows are laid out from the items at their column widths and
+  move to the next page as units. `display: contents` hoists an
+  element's children into its parent.
+- **CSS Nesting** (`css.flattenNesting`): nested rules are flattened
+  before tokenizing (the tokenizer cannot read a nested rule that starts
+  with `#`, a combinator or `&`): a nested selector is combined with
+  each parent selector, `&` standing for the parent; rules nested in
+  `@media` and the like are handled inside them.
+
 Not implemented from those samples: continuous named flows
-(`flow-into`/`flow()` that pour across pages), CSS grid, MathML, the
-fonts built into the reference binary, `prince-script()`, and a column
-count that follows each page's width (`columns: 25em` on a landscape
-first page followed by portrait pages).
+(`flow-into`/`flow()` that pour across pages), MathML, the fonts built
+into the reference binary, `prince-script()`, a column count that
+follows each page's width (`columns: 25em` on a landscape first page
+followed by portrait pages), grid items whose content breaks across
+pages, column-flow auto-placement and subgrids.
 
 ## Text
 

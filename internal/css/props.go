@@ -837,7 +837,9 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		}
 	case "justify-content":
 		switch word {
-		case "flex-start", "start", "left", "normal":
+		case "normal", "stretch":
+			st.JustifyContent = JustifyNormal
+		case "flex-start", "start", "left":
 			st.JustifyContent = JustifyFlexStart
 		case "flex-end", "end", "right":
 			st.JustifyContent = JustifyFlexEnd
@@ -870,6 +872,99 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		if t.Type == TokNumber {
 			st.Order = int(t.Num)
 		}
+	case "justify-items", "justify-self":
+		if a, ok := alignWord(word); ok {
+			if name == "justify-items" {
+				st.JustifyItems = a
+			} else {
+				st.JustifySelf = a
+			}
+		}
+	case "grid-template-columns", "grid-template-rows", "grid-auto-columns", "grid-auto-rows":
+		tracks := c.parseTracks(v)
+		switch name {
+		case "grid-template-columns":
+			st.GridTemplateColumns = tracks
+		case "grid-template-rows":
+			st.GridTemplateRows = tracks
+		case "grid-auto-columns":
+			st.GridAutoColumns = tracks
+		default:
+			st.GridAutoRows = tracks
+		}
+	case "grid-template":
+		// rows / columns (the areas form is not parsed).
+		if i := indexSlash(v); i >= 0 {
+			st.GridTemplateRows = c.parseTracks(v[:i])
+			st.GridTemplateColumns = c.parseTracks(v[i+1:])
+		} else if word == "none" {
+			st.GridTemplateRows, st.GridTemplateColumns = nil, nil
+		}
+	case "grid-template-areas":
+		st.GridTemplateAreas = nil
+		for _, tk := range v {
+			if tk.Type == TokString {
+				st.GridTemplateAreas = append(st.GridTemplateAreas, strings.Fields(tk.Text))
+			}
+		}
+	case "grid-auto-flow":
+		st.GridAutoFlowColumn, st.GridAutoFlowDense = false, false
+		for _, tk := range v {
+			switch strings.ToLower(tk.Text) {
+			case "column":
+				st.GridAutoFlowColumn = true
+			case "dense":
+				st.GridAutoFlowDense = true
+			}
+		}
+	case "grid-column", "grid-row":
+		start, end := AutoLine, AutoLine
+		if i := indexSlash(v); i >= 0 {
+			start, end = parseGridLine(v[:i]), parseGridLine(v[i+1:])
+		} else {
+			start = parseGridLine(v)
+			// A single span or name applies to both ends; a number sets
+			// the start only.
+			if start.Span || start.Name != "" {
+				end = start
+			}
+		}
+		if name == "grid-column" {
+			st.GridColumnStart, st.GridColumnEnd = start, end
+		} else {
+			st.GridRowStart, st.GridRowEnd = start, end
+		}
+	case "grid-column-start":
+		st.GridColumnStart = parseGridLine(v)
+	case "grid-column-end":
+		st.GridColumnEnd = parseGridLine(v)
+	case "grid-row-start":
+		st.GridRowStart = parseGridLine(v)
+	case "grid-row-end":
+		st.GridRowEnd = parseGridLine(v)
+	case "grid-area":
+		var parts [][]Token
+		cur := []Token{}
+		for _, tk := range v {
+			if tk.Type == TokSlash {
+				parts = append(parts, cur)
+				cur = []Token{}
+				continue
+			}
+			cur = append(cur, tk)
+		}
+		parts = append(parts, cur)
+		lines := make([]GridLine, 4)
+		for i := range lines {
+			if i < len(parts) {
+				lines[i] = parseGridLine(parts[i])
+			} else if parts[0] != nil && lines[0].Name != "" {
+				lines[i] = lines[0]
+			} else {
+				lines[i] = AutoLine
+			}
+		}
+		st.GridRowStart, st.GridColumnStart, st.GridRowEnd, st.GridColumnEnd = lines[0], lines[1], lines[2], lines[3]
 	case "gap", "grid-gap":
 		var vals []Value
 		for _, tk := range v {
@@ -1354,8 +1449,14 @@ func parseDisplay(v []Token) Display {
 	switch joined {
 	case "inline":
 		return DisplayInline
-	case "block", "block flow", "flow-root", "block flow-root", "grid", "inline-grid", "contents":
+	case "block", "block flow", "flow-root", "block flow-root":
 		return DisplayBlock
+	case "grid", "block grid":
+		return DisplayGrid
+	case "inline-grid", "inline grid":
+		return DisplayInlineGrid
+	case "contents":
+		return DisplayContents
 	case "inline-block", "inline flow-root":
 		return DisplayInlineBlock
 	case "flex", "block flex":
@@ -1824,4 +1925,132 @@ func copyProp(dst, src *Style, name string) {
 	case "content":
 		dst.Content, dst.ContentSet = src.Content, src.ContentSet
 	}
+}
+
+// indexSlash finds the `/` separating two parts of a grid value.
+func indexSlash(v []Token) int {
+	for i, tk := range v {
+		if tk.Type == TokSlash {
+			return i
+		}
+	}
+	return -1
+}
+
+// parseGridLine reads a grid line: auto, an integer, `span N`, `span
+// name` or a name.
+func parseGridLine(v []Token) GridLine {
+	gl := GridLine{}
+	seen := false
+	for _, tk := range v {
+		switch {
+		case tk.Type == TokIdent && strings.EqualFold(tk.Text, "auto"):
+			return AutoLine
+		case tk.Type == TokIdent && strings.EqualFold(tk.Text, "span"):
+			gl.Span = true
+			seen = true
+		case tk.Type == TokNumber:
+			gl.N = int(tk.Num)
+			seen = true
+		case tk.Type == TokIdent:
+			gl.Name = tk.Text
+			seen = true
+		}
+	}
+	if !seen {
+		return AutoLine
+	}
+	if gl.Span && gl.N == 0 && gl.Name == "" {
+		gl.N = 1
+	}
+	return gl
+}
+
+// parseTracks reads a track list: sizes, minmax(), repeat() and
+// bracketed line names (skipped).
+func (c *ctx) parseTracks(v []Token) []GridTrack {
+	var out []GridTrack
+	for i := 0; i < len(v); i++ {
+		tk := v[i]
+		switch {
+		case tk.Type == TokFunction && strings.EqualFold(tk.Text, "repeat"):
+			args := splitArgs(tk.Args)
+			if len(args) < 2 {
+				continue
+			}
+			r := GridTrack{Tracks: c.parseTracks(args[1])}
+			if len(args[0]) > 0 && args[0][0].Type == TokNumber {
+				r.Count = int(args[0][0].Num)
+			} else if len(args[0]) > 0 {
+				w := strings.ToLower(args[0][0].Text)
+				if w == "auto-fill" || w == "auto-fit" {
+					r.AutoFill = true
+				}
+			}
+			if len(r.Tracks) > 0 && (r.Count > 0 || r.AutoFill) {
+				out = append(out, r)
+			}
+		case tk.Type == TokFunction && strings.EqualFold(tk.Text, "minmax"):
+			args := splitArgs(tk.Args)
+			if len(args) == 2 && len(args[0]) > 0 && len(args[1]) > 0 {
+				mn, ok1 := c.trackSize(args[0][0])
+				mx, ok2 := c.trackSize(args[1][0])
+				if ok1 && ok2 {
+					out = append(out, GridTrack{Min: mn, Max: mx})
+				}
+			}
+		case tk.Type == TokFunction && strings.EqualFold(tk.Text, "fit-content"):
+			if len(tk.Args) > 0 {
+				if mx, ok := c.trackSize(tk.Args[0]); ok {
+					out = append(out, GridTrack{Min: TrackSize{Kind: TrackAuto}, Max: mx})
+				}
+			}
+		case tk.Type == TokIdent && strings.EqualFold(tk.Text, "none"):
+			return nil
+		default:
+			if ts, ok := c.trackSize(tk); ok {
+				out = append(out, GridTrack{Min: ts, Max: ts})
+			}
+		}
+	}
+	return out
+}
+
+// trackSize reads one track size token.
+func (c *ctx) trackSize(tk Token) (TrackSize, bool) {
+	switch {
+	case tk.Type == TokIdent:
+		switch strings.ToLower(tk.Text) {
+		case "auto":
+			return TrackSize{Kind: TrackAuto}, true
+		case "min-content":
+			return TrackSize{Kind: TrackMinContent}, true
+		case "max-content":
+			return TrackSize{Kind: TrackMaxContent}, true
+		}
+	case tk.Type == TokDimension && strings.EqualFold(tk.Unit, "fr"):
+		return TrackSize{Kind: TrackFr, V: tk.Num}, true
+	case tk.Type == TokPercentage:
+		return TrackSize{Kind: TrackPercent, V: tk.Num}, true
+	default:
+		if val, ok := c.length(tk, false); ok && val.K == Length {
+			return TrackSize{Kind: TrackLength, V: val.V}, true
+		}
+	}
+	return TrackSize{}, false
+}
+
+// splitArgs splits a function's arguments at commas.
+func splitArgs(args []Token) [][]Token {
+	var out [][]Token
+	cur := []Token{}
+	for _, a := range args {
+		if a.Type == TokComma {
+			out = append(out, cur)
+			cur = []Token{}
+			continue
+		}
+		cur = append(cur, a)
+	}
+	return append(out, cur)
 }

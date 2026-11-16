@@ -265,6 +265,8 @@ func blockify(d Display) Display {
 		return DisplayBlock
 	case DisplayInlineFlex:
 		return DisplayFlex
+	case DisplayInlineGrid:
+		return DisplayGrid
 	case DisplayInlineTable:
 		return DisplayTable
 	}

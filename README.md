@@ -35,9 +35,10 @@ column footnotes), hyphenation (bundled patterns for seven languages),
 page-side layout (`float: outside`, `margin-outside`), top floats that
 push content down, synthesised small caps, CSS counter scoping, SVG text
 and justification that shrinks spaces as the reference does, static
-named flows, transforms on boxes, printer's marks, leaders and column
-rules. Continuous named flows, CSS grid, `box-shadow`, gradients, emoji
-and form controls are the gaps that remain; `DESIGN.md` lists them.
+named flows, transforms on boxes, printer's marks, leaders, column
+rules, CSS grid and CSS nesting. Continuous named flows, `box-shadow`,
+gradients, emoji and form controls are the gaps that remain;
+`DESIGN.md` lists them.
 
 Not done yet: full PDF/A-3a semantic tagging (the structure tree is one
 paragraph per line), and the pdf.go integration. See

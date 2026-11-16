@@ -393,6 +393,8 @@ func (d *Doc) intrinsic(b *Box) (minW, maxW float64) {
 		cmin, cmax = d.tableIntrinsic(b)
 	case FlexBox:
 		cmin, cmax = d.flexIntrinsic(b)
+	case GridBox:
+		cmin, cmax = d.gridIntrinsic(b)
 	case InlineBox:
 		cmin, cmax = d.inlineContentIntrinsic(b)
 	default:

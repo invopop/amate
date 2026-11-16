@@ -97,15 +97,23 @@ type Style struct {
 	FlexDirection  FlexDirection
 	FlexWrap       FlexWrap
 	JustifyContent Justify
-	AlignItems     Align
-	AlignSelf      Align
-	AlignContent   Align
-	FlexGrow       float64
-	FlexShrink     float64
-	FlexBasis      Value
-	Order          int
-	RowGap         Value
-	ColumnGap      Value
+	// Grid container and item properties.
+	GridTemplateColumns, GridTemplateRows []GridTrack
+	GridAutoColumns, GridAutoRows         []GridTrack
+	GridTemplateAreas                     [][]string // rows of area names ("." for none)
+	GridAutoFlowColumn, GridAutoFlowDense bool
+	GridColumnStart, GridColumnEnd        GridLine
+	GridRowStart, GridRowEnd              GridLine
+	JustifyItems, JustifySelf             Align
+	AlignItems                            Align
+	AlignSelf                             Align
+	AlignContent                          Align
+	FlexGrow                              float64
+	FlexShrink                            float64
+	FlexBasis                             Value
+	Order                                 int
+	RowGap                                Value
+	ColumnGap                             Value
 	// Multi-column layout: ColumnCount 0 is auto; ColumnWidth auto or a
 	// length; ColumnSpan all; ColumnFill balance (default) or auto.
 	ColumnCount int
@@ -163,6 +171,8 @@ func initial() *Style {
 		FontSize:        12,
 		FontWeight:      400,
 		LineHeight:      Value{K: Auto},
+		JustifyContent:  JustifyNormal,
+		GridColumnStart: AutoLine, GridColumnEnd: AutoLine, GridRowStart: AutoLine, GridRowEnd: AutoLine,
 		FlexShrink:      1,
 		FlexBasis:       Value{K: Auto},
 		Opacity:         1,
@@ -250,7 +260,7 @@ func (s *Style) Clone() *Style {
 // IsInlineLevel reports whether the box participates in inline layout.
 func (s *Style) IsInlineLevel() bool {
 	switch s.Display {
-	case DisplayInline, DisplayInlineBlock, DisplayInlineFlex, DisplayInlineTable:
+	case DisplayInline, DisplayInlineBlock, DisplayInlineFlex, DisplayInlineTable, DisplayInlineGrid:
 		return true
 	}
 	return false

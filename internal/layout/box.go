@@ -20,6 +20,7 @@ const (
 	TextBox                         // text run
 	AtomicInlineBox                 // inline-block, inline-flex, inline-table, inline replaced
 	FlexBox                         // flex container
+	GridBox                         // grid container
 	TableBox                        // table wrapper
 	TableRowGroupBox                // thead/tbody/tfoot
 	TableRowBox                     // tr
@@ -29,7 +30,7 @@ const (
 )
 
 func (k BoxKind) String() string {
-	return [...]string{"block", "inline", "text", "atomic", "flex", "table", "rowgroup", "row", "cell", "replaced", "br"}[k]
+	return [...]string{"block", "inline", "text", "atomic", "flex", "grid", "table", "rowgroup", "row", "cell", "replaced", "br"}[k]
 }
 
 // Box is a node of the box tree.
@@ -47,6 +48,9 @@ type Box struct {
 	ColSpan   int
 	RowSpan   int
 	Marker    bool // list-item marker box
+	// Contents marks a display: contents element, whose children are
+	// hoisted into its parent at build time.
+	Contents bool
 	// lastStray is the anonymous row collecting a table's stray cells.
 	lastStray *Box
 	// Hang is the width of an outside footnote marker drawn left of the
@@ -198,6 +202,14 @@ func (b *builder) element(n *html.Node) *Box {
 		}
 	}
 	box.Kind = kindFor(st.Display)
+	if st.Display == css.DisplayContents {
+		// The element itself generates no box: its children take its
+		// place in the parent.
+		box.Kind = BlockBox
+		box.Contents = true
+		b.children(n, box)
+		return box
+	}
 	if st.Position == css.PositionRunning {
 		// Out of flow: becomes the content of page margin boxes.
 		box.Kind = BlockBox
@@ -209,7 +221,7 @@ func (b *builder) element(n *html.Node) *Box {
 		// Out of flow: laid out against its containing block (the nearest
 		// positioned ancestor, else the first page area) once that block's
 		// size is known; fixed boxes repeat on every page.
-		if box.Kind != FlexBox && box.Kind != TableBox && box.Kind != ReplacedBox {
+		if box.Kind != FlexBox && box.Kind != GridBox && box.Kind != TableBox && box.Kind != ReplacedBox {
 			box.Kind = BlockBox // blockified; stray cells get an anonymous table
 		}
 		b.children(n, box)
@@ -251,6 +263,8 @@ func kindFor(d css.Display) BoxKind {
 		return AtomicInlineBox
 	case css.DisplayFlex:
 		return FlexBox
+	case css.DisplayGrid:
+		return GridBox
 	case css.DisplayTable:
 		return TableBox
 	case css.DisplayTableRow:
@@ -283,7 +297,13 @@ func (b *builder) children(n *html.Node, box *Box) {
 		switch c.Type {
 		case html.ElementNode:
 			if cb := b.element(c); cb != nil {
-				box.add(cb)
+				if cb.Contents {
+					for _, gc := range cb.Children {
+						box.add(gc)
+					}
+				} else {
+					box.add(cb)
+				}
 			}
 		case html.TextNode:
 			if c.Data == "" {
@@ -441,7 +461,7 @@ func fixupTree(b *Box) {
 	case BlockBox, TableCellBox:
 		wrapTableParts(b)
 		wrapInlines(b)
-	case FlexBox:
+	case FlexBox, GridBox:
 		blockifyFlexItems(b)
 	case TableBox:
 		fixupTable(b)
@@ -661,6 +681,8 @@ func blockKindOf(c *Box) BoxKind {
 	switch c.Style.Display {
 	case css.DisplayInlineFlex:
 		return FlexBox
+	case css.DisplayInlineGrid:
+		return GridBox
 	case css.DisplayInlineTable:
 		return TableBox
 	}

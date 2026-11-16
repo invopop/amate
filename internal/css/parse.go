@@ -172,6 +172,8 @@ func Parse(src []byte, media Media) (*Stylesheet, error) {
 		media = PrintMedia
 	}
 	sh := &Stylesheet{}
+	// Nested rules are flattened first: the tokenizer cannot parse them.
+	src = []byte(flattenNesting(string(src)))
 	p := tcss.NewParser(parse.NewInputBytes(src), false)
 	var st parser
 	st.sheet = sh

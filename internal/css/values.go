@@ -132,6 +132,9 @@ const (
 	DisplayInlineBlock
 	DisplayFlex
 	DisplayInlineFlex
+	DisplayGrid
+	DisplayInlineGrid
+	DisplayContents
 	DisplayTable
 	DisplayInlineTable
 	DisplayTableRow
@@ -156,7 +159,7 @@ func (d Display) String() string {
 // block-level box (its outer display type is block).
 func (d Display) IsBlockLevel() bool {
 	switch d {
-	case DisplayBlock, DisplayFlex, DisplayTable, DisplayListItem:
+	case DisplayBlock, DisplayFlex, DisplayGrid, DisplayTable, DisplayListItem:
 		return true
 	}
 	return false
@@ -416,6 +419,7 @@ const (
 	JustifySpaceBetween
 	JustifySpaceAround
 	JustifySpaceEvenly
+	JustifyNormal // the initial value: flex-start for flex, stretch for grid tracks
 )
 
 // Align values (align-items, align-self, align-content).
@@ -578,3 +582,44 @@ func parseNumber(s string) (float64, string, bool) {
 	}
 	return v, s[i:], true
 }
+
+// TrackKind is how one bound of a grid track size is given.
+type TrackKind uint8
+
+// Track size kinds.
+const (
+	TrackAuto    TrackKind = iota
+	TrackLength            // V points
+	TrackPercent           // V percent of the container
+	TrackFr                // V flex factor
+	TrackMinContent
+	TrackMaxContent
+)
+
+// TrackSize is one bound of a grid track: minmax(Min, Max) in general, a
+// single size setting both.
+type TrackSize struct {
+	Kind TrackKind
+	V    float64
+}
+
+// GridTrack is one track of a track list, or a repeat() of tracks.
+type GridTrack struct {
+	Min, Max TrackSize
+	// Repeat: Count copies of Tracks (Count 0 with AutoFill: as many as
+	// fit the container).
+	Count    int
+	AutoFill bool
+	Tracks   []GridTrack
+}
+
+// GridLine is a grid-row-start / grid-column-start / -end value.
+type GridLine struct {
+	Auto bool
+	Span bool   // `span N` (N lines) or `span name`
+	N    int    // line number, or span count; 0 when a name is used
+	Name string // named area or line
+}
+
+// AutoLine is the initial grid line value.
+var AutoLine = GridLine{Auto: true}
