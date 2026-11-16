@@ -1,0 +1,134 @@
+package layout
+
+import (
+	"strings"
+	"testing"
+)
+
+// marginText returns the text of the first margin box fragment of a page
+// whose box carries the given margin box name in its content, by
+// concatenating the text fragments under it.
+func marginText(p *Page) string {
+	var sb strings.Builder
+	var walk func(f *Fragment)
+	walk = func(f *Fragment) {
+		if f.Text != nil {
+			sb.WriteString(string(f.Text.Runes))
+			sb.WriteString(" ")
+		}
+		for _, c := range f.Children {
+			walk(c)
+		}
+	}
+	for _, f := range p.MarginBox {
+		walk(f)
+	}
+	return strings.TrimSpace(sb.String())
+}
+
+const pagedCSS = `<style>
+@page { size: 200pt 150pt; margin: 20pt; @top-left { content: string(chapter) } @top-right { content: counter(page) } }
+@page :first { margin-top: 60pt; @top-left { content: normal } }
+@page :left { @top-right { content: "L" counter(page) } }
+@page body:first { @top-right { content: "B" counter(page) } }
+body { margin: 0; font-family: "Liberation Sans"; font-size: 10pt; line-height: 20pt }
+h1 { margin: 0; string-set: chapter content() }
+</style>`
+
+// TestPageSequence pins :first, :left/:right, named pages, blank pages
+// from a break to a right page, running strings and page-number resets.
+func TestPageSequence(t *testing.T) {
+	r := layoutHTML(t, pagedCSS+
+		`<div id="a">one<br>two<br>three<br>four</div>`+ // 80pt of lines on a 70pt-high first page: the last wraps to page 2
+		`<div id="b" style="page: body; counter-reset: page 1; prince-page-group: start"><h1>Intro</h1>line<br>line</div>`+
+		`<div id="c" style="page-break-before: right"><h1>Next</h1>x</div>`)
+	if len(r.Pages) < 5 {
+		t.Fatalf("got %d pages, want at least 5", len(r.Pages))
+	}
+	if m := r.Pages[0].Margins; !near(m[0], 60) {
+		t.Errorf("first page top margin %.1f, want 60 (:first)", m[0])
+	}
+	if m := r.Pages[1].Margins; !near(m[0], 20) {
+		t.Errorf("second page top margin %.1f, want 20", m[0])
+	}
+	a := byID(t, r, "a")
+	if lines(a)[3].Y < r.Pages[1].OffsetY {
+		t.Errorf("fourth line at %.1f should have moved to page 2 (top %.1f)", lines(a)[3].Y, r.Pages[1].OffsetY)
+	}
+	// Page texts: page 1 (first, right): no top-left, "1"; page 2 (left): "L2".
+	if got := marginText(r.Pages[0]); got != "1" {
+		t.Errorf("page 1 margin text %q, want %q", got, "1")
+	}
+	if got := marginText(r.Pages[1]); got != "L 2" && got != "L2" {
+		t.Errorf("page 2 margin text %q, want L2", got)
+	}
+	// The body group starts a new page: named page "body", :first (so the
+	// top-left box is suppressed and the top margin is 60pt), page counter
+	// reset to 1.
+	b := byID(t, r, "b")
+	bp := -1
+	for i, p := range r.Pages {
+		if near(p.OffsetY, b.Y) {
+			bp = i
+		}
+	}
+	if bp < 0 {
+		t.Fatalf("body group does not start a page (y=%.1f)", b.Y)
+	}
+	if got := marginText(r.Pages[bp]); strings.Contains(got, "Intro") || !strings.Contains(got, "B1") && !strings.Contains(got, "B 1") {
+		t.Errorf("body first page margin text %q, want B1 without the chapter string", got)
+	}
+	if bp != 2 || !near(r.Pages[bp].Margins[0], 60) {
+		t.Errorf("body group starts on page index %d with top margin %.1f, want 2 and 60", bp, r.Pages[bp].Margins[0])
+	}
+	// The next chapter breaks to a right page: the page after the body's
+	// first page is blank if needed, and the chapter page shows "Next".
+	c := byID(t, r, "c")
+	cp := -1
+	for i, p := range r.Pages {
+		if near(p.OffsetY, c.Y) {
+			cp = i
+		}
+	}
+	if cp < 0 || cp%2 != 0 {
+		t.Errorf("chapter page index %d, want a right page (even index)", cp)
+	}
+	if got := marginText(r.Pages[cp]); !strings.Contains(got, "Next") || !strings.Contains(got, "3") {
+		t.Errorf("chapter page margin text %q, want the running string Next and page number 3", got)
+	}
+	if cp != 4 || !strings.Contains(marginText(r.Pages[3]), "Intro") {
+		t.Errorf("blank page expected at index 3 carrying the string Intro (chapter page index %d, text %q)", cp, marginText(r.Pages[3]))
+	}
+}
+
+// TestTargetCounterPage checks cross-references to page numbers and to
+// element counters.
+func TestTargetCounterPage(t *testing.T) {
+	r := layoutHTML(t, `<style>
+@page { size: 200pt 120pt; margin: 20pt }
+body { margin: 0; font-family: "Liberation Sans"; font-size: 10pt; line-height: 20pt; counter-reset: ch }
+h1 { margin: 0; counter-increment: ch }
+a::after { content: " p" target-counter(attr(href), page) " c" target-counter(attr(href), ch) }
+</style>`+
+		`<p id="toc"><a href="#two">two</a></p>`+
+		`<div style="page-break-before: page"><h1 id="one">One</h1></div>`+
+		`<div style="page-break-before: page"><h1 id="two">Two</h1></div>`)
+	toc := byID(t, r, "toc")
+	var got []string
+	for _, ln := range lines(toc) {
+		var walk func(f *Fragment)
+		walk = func(f *Fragment) {
+			if f.Text != nil {
+				got = append(got, string(f.Text.Runes))
+			}
+			for _, c := range f.Children {
+				walk(c)
+			}
+		}
+		walk(ln)
+	}
+	text := strings.Join(got, "")
+	if !strings.Contains(text, "p3") || !strings.Contains(text, "c2") {
+		t.Errorf("cross-reference text %q, want page 3 and chapter 2", text)
+	}
+}

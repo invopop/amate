@@ -93,6 +93,7 @@ type Rule struct {
 
 // PageRule is an @page rule with its margin boxes and overlay.
 type PageRule struct {
+	Name        string // named page (`@page body`), "" for all
 	Pseudo      string // "", first, left, right, blank
 	Decls       []Declaration
 	MarginBoxes map[string][]Declaration
@@ -293,13 +294,18 @@ func (st *parser) run(p *tcss.Parser) error {
 				f.accept = st.media(prelude)
 			case "page":
 				f.kind = "page"
-				f.page = &PageRule{Pseudo: strings.TrimPrefix(prelude, ":"), MarginBoxes: map[string][]Declaration{}}
+				name, pseudo := prelude, ""
+				if i := strings.IndexByte(prelude, ':'); i >= 0 {
+					name, pseudo = prelude[:i], prelude[i+1:]
+				}
+				f.page = &PageRule{Name: strings.TrimSpace(name), Pseudo: strings.ToLower(strings.TrimSpace(pseudo)), MarginBoxes: map[string][]Declaration{}}
 			case "font-face":
 				f.kind = "font-face"
 				f.face = &FontFace{Weight: [2]int{400, 400}}
 			case "prince-overlay":
 				f.kind = "overlay"
-			case "top-left-corner", "top-left", "top-center", "top-right", "top-right-corner",
+			case "top", "bottom", "left", "right",
+				"top-left-corner", "top-left", "top-center", "top-right", "top-right-corner",
 				"bottom-left-corner", "bottom-left", "bottom-center", "bottom-right", "bottom-right-corner",
 				"left-top", "left-middle", "left-bottom", "right-top", "right-middle", "right-bottom":
 				f.kind = "marginbox"

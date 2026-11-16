@@ -59,14 +59,14 @@ type pseudoKey struct {
 
 // Resolver computes styles for the elements of one document.
 type Resolver struct {
-	root   *html.Node
-	rules  []matchRule
-	pages  []PageRule
-	faces  []FontFace
-	cache  map[*html.Node]*Style
-	pcache map[pseudoKey]*Style
-	page   *PageStyle
-	order  int
+	root      *html.Node
+	rules     []matchRule
+	pages     []PageRule
+	faces     []FontFace
+	cache     map[*html.Node]*Style
+	pcache    map[pseudoKey]*Style
+	pageCache map[PageSelector]*PageStyle
+	order     int
 }
 
 // NewResolver builds a resolver over the user agent stylesheet followed by
@@ -378,11 +378,28 @@ func substitute(v []Token, custom map[string]string, depth int) []Token {
 	return out
 }
 
-// Page computes the @page context from all @page rules without a pseudo
-// class, inheriting from the root element.
-func (r *Resolver) Page() *PageStyle {
-	if r.page != nil {
-		return r.page
+// PageSelector names the page a @page context is computed for: its
+// named page (empty for the default) and the pseudo-classes it matches.
+type PageSelector struct {
+	Name        string
+	First       bool
+	Left, Right bool
+	Blank       bool
+}
+
+// Page computes the default @page context: the rules without a name or
+// pseudo-class, inheriting from the root element.
+func (r *Resolver) Page() *PageStyle { return r.PageFor(PageSelector{}) }
+
+// PageFor computes the @page context of one page: every @page rule whose
+// name and pseudo-classes match, cascaded in order of specificity (named
+// over :first over :left/:right over unqualified) and then source order.
+func (r *Resolver) PageFor(sel PageSelector) *PageStyle {
+	if r.pageCache == nil {
+		r.pageCache = map[PageSelector]*PageStyle{}
+	}
+	if ps, ok := r.pageCache[sel]; ok {
+		return ps
 	}
 	var rootStyle *Style
 	for c := r.root; c != nil; c = c.NextSibling {
@@ -395,15 +412,54 @@ func (r *Resolver) Page() *PageStyle {
 		rootStyle = initial()
 	}
 	ps := &PageStyle{Width: 595.276, Height: 841.89, MarginBoxes: map[string]*Style{}, Raw: map[string][]Declaration{}}
+	type scored struct {
+		rule *PageRule
+		spec int
+	}
+	var rules []scored
+	for i := range r.pages {
+		pg := &r.pages[i]
+		if pg.Name != "" && !strings.EqualFold(pg.Name, sel.Name) {
+			continue
+		}
+		spec := 0
+		if pg.Name != "" {
+			spec += 4
+		}
+		switch pg.Pseudo {
+		case "":
+		case "first":
+			if !sel.First {
+				continue
+			}
+			spec += 2
+		case "blank":
+			if !sel.Blank {
+				continue
+			}
+			spec += 2
+		case "left":
+			if !sel.Left {
+				continue
+			}
+			spec++
+		case "right":
+			if !sel.Right {
+				continue
+			}
+			spec++
+		default:
+			continue
+		}
+		rules = append(rules, scored{pg, spec})
+	}
+	sort.SliceStable(rules, func(a, b int) bool { return rules[a].spec < rules[b].spec })
 	var decls []declRef
 	boxes := map[string][]Declaration{}
 	var overlay []Declaration
 	order := 0
-	for i := range r.pages {
-		pg := &r.pages[i]
-		if pg.Pseudo != "" {
-			continue
-		}
+	for _, sr := range rules {
+		pg := sr.rule
 		for j := range pg.Decls {
 			order++
 			decls = append(decls, declRef{d: &pg.Decls[j], origin: originAuthor, order: order})
@@ -468,7 +524,7 @@ func (r *Resolver) Page() *PageStyle {
 		os.Display = DisplayBlock
 		ps.Overlay = os
 	}
-	r.page = ps
+	r.pageCache[sel] = ps
 	return ps
 }
 

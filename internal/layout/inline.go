@@ -64,8 +64,8 @@ func (d *Doc) flatten(b *Box, cbW float64) *paragraph {
 					continue
 				}
 				it := &item{kind: itemText, box: c, style: c.Style}
-				if c.Pseudo != "" && strings.HasPrefix(c.Pseudo, "counter:") {
-					it.runes = []rune(d.counterText(c))
+				if txt, ok := d.dynamicText(c); ok {
+					it.runes = []rune(txt)
 					prevSpace = false
 				} else {
 					it.runes, prevSpace = processWhiteSpace(c.Text, c.Style, prevSpace)
@@ -1060,8 +1060,8 @@ func (d *Doc) textIntrinsic(b *Box) (float64, float64) {
 	if b.Style.TextTransform != css.TransformNone {
 		runes = transformText(runes, b.Style.TextTransform)
 	}
-	if strings.HasPrefix(b.Pseudo, "counter:") {
-		runes = []rune(d.counterText(b))
+	if txt, ok := d.dynamicText(b); ok {
+		runes = []rune(txt)
 	}
 	// Trim trailing space.
 	for len(runes) > 0 && runes[len(runes)-1] == ' ' && b.Style.WhiteSpace.Collapses() {

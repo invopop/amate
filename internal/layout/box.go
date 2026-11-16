@@ -47,6 +47,17 @@ type Box struct {
 	ColSpan   int
 	RowSpan   int
 	Marker    bool // list-item marker box
+	// Strings are the resolved string-set values (one per Style.StringSet
+	// entry) and Counters the counter values at an element with an id,
+	// both filled by assignCounters.
+	Strings  []string
+	Counters map[string]int
+	// BgImage is the loaded background image. Abs lists the absolutely
+	// positioned boxes whose containing block this box is; Fixed marks a
+	// position: fixed box, repeated on every page.
+	BgImage *Image
+	Abs     []*Box
+	Fixed   bool
 	// Inline content of a block or cell is a single anonymous block child
 	// when mixed with blocks; otherwise inline children live directly.
 
@@ -96,6 +107,12 @@ type builder struct {
 	res     *css.Resolver
 	images  ImageLoader
 	running map[string]*Box
+	// targets holds resolved target-counter(…, page) texts from an
+	// earlier layout pass, keyed "page:<style>:<id>".
+	targets map[string]string
+	// cbs is the stack of containing blocks for absolutely positioned
+	// boxes: the root and every positioned ancestor.
+	cbs []*Box
 }
 
 // ImageLoader resolves an image source to a decoded image, or nil.
@@ -104,7 +121,11 @@ type ImageLoader func(src string) *Image
 // BuildTree creates the box tree for the document body. Running elements
 // are removed from the flow and returned by name.
 func BuildTree(doc *html.Node, res *css.Resolver, images ImageLoader) (root *Box, running map[string]*Box) {
-	b := &builder{res: res, images: images, running: map[string]*Box{}}
+	return buildTree(doc, res, images, nil)
+}
+
+func buildTree(doc *html.Node, res *css.Resolver, images ImageLoader, targets map[string]string) (root *Box, running map[string]*Box) {
+	b := &builder{res: res, images: images, running: map[string]*Box{}, targets: targets}
 	var htmlEl *html.Node
 	for c := doc.FirstChild; c != nil; c = c.NextSibling {
 		if c.Type == html.ElementNode && c.Data == "html" {
@@ -132,6 +153,13 @@ func (b *builder) element(n *html.Node) *Box {
 		return nil
 	}
 	box := &Box{Node: n, Style: st}
+	if st.BackgroundImage != "" && b.images != nil {
+		box.BgImage = b.images(st.BackgroundImage)
+	}
+	if len(b.cbs) == 0 || st.Position != css.PositionStatic {
+		b.cbs = append(b.cbs, box)
+		defer func() { b.cbs = b.cbs[:len(b.cbs)-1] }()
+	}
 	switch n.Data {
 	case "br":
 		box.Kind = LineBreakBox
@@ -169,7 +197,19 @@ func (b *builder) element(n *html.Node) *Box {
 		return nil
 	}
 	if st.Position == css.PositionFixed || st.Position == css.PositionAbsolute {
-		// Only the screen watermark uses this; out of scope for print.
+		// Out of flow: laid out against its containing block (the nearest
+		// positioned ancestor, else the first page area) once that block's
+		// size is known; fixed boxes repeat on every page.
+		if box.Kind != FlexBox && box.Kind != TableBox && box.Kind != ReplacedBox {
+			box.Kind = BlockBox // blockified; stray cells get an anonymous table
+		}
+		b.children(n, box)
+		cb := b.cbs[0]
+		if st.Position == css.PositionAbsolute && len(b.cbs) > 1 {
+			cb = b.cbs[len(b.cbs)-2]
+		}
+		box.Fixed = st.Position == css.PositionFixed
+		cb.Abs = append(cb.Abs, box)
 		return nil
 	}
 	// `content` on an element replaces its children (GCPM).
@@ -282,8 +322,44 @@ func (b *builder) generated(box *Box, items []css.ContentItem, st *css.Style) {
 		case css.ContentElement:
 			// Only valid in page margin boxes; handled by the page layout.
 			box.Pseudo = "element:" + it.Text
+		case css.ContentText:
+			box.add(&Box{Kind: TextBox, Text: []rune(textContent(box.Node)), Style: st, Node: box.Node})
+		case css.ContentStringRef:
+			// Resolved per page by the page layout, like page counters.
+			box.add(&Box{Kind: TextBox, Text: []rune("x"), Style: st, Node: box.Node, Pseudo: "string:" + it.Text + ":" + it.Policy})
+		case css.ContentTargetCounter:
+			href := it.Text
+			if strings.HasPrefix(href, "attr:") && box.Node != nil {
+				href = attr(box.Node, href[5:])
+			}
+			key := it.Sep + ":" + it.Style + ":" + strings.TrimPrefix(href, "#")
+			txt := "0"
+			if v, ok := b.targets[key]; ok {
+				txt = v
+			}
+			box.add(&Box{Kind: TextBox, Text: []rune(txt), Style: st, Node: box.Node, Pseudo: "target:" + key})
 		}
 	}
+}
+
+// textContent is the element's text with whitespace collapsed, what
+// content() in string-set yields.
+func textContent(n *html.Node) string {
+	if n == nil {
+		return ""
+	}
+	var sb strings.Builder
+	var walk func(n *html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.TextNode {
+			sb.WriteString(n.Data)
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(n)
+	return strings.Join(strings.Fields(sb.String()), " ")
 }
 
 func markerStyle(parent *css.Style) *css.Style {
@@ -325,8 +401,12 @@ func fixupTree(b *Box) {
 	for _, c := range b.Children {
 		fixupTree(c)
 	}
+	for _, a := range b.Abs {
+		fixupTree(a)
+	}
 	switch b.Kind {
 	case BlockBox, TableCellBox:
+		wrapTableParts(b)
 		wrapInlines(b)
 	case FlexBox:
 		blockifyFlexItems(b)
@@ -365,6 +445,55 @@ func isWhitespaceText(c *Box) bool {
 // and out-of-flow floats, which do not break the run (CSS 2.1 §9.2.1.1).
 func inlineLevel(c *Box) bool {
 	return c.IsInline() || (c.Style.Float == css.FloatLeft || c.Style.Float == css.FloatRight)
+}
+
+// wrapTableParts wraps table rows, cells and row groups that sit directly
+// in a block (the content of an absolutely positioned <tr>, say) in an
+// anonymous table (CSS 2.1 §17.2.1).
+func wrapTableParts(b *Box) {
+	has := false
+	for _, c := range b.Children {
+		if isTablePart(c) {
+			has = true
+			break
+		}
+	}
+	if !has {
+		return
+	}
+	var out, run []*Box
+	flush := func() {
+		if len(run) == 0 {
+			return
+		}
+		t := &Box{Kind: TableBox, Style: anonymousStyle(b.Style), Anonymous: true, Parent: b}
+		t.Style.Display = css.DisplayTable
+		// The cells lost their table; give them the block's full width, as
+		// a row of the table they came from would have had.
+		t.Style.Width = css.Pct(100)
+		for _, c := range run {
+			if !isWhitespaceText(c) {
+				t.add(c)
+			}
+		}
+		fixupTable(t)
+		out = append(out, t)
+		run = nil
+	}
+	for _, c := range b.Children {
+		if isTablePart(c) || (len(run) > 0 && isWhitespaceText(c)) {
+			run = append(run, c)
+		} else {
+			flush()
+			out = append(out, c)
+		}
+	}
+	flush()
+	b.Children = out
+}
+
+func isTablePart(c *Box) bool {
+	return c.Kind == TableRowBox || c.Kind == TableCellBox || c.Kind == TableRowGroupBox
 }
 
 // wrapInlines ensures a block container has either only inline children
@@ -433,6 +562,10 @@ func anonymousStyle(parent *css.Style) *css.Style {
 	st.Background = css.Transparent
 	st.ContentSet, st.Content = false, nil
 	st.BreakInside, st.BreakBefore, st.BreakAfter = css.BreakAuto, css.BreakAuto, css.BreakAuto
+	st.PageGroupStart = false
+	st.ColumnCount, st.ColumnWidth, st.ColumnSpan = 0, css.Value{K: css.Auto}, false
+	st.StringSet = nil
+	st.CounterReset, st.CounterIncrement = nil, nil
 	st.Transform = nil
 	st.Overflow = css.OverflowVisible
 	st.FlexGrow, st.FlexShrink, st.FlexBasis = 0, 1, css.Value{K: css.Auto}

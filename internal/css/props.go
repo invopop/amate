@@ -406,6 +406,58 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 			}
 		}
 	case "background", "background-color":
+		if name == "background" {
+			// A shorthand made only of things this engine does not draw
+			// (vendor gradients) is left alone, as browsers ignore an
+			// invalid declaration and keep the earlier one.
+			known := false
+			for _, tk := range v {
+				switch tk.Type {
+				case TokURL, TokIdent, TokHash, TokNumber, TokDimension, TokPercentage:
+					known = true
+				case TokFunction:
+					if _, ok := parseColor([]Token{tk}, st.Color); ok {
+						known = true
+					}
+				}
+			}
+			if !known {
+				return
+			}
+			st.BackgroundImage, st.BackgroundRepeat, st.BackgroundSizeKW = "", 0, ""
+			st.BackgroundSize = [2]Value{{K: Auto}, {K: Auto}}
+			st.BackgroundPosition = [2]Value{Pct(0), Pct(0)}
+			st.Background = Transparent
+			var pos, size []Token
+			afterSlash := false
+			for _, tk := range v {
+				low := strings.ToLower(tk.Text)
+				switch {
+				case tk.Type == TokURL:
+					st.BackgroundImage = tk.Text
+				case tk.Type == TokSlash:
+					afterSlash = true
+				case tk.Type == TokIdent && (low == "repeat" || low == "no-repeat" || low == "repeat-x" || low == "repeat-y"):
+					st.BackgroundRepeat = parseRepeat(low)
+				case tk.Type == TokIdent && (low == "cover" || low == "contain"):
+					st.BackgroundSizeKW = low
+				case tk.Type == TokIdent && (low == "left" || low == "center" || low == "right" || low == "top" || low == "bottom"):
+					pos = append(pos, tk)
+				case tk.Type == TokNumber || tk.Type == TokDimension || tk.Type == TokPercentage:
+					if afterSlash {
+						size = append(size, tk)
+					} else {
+						pos = append(pos, tk)
+					}
+				}
+			}
+			if len(pos) > 0 {
+				st.BackgroundPosition = parseBgPosition(pos, c)
+			}
+			if len(size) > 0 {
+				st.BackgroundSize = parseBgSize(size, c)
+			}
+		}
 		if word == "none" || word == "transparent" {
 			st.Background = Transparent
 			return
@@ -416,6 +468,25 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 				return
 			}
 		}
+	case "background-image":
+		st.BackgroundImage = ""
+		for _, tk := range v {
+			if tk.Type == TokURL {
+				st.BackgroundImage = tk.Text
+				break
+			}
+		}
+	case "background-repeat":
+		st.BackgroundRepeat = parseRepeat(word)
+	case "background-size":
+		st.BackgroundSizeKW = ""
+		if word == "cover" || word == "contain" {
+			st.BackgroundSizeKW = word
+		} else {
+			st.BackgroundSize = parseBgSize(v, c)
+		}
+	case "background-position":
+		st.BackgroundPosition = parseBgPosition(v, c)
 	case "color":
 		if col, ok := parseColor(v, c.parentColor()); ok {
 			st.Color = col
@@ -702,6 +773,33 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		if val, ok := c.length(t, true, "normal"); ok {
 			st.RowGap = val
 		}
+	case "columns":
+		st.ColumnCount, st.ColumnWidth = 0, Value{K: Auto}
+		for _, tk := range v {
+			switch {
+			case tk.Type == TokNumber && tk.Num >= 1:
+				st.ColumnCount = int(tk.Num)
+			case tk.Type == TokIdent:
+			default:
+				if val, ok := c.length(tk, false); ok && val.K == Length && val.V > 0 {
+					st.ColumnWidth = val
+				}
+			}
+		}
+	case "column-count":
+		st.ColumnCount = 0
+		if t.Type == TokNumber && t.Num >= 1 {
+			st.ColumnCount = int(t.Num)
+		}
+	case "column-width":
+		st.ColumnWidth = Value{K: Auto}
+		if val, ok := c.length(t, false); ok && val.K == Length && val.V > 0 {
+			st.ColumnWidth = val
+		}
+	case "column-span":
+		st.ColumnSpan = word == "all"
+	case "column-fill":
+		st.ColumnFill = word
 	case "column-gap":
 		if val, ok := c.length(t, true, "normal"); ok {
 			st.ColumnGap = val
@@ -766,6 +864,36 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		} else {
 			st.BreakAfter = b
 		}
+	case "string-set":
+		st.StringSet = nil
+		if word == "none" {
+			break
+		}
+		var group []Token
+		flush := func() {
+			if len(group) > 1 && group[0].Type == TokIdent {
+				if items, ok := parseContent(group[1:]); ok {
+					st.StringSet = append(st.StringSet, StringSet{Name: group[0].Text, Content: items})
+				}
+			}
+			group = nil
+		}
+		for _, tk := range v {
+			if tk.Type == TokComma {
+				flush()
+				continue
+			}
+			group = append(group, tk)
+		}
+		flush()
+	case "page":
+		if word == "auto" {
+			st.PageName = ""
+		} else if t.Type == TokIdent {
+			st.PageName = t.Text
+		}
+	case "prince-page-group", "-prince-page-group":
+		st.PageGroupStart = word == "start"
 	case "orphans":
 		if t.Type == TokNumber {
 			st.Orphans = int(t.Num)
@@ -1223,11 +1351,114 @@ func parseContent(v []Token) ([]ContentItem, bool) {
 					items = append(items, it)
 				}
 			case "string":
-				// string(name) from string-set: unsupported, render nothing.
+				if len(args) > 0 {
+					it := ContentItem{Kind: ContentStringRef, Text: args[0].Text, Policy: "first"}
+					if len(args) > 1 {
+						it.Policy = strings.ToLower(args[1].Text)
+					}
+					items = append(items, it)
+				}
+			case "content":
+				it := ContentItem{Kind: ContentText}
+				if len(args) > 0 {
+					it.Text = strings.ToLower(args[0].Text)
+				}
+				items = append(items, it)
+			case "target-counter":
+				if len(args) >= 2 {
+					it := ContentItem{Kind: ContentTargetCounter, Sep: args[1].Text, Style: "decimal"}
+					if a := args[0]; a.Type == TokFunction && strings.EqualFold(a.Text, "attr") && len(a.Args) > 0 {
+						it.Text = "attr:" + a.Args[0].Text
+					} else {
+						it.Text = a.Text
+					}
+					if len(args) > 2 {
+						it.Style = strings.ToLower(args[2].Text)
+					}
+					items = append(items, it)
+				}
+			case "leader":
+				// leader('.') fills the line with dots in the reference; drawn as nothing.
 			}
 		}
 	}
 	return items, true
+}
+
+func parseRepeat(word string) uint8 {
+	switch word {
+	case "no-repeat":
+		return 1
+	case "repeat-x":
+		return 2
+	case "repeat-y":
+		return 3
+	}
+	return 0
+}
+
+// parseBgSize reads one or two lengths/percentages (auto keeps the ratio).
+func parseBgSize(v []Token, c *ctx) [2]Value {
+	out := [2]Value{{K: Auto}, {K: Auto}}
+	i := 0
+	for _, tk := range v {
+		if i >= 2 {
+			break
+		}
+		if tk.Type == TokIdent && strings.EqualFold(tk.Text, "auto") {
+			i++
+			continue
+		}
+		if val, ok := c.length(tk, true); ok {
+			out[i] = val
+			i++
+		}
+	}
+	return out
+}
+
+// parseBgPosition reads a background-position: keywords map to
+// percentages, lengths stay offsets from the top left.
+func parseBgPosition(v []Token, c *ctx) [2]Value {
+	out := [2]Value{Pct(0), Pct(0)}
+	var xs, ys []Value
+	var free []Value
+	for _, tk := range v {
+		if tk.Type == TokIdent {
+			switch strings.ToLower(tk.Text) {
+			case "left":
+				xs = append(xs, Pct(0))
+			case "right":
+				xs = append(xs, Pct(100))
+			case "top":
+				ys = append(ys, Pct(0))
+			case "bottom":
+				ys = append(ys, Pct(100))
+			case "center":
+				free = append(free, Pct(50))
+			}
+			continue
+		}
+		if val, ok := c.length(tk, true); ok {
+			free = append(free, val)
+		}
+	}
+	for _, f := range free {
+		if len(xs) == 0 {
+			xs = append(xs, f)
+		} else {
+			ys = append(ys, f)
+		}
+	}
+	if len(xs) > 0 {
+		out[0] = xs[0]
+	}
+	if len(ys) > 0 {
+		out[1] = ys[0]
+	} else if len(xs) > 0 && len(free) == 1 && len(xs) == 1 && xs[0].K == Percent && xs[0].V == 50 {
+		out[1] = Pct(50)
+	}
+	return out
 }
 
 func withoutCommas(v []Token) []Token {
@@ -1401,6 +1632,8 @@ func copyProp(dst, src *Style, name string) {
 		dst.Color = src.Color
 	case "background", "background-color":
 		dst.Background = src.Background
+		dst.BackgroundImage, dst.BackgroundRepeat = src.BackgroundImage, src.BackgroundRepeat
+		dst.BackgroundSize, dst.BackgroundSizeKW, dst.BackgroundPosition = src.BackgroundSize, src.BackgroundSizeKW, src.BackgroundPosition
 	case "font-family":
 		dst.FontFamily = src.FontFamily
 	case "font-size":

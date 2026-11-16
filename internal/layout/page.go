@@ -1,7 +1,7 @@
 package layout
 
 import (
-	"math"
+	"sort"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -17,45 +17,307 @@ type Result struct {
 	Root      *Fragment
 }
 
-// Layout lays the document out on pages.
+// Layout lays the document out on pages. Cross-references to page
+// numbers (target-counter) need the layout they refer to, so a document
+// using them is laid out twice, the second time with the numbers filled
+// in.
 func Layout(doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLoader, lang string) *Result {
 	ps := res.Page()
-	root, running := BuildTree(doc, res, images)
-	assignCounters(root)
-	for _, rb := range running {
-		assignCounters(rb)
+	targets := map[string]string{}
+	var (
+		d        *Doc
+		seq      *pageSeq
+		rootFrag *Fragment
+		pages    int
+	)
+	for pass := 0; pass < 2; pass++ {
+		root, running := buildTree(doc, res, images, targets)
+		ids := assignCounters(root)
+		for _, rb := range running {
+			assignCounters(rb)
+		}
+		d = &Doc{fonts: fonts, res: res, page: ps, root: root, running: running, lang: lang,
+			counters: map[string]int{}}
+		seq = newPageSeq(d)
+		// The flow keeps the width of the first page's content box (left
+		// and right pages mirror their margins; the width stays).
+		first := seq.styles[0]
+		d.cw = first.Width - first.Margin[css.Left] - first.Margin[css.Right]
+		d.ch = first.Height - first.Margin[css.Top] - first.Margin[css.Bottom]
+		pg := &pager{seq: seq}
+		P := &margins{truncate: true}
+		fl := &floatCtx{}
+		rootFrag = d.layoutBlockBox(root, 0, 0, d.cw, d.ch, true, fl, pg, P, layoutOpts{forceW: -1, forceH: -1})
+		bottom := rootFrag.Y + rootFrag.H
+		bottom = maxf(bottom, fl.bottom())
+		// Floats placed directly in the page's formatting context (the root
+		// and body are not BFC roots of their own) are painted with the root.
+		rootFrag.Children = append(rootFrag.Children, fl.frags...)
+		bottom = maxf(bottom, deepestBottom(rootFrag))
+		// A point of overhang does not make a page.
+		pages = seq.pageOf(maxf(bottom-1, 0)) + 1
+		d.pages = pages
+		tops := fragmentTops(rootFrag)
+		d.pageNumbers = pageNumbers(root, tops, seq, pages)
+		d.strings = stringAssignments(doc, res, root, tops, seq)
+		if !resolveTargetPages(root, ids, tops, seq, d.pageNumbers, targets) {
+			break
+		}
 	}
-	d := &Doc{fonts: fonts, res: res, page: ps, root: root, running: running, lang: lang,
-		counters: map[string]int{}}
-	d.cw = ps.Width - ps.Margin[css.Left] - ps.Margin[css.Right]
-	d.ch = ps.Height - ps.Margin[css.Top] - ps.Margin[css.Bottom]
-	pg := &pager{ch: d.ch}
-	P := &margins{truncate: true}
-	fl := &floatCtx{}
-	rootFrag := d.layoutBlockBox(root, 0, 0, d.cw, d.ch, true, fl, pg, P, layoutOpts{forceW: -1, forceH: -1})
-	bottom := rootFrag.Y + rootFrag.H
-	bottom = maxf(bottom, fl.bottom())
-	// Floats placed directly in the page's formatting context (the root
-	// and body are not BFC roots of their own) are painted with the root.
-	rootFrag.Children = append(rootFrag.Children, fl.frags...)
-	bottom = maxf(bottom, deepestBottom(rootFrag))
-	pages := int(math.Ceil(bottom/d.ch - 1e-6))
-	if pages < 1 {
-		pages = 1
-	}
-	d.pages = pages
 	d.counters["pages"] = pages
 
 	out := &Result{PageStyle: ps, Root: rootFrag}
 	for n := 0; n < pages; n++ {
-		p := &Page{Index: n, W: ps.Width, H: ps.Height, Margins: ps.Margin, OffsetY: float64(n) * d.ch}
+		st := seq.styles[n]
+		p := &Page{Index: n, W: st.Width, H: st.Height, Margins: st.Margin, OffsetY: seq.tops[n]}
 		p.Content = []*Fragment{rootFrag}
-		d.counters["page"] = n + 1
-		p.MarginBox = d.layoutMarginBoxes()
-		p.Overlay = d.layoutOverlay()
+		p.Style = st.Style
+		if st.Style != nil && st.Style.BackgroundImage != "" && images != nil {
+			p.BgImage = images(st.Style.BackgroundImage)
+		}
+		d.curPage = n
+		d.counters["page"] = d.pageNumbers[n]
+		p.MarginBox = d.layoutMarginBoxes(st)
+		// Fixed boxes repeat on every page, placed against its page area.
+		for _, ab := range d.root.Abs {
+			if !ab.Fixed {
+				continue
+			}
+			f := d.placeAbs(ab, 0, 0, st.Width-st.Margin[css.Left]-st.Margin[css.Right], st.Height-st.Margin[css.Top]-st.Margin[css.Bottom])
+			shiftFragment(f, st.Margin[css.Left], st.Margin[css.Top])
+			p.MarginBox = append(p.MarginBox, f)
+		}
+		p.Overlay = d.layoutOverlay(st)
 		out.Pages = append(out.Pages, p)
 	}
 	return out
+}
+
+// fragmentTops maps each box to the strip position of its first
+// fragment.
+func fragmentTops(root *Fragment) map[*Box]float64 {
+	tops := map[*Box]float64{}
+	var walk func(f *Fragment)
+	walk = func(f *Fragment) {
+		if f.Box != nil {
+			if y, ok := tops[f.Box]; !ok || f.Y < y {
+				tops[f.Box] = f.Y
+			}
+		}
+		for _, c := range f.Children {
+			walk(c)
+		}
+	}
+	walk(root)
+	return tops
+}
+
+// pageNumbers gives each page its page counter: consecutive from 1,
+// restarted where an element carries counter-reset: page.
+func pageNumbers(root *Box, tops map[*Box]float64, seq *pageSeq, pages int) []int {
+	nums := make([]int, pages)
+	for i := range nums {
+		nums[i] = i + 1
+	}
+	type reset struct{ page, value int }
+	var resets []reset
+	var walk func(b *Box)
+	walk = func(b *Box) {
+		for _, op := range b.Style.CounterReset {
+			if op.Name != "page" || b.Kind == TextBox || b.Anonymous {
+				continue
+			}
+			if y, ok := tops[b]; ok {
+				resets = append(resets, reset{seq.pageOf(y), op.Value})
+			}
+		}
+		for _, c := range b.Children {
+			walk(c)
+		}
+	}
+	walk(root)
+	sort.SliceStable(resets, func(a, b int) bool { return resets[a].page < resets[b].page })
+	for _, r := range resets {
+		for i := r.page; i < pages; i++ {
+			nums[i] = r.value + i - r.page
+		}
+	}
+	return nums
+}
+
+// stringAssignments collects the string-set assignments by name in
+// document order with the page each one lands on. The <title> element
+// has no box; its assignment applies from the first page.
+func stringAssignments(doc *html.Node, res *css.Resolver, root *Box, tops map[*Box]float64, seq *pageSeq) map[string][]stringAssign {
+	out := map[string][]stringAssign{}
+	var findTitle func(n *html.Node) *html.Node
+	findTitle = func(n *html.Node) *html.Node {
+		if n.Type == html.ElementNode && n.Data == "title" {
+			return n
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			if t := findTitle(c); t != nil {
+				return t
+			}
+		}
+		return nil
+	}
+	if t := findTitle(doc); t != nil {
+		for _, ss := range res.Style(t).StringSet {
+			out[ss.Name] = append(out[ss.Name], stringAssign{0, contentValue(&Box{Node: t}, ss.Content, nil)})
+		}
+	}
+	var walk func(b *Box)
+	walk = func(b *Box) {
+		// Text and anonymous boxes share their element's style; only the
+		// element itself assigns.
+		if b.Kind != TextBox && !b.Anonymous && len(b.Style.StringSet) > 0 {
+			if y, ok := tops[b]; ok {
+				page := seq.pageOf(y)
+				for i, ss := range b.Style.StringSet {
+					v := ""
+					if i < len(b.Strings) {
+						v = b.Strings[i]
+					}
+					out[ss.Name] = append(out[ss.Name], stringAssign{page, v})
+				}
+			}
+		}
+		for _, c := range b.Children {
+			walk(c)
+		}
+	}
+	walk(root)
+	return out
+}
+
+// resolveTargetPages fills targets with the page numbers that
+// target-counter(…, page) references point at and reports whether any
+// changed, which calls for another layout pass.
+func resolveTargetPages(root *Box, ids map[string]*Box, tops map[*Box]float64, seq *pageSeq, nums []int, targets map[string]string) bool {
+	changed := false
+	var walk func(b *Box)
+	walk = func(b *Box) {
+		if b.Kind == TextBox && strings.HasPrefix(b.Pseudo, "target:page:") {
+			parts := strings.SplitN(strings.TrimPrefix(b.Pseudo, "target:page:"), ":", 2)
+			if len(parts) == 2 {
+				if tb := ids[parts[1]]; tb != nil {
+					if y, ok := tops[tb]; ok {
+						if page := seq.pageOf(y); page < len(nums) {
+							txt := formatCounter(nums[page], parts[0])
+							key := "page:" + parts[0] + ":" + parts[1]
+							if targets[key] != txt {
+								targets[key] = txt
+								changed = true
+							}
+						}
+					}
+				}
+			}
+		}
+		for _, c := range b.Children {
+			walk(c)
+		}
+	}
+	walk(root)
+	return changed
+}
+
+// pageSeq is the sequence of pages the flow is cut into. Pages are
+// materialised in order as layout reaches them, each with the @page
+// context its name and pseudo-classes select, so their content heights
+// can differ; tops[i] is the strip position where page i starts.
+type pageSeq struct {
+	d        *Doc
+	tops     []float64
+	styles   []*css.PageStyle
+	names    []string
+	blanks   []bool
+	reserves []float64 // space bottom page floats took on each page
+	// state for the pages still to come
+	curName   string
+	nextFirst bool
+	nextBlank bool
+}
+
+func newPageSeq(d *Doc) *pageSeq {
+	s := &pageSeq{d: d, tops: []float64{0}, nextFirst: true}
+	s.materialise()
+	return s
+}
+
+func (s *pageSeq) materialise() {
+	n := len(s.styles)
+	sel := css.PageSelector{Name: s.curName, First: s.nextFirst, Blank: s.nextBlank, Left: n%2 == 1, Right: n%2 == 0}
+	ps := s.d.res.PageFor(sel)
+	h := ps.Height - ps.Margin[css.Top] - ps.Margin[css.Bottom]
+	if h < 1 {
+		h = 1
+	}
+	s.styles = append(s.styles, ps)
+	s.names = append(s.names, s.curName)
+	s.blanks = append(s.blanks, s.nextBlank)
+	s.reserves = append(s.reserves, 0)
+	s.tops = append(s.tops, s.tops[n]+h)
+	s.nextFirst, s.nextBlank = false, false
+}
+
+// pageOf returns the page containing strip position y, materialising
+// pages up to it.
+func (s *pageSeq) pageOf(y float64) int {
+	for s.tops[len(s.tops)-1] <= y+1e-7 {
+		s.materialise()
+	}
+	i := sort.Search(len(s.tops), func(k int) bool { return s.tops[k] > y+1e-7 }) - 1
+	if i < 0 {
+		i = 0
+	}
+	return i
+}
+
+func (s *pageSeq) nameAt(y float64) string { return s.names[s.pageOf(y)] }
+
+// truncate forgets page i and the pages after it, which hold nothing yet.
+func (s *pageSeq) truncate(i int) {
+	for len(s.styles) <= i {
+		s.materialise()
+	}
+	s.styles, s.names, s.blanks, s.reserves, s.tops = s.styles[:i], s.names[:i], s.blanks[:i], s.reserves[:i], s.tops[:i+1]
+}
+
+// restart continues the sequence from page i with a named page and, when
+// first is set, as the start of a page group (its first page matches
+// :first). An empty name keeps the current one.
+func (s *pageSeq) restart(i int, name string, first bool) {
+	s.truncate(i)
+	if name != "" {
+		s.curName = name
+	}
+	s.nextFirst = first
+	s.materialise()
+}
+
+// reserveBottom keeps h points at the bottom of page i free of flow.
+func (s *pageSeq) reserveBottom(i int, h float64) {
+	for len(s.reserves) <= i {
+		s.materialise()
+	}
+	s.reserves[i] += h
+}
+
+// parity moves the page top y to the next right (or left) page, marking
+// the page skipped on the way as blank.
+func (s *pageSeq) parity(y float64, right bool) float64 {
+	i := s.pageOf(y)
+	if (i%2 == 0) == right {
+		return y
+	}
+	first := s.nextFirst
+	s.truncate(i)
+	s.nextBlank, s.nextFirst = true, false
+	s.materialise()
+	s.nextFirst = first
+	return s.tops[i+1]
 }
 
 // deepestBottom finds the lowest fragment edge (lines moved to later
@@ -69,11 +331,19 @@ func deepestBottom(f *Fragment) float64 {
 }
 
 // marginArea returns the rectangle of a page margin box.
-func (d *Doc) marginArea(name string) (x, y, w, h float64, ok bool) {
-	ps := d.page
+func (d *Doc) marginArea(ps *css.PageStyle, name string) (x, y, w, h float64, ok bool) {
 	ml, mr, mt, mb := ps.Margin[css.Left], ps.Margin[css.Right], ps.Margin[css.Top], ps.Margin[css.Bottom]
 	cw := ps.Width - ml - mr
 	switch name {
+	case "top":
+		// The reference's shorthands for the centre boxes.
+		return ml, 0, cw, mt, true
+	case "bottom":
+		return ml, ps.Height - mb, cw, mb, true
+	case "left":
+		return 0, mt, ml, ps.Height - mt - mb, true
+	case "right":
+		return ps.Width - mr, mt, mr, ps.Height - mt - mb, true
 	case "top-left":
 		return ml, 0, cw / 3, mt, true
 	case "top-center":
@@ -112,10 +382,10 @@ func (d *Doc) marginArea(name string) (x, y, w, h float64, ok bool) {
 
 // layoutMarginBoxes lays out the page margin boxes for the current page
 // counters, in page coordinates.
-func (d *Doc) layoutMarginBoxes() []*Fragment {
+func (d *Doc) layoutMarginBoxes(ps *css.PageStyle) []*Fragment {
 	var out []*Fragment
-	for name, mst := range d.page.MarginBoxes {
-		x, y, w, h, ok := d.marginArea(name)
+	for name, mst := range ps.MarginBoxes {
+		x, y, w, h, ok := d.marginArea(ps, name)
 		if !ok {
 			continue
 		}
@@ -174,8 +444,8 @@ func (d *Doc) marginBoxContent(mst *css.Style) *Box {
 }
 
 // layoutOverlay lays out the @prince-overlay content centred on the page.
-func (d *Doc) layoutOverlay() []*Fragment {
-	ost := d.page.Overlay
+func (d *Doc) layoutOverlay(ps *css.PageStyle) []*Fragment {
+	ost := ps.Overlay
 	if ost == nil {
 		return nil
 	}
@@ -189,16 +459,16 @@ func (d *Doc) layoutOverlay() []*Fragment {
 		return nil
 	}
 	P := &margins{}
-	frag := d.layoutBlockBox(rb, 0, 0, d.page.Width, d.page.Height, true, nil, nil, P, layoutOpts{forceW: -1, forceH: -1, shrink: true, avail: d.page.Width})
+	frag := d.layoutBlockBox(rb, 0, 0, ps.Width, ps.Height, true, nil, nil, P, layoutOpts{forceW: -1, forceH: -1, shrink: true, avail: ps.Width})
 	// Centre on the page unless positioned explicitly.
 	st := rb.Style
-	cx := (d.page.Width - frag.W) / 2
-	cy := (d.page.Height - frag.H) / 2
+	cx := (ps.Width - frag.W) / 2
+	cy := (ps.Height - frag.H) / 2
 	if !st.Left.IsAuto() {
-		cx = st.Left.Resolve(d.page.Width, 0)
+		cx = st.Left.Resolve(ps.Width, 0)
 	}
 	if !st.Top.IsAuto() {
-		cy = st.Top.Resolve(d.page.Height, 0)
+		cy = st.Top.Resolve(ps.Height, 0)
 	}
 	shiftFragment(frag, cx-frag.X, cy-frag.Y)
 	frag.Transform = st.Transform

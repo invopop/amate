@@ -478,6 +478,9 @@ const (
 	ContentURL
 	ContentOpenQuote
 	ContentCloseQuote
+	ContentText          // content(): the element's own text, in string-set
+	ContentStringRef     // string(name, policy): a running string
+	ContentTargetCounter // target-counter(url, counter, style): a cross-reference
 )
 
 // ContentItem is one piece of a content list.
@@ -487,6 +490,12 @@ type ContentItem struct {
 	Style  string // counter style, e.g. decimal, upper-roman
 	Sep    string // counters() separator
 	Policy string // element() policy: start, first, last, first-except
+}
+
+// StringSet is one assignment of the string-set property.
+type StringSet struct {
+	Name    string
+	Content []ContentItem
 }
 
 // CounterOp is one entry of counter-increment / counter-reset.

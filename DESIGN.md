@@ -137,6 +137,62 @@ production renderer image and is mirrored in the code noted.
   empty block that honours `clear`; `width: max-content | min-content |
   fit-content` and `height: fit-content` size on the intrinsic widths.
 
+## Paged-media features beyond gobl.html
+
+Rendering the reference renderer's own sample documents (a thesis, a
+textbook, a newsletter, a W3C specification, catalogues and invoices)
+against its output added these, each checked against the sample's
+reference PDF:
+
+- **Page selectors and named pages** (`css.PageFor`, `layout.pageSeq`):
+  `@page :first`, `:left`, `:right`, `:blank`, `@page name` and
+  `name:first`, the `page` property (inherited) and `prince-page-group:
+  start`, which makes a group's first page match `:first`. Pages are
+  materialised in order as layout reaches them, each with its own size,
+  margins and margin boxes, so the flow strip is cut at per-page content
+  heights; the flow keeps the first page's content width (left and right
+  pages mirror their margins). `break-before: left | right` inserts a
+  blank page when needed. A forced break on a page that holds no content
+  yet (only ancestors' top edges) takes effect in place, and margins
+  before a forced break are truncated while those after it are kept
+  (CSS Fragmentation §5.2).
+- **Running strings**: `string-set` with `content()`, strings, counters
+  and `attr()`; `string(name, start | first | last | first-except)` in
+  margin boxes, resolved per page like page counters. `<title>` assigns
+  from page one.
+- **Page counter resets** (`counter-reset: page n` restarts numbering on
+  the element's page) and **cross-references**: `target-counter(attr(href),
+  page)` lays the document out a second time with the page numbers filled
+  in; other counters read a snapshot taken at the target element.
+  `leader()` draws nothing.
+- **Page floats**: `float: bottom` sits at the bottom of the current page
+  (the next one when it does not fit) and the page keeps that space;
+  `float: top` starts the page it is on or the next one.
+- **Absolute and fixed positioning**: the containing block is the nearest
+  positioned ancestor, else the first page area; `left`/`right` pin the
+  width when both are set, otherwise shrink-to-fit; fixed boxes repeat on
+  every page. Stray table cells of a positioned row get an anonymous
+  full-width table.
+- **Background images** on boxes and on `@page` (`background-image`,
+  `-repeat`, `-position`, `-size`, the shorthand; an SVG without
+  dimensions fills the box). A shorthand made only of vendor gradients is
+  ignored, keeping the earlier colour.
+- **Multi-column layout** (`layoutMulticol`): `columns`, `column-count`,
+  `column-width`, `column-gap`, `column-span: all` (a block whose content
+  is nothing but spanning boxes spans too) and `column-fill`. A segment's
+  content is laid out in a column-wide strip that an inner pager cuts at
+  the column heights (what is left of the current page, then whole
+  pages); every fragment is then moved to its column, and content that
+  fits the first page's columns is balanced. Column rules, column floats
+  and `break-inside: avoid-column` are not implemented.
+- Margin box shorthands `@top`, `@bottom`, `@left`, `@right`.
+
+Not implemented from those samples: footnotes (`float: footnote`,
+`@footnotes`), hyphenation, `float: outside | inside` and
+`margin-outside`, named flows (`flow-into`/`flow()`), CSS grid, MathML,
+`transform` on HTML boxes, the fonts the reference ships with, crop marks
+and bleed.
+
 ## Resources
 
 `Options.Fetch` serves http(s) URLs and `Options.Base` resolves relative

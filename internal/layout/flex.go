@@ -495,7 +495,7 @@ func (d *Doc) layoutFlex(b *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *float
 				// reaches into the space reserved for the open boxes'
 				// bottom edges.
 				crossPaged := pg != nil && (pg.pageOf(crossPos) != pg.pageOf(crossPos+lc) ||
-					crossPos+lc > pg.top(crossPos)+pg.ch-pg.reserve+0.01)
+					crossPos+lc > pg.limit(crossPos)+0.01)
 				if crossPaged {
 					// The line crosses a page boundary: lay the item out in
 					// place with the pager so its content fragments.
@@ -614,7 +614,7 @@ func (d *Doc) layoutFlex(b *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *float
 	// Same rule as block containers: if every item's content starts on a
 	// later page than the container's top edge, start the container there.
 	if pg != nil && !o.noTopMargin && (e.border[css.Top] > 0 || e.padding[css.Top] > 0) && len(children) > 0 {
-		if first := firstContentY(frag); first >= 0 && pg.pageOf(first) > pg.pageOf(by) && first-by < pg.ch {
+		if first := firstContentY(frag); first >= 0 && pg.pageOf(first) > pg.pageOf(by) && first-by < pg.heightAt(by) {
 			if ny := pg.nextTop(by); ny > by {
 				P.reset()
 				return d.layoutFlex(b, x, ny, cbW, cbH, cbHKnown, nil, pg, P, layoutOpts{forceW: o.forceW, forceH: o.forceH, shrink: o.shrink, avail: o.avail, noTopMargin: true})

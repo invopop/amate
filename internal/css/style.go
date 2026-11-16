@@ -4,9 +4,13 @@ package css
 // are in points. Fields that are not meaningful for a property's current
 // keyword hold their zero value.
 type Style struct {
-	Display        Display
-	Position       Position
-	Running        string // running(name) for position: running
+	Display  Display
+	Position Position
+	Running  string // running(name) for position: running
+	// PageName is the named page (`page: body`), inherited; PageGroupStart
+	// starts a page group whose first page matches :first.
+	PageName       string
+	PageGroupStart bool
 	Float          Float
 	FloatDeferPage bool
 	Clear          Clear
@@ -23,7 +27,17 @@ type Style struct {
 	Radius  [4]float64
 
 	Background Color
-	Color      Color
+	// BackgroundImage is the url of the background image (empty for none);
+	// BackgroundRepeat is 0 repeat, 1 no-repeat, 2 repeat-x, 3 repeat-y;
+	// BackgroundSize is auto, lengths/percentages or the cover/contain
+	// keyword; BackgroundPosition places the image (percentages position
+	// both the image and the box).
+	BackgroundImage    string
+	BackgroundRepeat   uint8
+	BackgroundSize     [2]Value
+	BackgroundSizeKW   string
+	BackgroundPosition [2]Value
+	Color              Color
 
 	FontFamily []string
 	FontSize   float64
@@ -59,6 +73,12 @@ type Style struct {
 	Order          int
 	RowGap         Value
 	ColumnGap      Value
+	// Multi-column layout: ColumnCount 0 is auto; ColumnWidth auto or a
+	// length; ColumnSpan all; ColumnFill balance (default) or auto.
+	ColumnCount int
+	ColumnWidth Value
+	ColumnSpan  bool
+	ColumnFill  string
 
 	BorderCollapse bool
 	BorderSpacing  [2]float64
@@ -74,7 +94,8 @@ type Style struct {
 	Widows      int
 
 	Content          []ContentItem
-	ContentSet       bool // content was specified (not normal)
+	StringSet        []StringSet // string-set assignments
+	ContentSet       bool        // content was specified (not normal)
 	CounterIncrement []CounterOp
 	CounterReset     []CounterOp
 	Quotes           []string
@@ -100,6 +121,7 @@ func initial() *Style {
 		MinWidth:        Value{K: Auto},
 		MinHeight:       Value{K: Auto},
 		MaxWidth:        Value{K: Auto},
+		ColumnWidth:     Value{K: Auto},
 		MaxHeight:       Value{K: Auto},
 		Color:           Black,
 		Background:      Transparent,
@@ -147,6 +169,7 @@ func inheritFrom(parent *Style) *Style {
 	st.LineHeight = parent.LineHeight
 	st.TextAlign = parent.TextAlign
 	st.TextTransform = parent.TextTransform
+	st.PageName = parent.PageName
 	st.TextDecoration = parent.TextDecoration // propagated to text, close enough
 	st.WhiteSpace = parent.WhiteSpace
 	st.WordBreak = parent.WordBreak

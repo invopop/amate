@@ -2,6 +2,7 @@ package layout
 
 import (
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -40,10 +41,14 @@ func (m *margins) merge(o *margins) {
 func (m *margins) value() float64 { return m.pos + m.neg }
 func (m *margins) reset()         { *m = margins{} }
 
-// pager knows the page content height; y positions live in a continuous
-// strip where page n spans [n*ch, (n+1)*ch).
+// pager maps the continuous strip of flow coordinates to pages. With a
+// page sequence the strip is cut at the content height of each page
+// (:first, :left/:right and named pages differ); without one (margin
+// boxes, measuring passes) every page has the fixed height ch.
 type pager struct {
-	ch float64
+	ch   float64
+	seq  *pageSeq
+	cols *colSeq // inside a multi-column container: the strip is cut at columns
 	// reserve is the bottom padding and border of the open ancestor boxes.
 	// The reference keeps that space free at every page break inside a box (the
 	// edge is drawn on each fragment), so content fits a page only above
@@ -51,39 +56,85 @@ type pager struct {
 	reserve float64
 }
 
+func (p *pager) active() bool { return p != nil && (p.seq != nil || p.cols != nil || p.ch > 0) }
+
 func (p *pager) pageOf(y float64) int {
-	if p == nil || p.ch <= 0 {
+	if !p.active() {
 		return 0
+	}
+	if p.seq != nil {
+		return p.seq.pageOf(y)
+	}
+	if p.cols != nil {
+		return p.cols.colOf(y)
 	}
 	return int(math.Floor(y/p.ch + 1e-7))
 }
 
 func (p *pager) top(y float64) float64 {
+	if p != nil && p.seq != nil {
+		return p.seq.tops[p.seq.pageOf(y)]
+	}
+	if p != nil && p.cols != nil {
+		return p.cols.tops[p.cols.colOf(y)]
+	}
 	return float64(p.pageOf(y)) * p.ch
 }
+
+// heightAt is the content height of the page containing y.
+func (p *pager) heightAt(y float64) float64 {
+	if !p.active() {
+		return 0
+	}
+	if p.seq != nil {
+		i := p.seq.pageOf(y)
+		return p.seq.tops[i+1] - p.seq.tops[i]
+	}
+	if p.cols != nil {
+		i := p.cols.colOf(y)
+		return p.cols.tops[i+1] - p.cols.tops[i]
+	}
+	return p.ch
+}
+
+// bottom is the strip position where the page containing y ends, which
+// is also the top of the next page.
+func (p *pager) bottom(y float64) float64 { return p.top(y) + p.heightAt(y) }
+
+// limit is the lowest strip position content may reach on the page
+// containing y: its bottom less the open boxes' bottom edges and the
+// space bottom page floats took.
+func (p *pager) limit(y float64) float64 {
+	l := p.bottom(y) - p.reserve
+	if p.seq != nil {
+		l -= p.seq.reserves[p.seq.pageOf(y)]
+	}
+	return l
+}
+
+// usable is the height left for content on the page containing y.
+func (p *pager) usable(y float64) float64 { return p.limit(y) - p.top(y) }
 
 // nextTop returns the top of the page after the one containing y, or y
 // itself when y already sits at a page top.
 func (p *pager) nextTop(y float64) float64 {
-	if p == nil || p.ch <= 0 {
+	if !p.active() {
 		return y
 	}
-	t := p.top(y)
-	if math.Abs(y-t) < 0.01 {
+	if math.Abs(y-p.top(y)) < 0.01 {
 		return y
 	}
-	return t + p.ch
+	return p.bottom(y)
 }
 
 // fit returns where an atomic box of height h starting at y should go:
 // unchanged when it fits on its page, else the next page top.
 func (p *pager) fit(y, h float64) float64 {
-	if p == nil || p.ch <= 0 || h > p.ch-p.reserve {
+	if !p.active() || h > p.usable(y) {
 		return y
 	}
-	t := p.top(y)
-	if y+h > t+p.ch-p.reserve+0.01 {
-		return t + p.ch
+	if y+h > p.limit(y)+0.01 {
+		return p.bottom(y)
 	}
 	return y
 }
@@ -208,6 +259,7 @@ type layoutOpts struct {
 	shrink      bool    // shrink-to-fit within avail
 	avail       float64
 	noTopMargin bool // margin truncated at a page top
+	inColumns   bool // laying out the content of a multi-column container
 }
 
 // layoutBlockBox dispatches a block-level box. x is the containing block's
@@ -220,15 +272,73 @@ func (d *Doc) layoutBlockBox(b *Box, x, y, cbW, cbH float64, cbHKnown bool, fl *
 			defer func() { pg.reserve -= pb }()
 		}
 	}
-	switch b.Kind {
-	case FlexBox:
-		return d.layoutFlex(b, x, y, cbW, cbH, cbHKnown, fl, pg, P, o)
-	case TableBox:
-		return d.layoutTable(b, x, y, cbW, cbH, cbHKnown, fl, pg, P, o)
-	case ReplacedBox:
-		return d.layoutReplaced(b, x, y, cbW, cbH, cbHKnown, P, o)
+	var frag *Fragment
+	switch {
+	case isMulticol(b) && !o.inColumns:
+		frag = d.layoutMulticol(b, x, y, cbW, cbH, cbHKnown, pg, P, o)
+	case b.Kind == FlexBox:
+		frag = d.layoutFlex(b, x, y, cbW, cbH, cbHKnown, fl, pg, P, o)
+	case b.Kind == TableBox:
+		frag = d.layoutTable(b, x, y, cbW, cbH, cbHKnown, fl, pg, P, o)
+	case b.Kind == ReplacedBox:
+		frag = d.layoutReplaced(b, x, y, cbW, cbH, cbHKnown, P, o)
+	default:
+		frag = d.layoutBlockContainer(b, x, y, cbW, cbH, cbHKnown, fl, pg, P, o)
 	}
-	return d.layoutBlockContainer(b, x, y, cbW, cbH, cbHKnown, fl, pg, P, o)
+	if len(b.Abs) > 0 {
+		d.layoutAbs(b, frag)
+	}
+	return frag
+}
+
+// layoutAbs lays out the absolutely positioned boxes whose containing
+// block is cb, against its padding box (the first page area for the
+// root), and paints them with it. Fixed boxes are placed per page.
+func (d *Doc) layoutAbs(cb *Box, cbFrag *Fragment) {
+	e := resolveEdges(cb.Style, cbFrag.W)
+	x, y := cbFrag.X+e.border[css.Left], cbFrag.Y+e.border[css.Top]
+	w, h := cbFrag.W-e.border[css.Left]-e.border[css.Right], cbFrag.H-e.border[css.Top]-e.border[css.Bottom]
+	if cb == d.root {
+		x, y, w, h = 0, 0, d.cw, d.ch
+	}
+	for _, ab := range cb.Abs {
+		if ab.Fixed {
+			continue
+		}
+		cbFrag.Children = append(cbFrag.Children, d.placeAbs(ab, x, y, w, h))
+	}
+}
+
+// placeAbs lays out one absolutely positioned box inside the containing
+// block rectangle: shrink-to-fit unless both left and right pin its
+// width, then offset by the insets (bottom and right measured from the
+// far edges).
+func (d *Doc) placeAbs(ab *Box, x, y, w, h float64) *Fragment {
+	st := ab.Style
+	ae := resolveEdges(st, w)
+	opts := layoutOpts{forceW: -1, forceH: -1, shrink: true, avail: w}
+	left, right := !st.Left.IsAuto(), !st.Right.IsAuto()
+	if left && right && st.Width.IsAuto() {
+		opts.shrink = false
+		opts.forceW = maxf(w-st.Left.Resolve(w, 0)-st.Right.Resolve(w, 0)-ae.horizontal(), 0)
+	}
+	frag := d.layoutBlockBox(ab, x, y, w, h, true, nil, nil, &margins{}, opts)
+	fx := x + ae.margin[css.Left]
+	switch {
+	case left:
+		fx = x + st.Left.Resolve(w, 0) + ae.margin[css.Left]
+	case right:
+		fx = x + w - st.Right.Resolve(w, 0) - frag.W - ae.margin[css.Right]
+	}
+	fy := y + ae.margin[css.Top]
+	switch {
+	case !st.Top.IsAuto():
+		fy = y + st.Top.Resolve(h, 0) + ae.margin[css.Top]
+	case !st.Bottom.IsAuto():
+		fy = y + h - st.Bottom.Resolve(h, 0) - frag.H - ae.margin[css.Bottom]
+	}
+	shiftFragment(frag, fx-frag.X, fy-frag.Y)
+	return frag
 }
 
 // usedWidth resolves the content width and auto margins of a block.
@@ -366,6 +476,9 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 		contentY := by + e.border[css.Top] + e.padding[css.Top]
 		lines, h, _ := d.layoutInline(b, contentX, contentY, cw, cfl, pg)
 		frag.Children = append(frag.Children, lines...)
+		if len(lines) > 0 && pg != nil && pg.seq != nil {
+			d.contentMax = maxf(d.contentMax, contentY+h)
+		}
 		contentBottom = contentY + h
 		hasContent = len(lines) > 0 || hasTopBP || hasBottomBP || fh > 0 || minH > 0
 		if !hasContent {
@@ -389,7 +502,16 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 				continue
 			}
 			if c.Style.Float == css.FloatTop || c.Style.Float == css.FloatBottom {
-				// Page floats (float: top | bottom): only used by the scripting variant.
+				if pg == nil || pg.seq == nil {
+					continue
+				}
+				if cf := d.pageFloat(c, pg, &curY, childP, contentX, cw, fh, innerKnown); cf != nil {
+					if !resolved {
+						by = curY
+						resolved = true
+					}
+					frag.Children = append(frag.Children, cf)
+				}
 				continue
 			}
 			if c.Style.Clear != css.ClearNone {
@@ -401,13 +523,16 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 				}
 				curY = cfl.clearY(curY, c.Style.Clear)
 			}
-			if c.Style.BreakBefore == css.BreakPage && pg != nil {
-				curY += childP.value()
-				childP.reset()
-				curY = pg.nextTop(curY)
-				if !resolved {
-					by = curY
-					resolved = true
+			if pg != nil {
+				// Margins before a forced break are truncated (CSS Fragmentation
+				// §5.2), so the break is measured from the content so far.
+				if ny, ok := d.pageBreakBefore(c, pg, curY); ok {
+					childP.reset()
+					curY = ny
+					if !resolved {
+						by = curY
+						resolved = true
+					}
 				}
 			}
 			mark := cfl.save()
@@ -422,8 +547,8 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 				for _, rc := range cfl.rects[mark.n:] {
 					ah = maxf(ah, rc.y+rc.h-cf.Y)
 				}
-				if ah > pg.ch-pg.reserve {
-					ah = pg.ch - pg.reserve
+				if ah > pg.usable(cf.Y) {
+					ah = pg.usable(cf.Y)
 				}
 				if ny := pg.fit(cf.Y, ah); ny != cf.Y {
 					cfl.restore(mark)
@@ -481,7 +606,7 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 	// A box whose first content moved to the next page starts there too
 	// (the reference keeps the top edge, padding and border with the content).
 	if pg != nil && !o.noTopMargin && hasTopBP && len(frag.Children) > 0 {
-		if first := firstContentY(frag); first >= 0 && pg.pageOf(first) > pg.pageOf(by) && first-by < pg.ch {
+		if first := firstContentY(frag); first >= 0 && pg.pageOf(first) > pg.pageOf(by) && first-by < pg.heightAt(by) {
 			ny := pg.nextTop(by)
 			if ny > by {
 				cfl.restore(startMark)
@@ -683,8 +808,10 @@ func lastBaseline(f *Fragment) (float64, bool) {
 
 // assignCounters resolves static counters (everything but page/pages) in
 // document order, writing the text into counter boxes.
-func assignCounters(root *Box) {
+func assignCounters(root *Box) map[string]*Box {
 	vals := map[string]int{}
+	ids := map[string]*Box{}
+	var targets []*Box
 	var walk func(b *Box)
 	walk = func(b *Box) {
 		st := b.Style
@@ -717,6 +844,24 @@ func assignCounters(root *Box) {
 				}
 				vals[op.Name] += op.Value
 			}
+			if b.Node != nil {
+				if id := attr(b.Node, "id"); id != "" {
+					ids[id] = b
+					b.Counters = make(map[string]int, len(vals))
+					for k, v := range vals {
+						b.Counters[k] = v
+					}
+				}
+			}
+			if len(st.StringSet) > 0 {
+				b.Strings = b.Strings[:0]
+				for _, ss := range st.StringSet {
+					b.Strings = append(b.Strings, contentValue(b, ss.Content, vals))
+				}
+			}
+		}
+		if b.Kind == TextBox && strings.HasPrefix(b.Pseudo, "target:") {
+			targets = append(targets, b)
 		}
 		if b.Kind == TextBox && strings.HasPrefix(b.Pseudo, "counter:") {
 			parts := strings.SplitN(b.Pseudo, ":", 3)
@@ -742,6 +887,97 @@ func assignCounters(root *Box) {
 		}
 	}
 	walk(root)
+	// Cross-references to element counters read the snapshot taken at the
+	// target; page numbers are filled in by the layout passes.
+	for _, b := range targets {
+		parts := strings.SplitN(strings.TrimPrefix(b.Pseudo, "target:"), ":", 3)
+		if len(parts) < 3 || parts[0] == "page" {
+			continue
+		}
+		if tb := ids[parts[2]]; tb != nil && tb.Counters != nil {
+			b.Text = []rune(formatCounter(tb.Counters[parts[0]], parts[1]))
+		}
+	}
+	return ids
+}
+
+// contentValue evaluates a string-set content list at a box with the
+// counter values in force there.
+func contentValue(b *Box, items []css.ContentItem, vals map[string]int) string {
+	var sb strings.Builder
+	for _, it := range items {
+		switch it.Kind {
+		case css.ContentText:
+			sb.WriteString(textContent(b.Node))
+		case css.ContentString:
+			sb.WriteString(it.Text)
+		case css.ContentCounter:
+			sb.WriteString(formatCounter(vals[it.Text], it.Style))
+		case css.ContentAttr:
+			if b.Node != nil {
+				sb.WriteString(attr(b.Node, it.Text))
+			}
+		}
+	}
+	return sb.String()
+}
+
+// dynamicText resolves the text of a page counter or running-string box
+// for the page being laid out.
+func (d *Doc) dynamicText(b *Box) (string, bool) {
+	switch {
+	case strings.HasPrefix(b.Pseudo, "counter:"):
+		return d.counterText(b), true
+	case strings.HasPrefix(b.Pseudo, "string:"):
+		return d.stringText(b), true
+	}
+	return "", false
+}
+
+// stringText evaluates string(name, policy) on the current page: the
+// value set on the page (first or last assignment) or carried over from
+// earlier pages; first-except is empty on the pages that set it.
+func (d *Doc) stringText(b *Box) string {
+	parts := strings.SplitN(b.Pseudo, ":", 3)
+	if len(parts) < 2 {
+		return ""
+	}
+	name, policy := parts[1], "first"
+	if len(parts) > 2 && parts[2] != "" {
+		policy = parts[2]
+	}
+	var before, first, last string
+	onPage := false
+	for _, a := range d.strings[name] {
+		switch {
+		case a.page < d.curPage:
+			before = a.value
+		case a.page == d.curPage:
+			if !onPage {
+				first = a.value
+			}
+			last = a.value
+			onPage = true
+		}
+	}
+	switch policy {
+	case "start":
+		return before
+	case "last":
+		if onPage {
+			return last
+		}
+		return before
+	case "first-except":
+		if onPage {
+			return ""
+		}
+		return before
+	}
+	if onPage {
+		return first
+	}
+	return before
 }
 
 // counterText returns the text of a counter box, resolving page counters
@@ -811,4 +1047,292 @@ func alpha(v int, base rune) string {
 		v /= 26
 	}
 	return string(out)
+}
+
+// pageBreakBefore applies the forced breaks a box asks for before it: a
+// page break, a break to the next left or right page (leaving a blank
+// page when needed), a change of named page or the start of a page group.
+// It returns the new position and whether a break happened.
+func (d *Doc) pageBreakBefore(c *Box, pg *pager, y float64) (float64, bool) {
+	st := c.Style
+	brk := st.BreakBefore
+	forced := brk == css.BreakPage || brk == css.BreakLeft || brk == css.BreakRight
+	newName := false
+	if pg.seq != nil {
+		newName = st.PageName != "" && st.PageName != pg.seq.nameAt(y)
+	}
+	group := st.PageGroupStart && pg.seq != nil
+	if !forced && !newName && !group {
+		return y, false
+	}
+	// A page that holds no content yet (only ancestors' top edges) takes
+	// the break in place instead of leaving a blank page behind.
+	if d.contentMax > pg.top(y)+0.01 {
+		y = pg.nextTop(y)
+	} else {
+		y = pg.top(y) + (y - pg.top(y))
+	}
+	if pg.seq != nil {
+		if brk == css.BreakLeft || brk == css.BreakRight {
+			y = pg.seq.parity(y, brk == css.BreakRight)
+		}
+		if newName || group {
+			pg.seq.restart(pg.seq.pageOf(y), st.PageName, st.PageGroupStart)
+		}
+	}
+	return y, true
+}
+
+// pageFloat places a page float: a top float starts the page it is on
+// (or the next one when content precedes it) and the flow continues
+// below it; a bottom float sits at the bottom of the current page (or
+// the next page when it does not fit) and the page keeps that space.
+func (d *Doc) pageFloat(c *Box, pg *pager, curY *float64, childP *margins, contentX, cw, fh float64, innerKnown bool) *Fragment {
+	y0 := *curY + childP.value()
+	if c.Style.Float == css.FloatTop {
+		if math.Abs(y0-pg.top(y0)) > 0.01 {
+			y0 = pg.nextTop(y0)
+		}
+		childP.reset()
+		cf := d.layoutBlockBox(c, contentX, y0, cw, fh, innerKnown, &floatCtx{}, pg, childP, layoutOpts{forceW: -1, forceH: -1, noTopMargin: true})
+		*curY = cf.Y + cf.H
+		return cf
+	}
+	trial := d.layoutBlockBox(c, contentX, 0, cw, fh, innerKnown, &floatCtx{}, nil, &margins{}, layoutOpts{forceW: -1, forceH: -1})
+	e := resolveEdges(c.Style, cw)
+	h := trial.H + e.margin[css.Top] + e.margin[css.Bottom]
+	py := y0
+	if y0+h > pg.limit(y0) {
+		py = pg.nextTop(y0)
+	}
+	fy := pg.limit(py) - h
+	cf := d.layoutBlockBox(c, contentX, fy, cw, fh, innerKnown, &floatCtx{}, nil, &margins{}, layoutOpts{forceW: -1, forceH: -1})
+	pg.seq.reserveBottom(pg.pageOf(fy), h)
+	return cf
+}
+
+// isMulticol reports a block that lays its content out in columns.
+func isMulticol(b *Box) bool {
+	st := b.Style
+	return b.Kind == BlockBox && (st.ColumnCount > 1 || (st.ColumnWidth.K == css.Length && st.ColumnWidth.V > 0))
+}
+
+// columnsFor resolves the column count, width and gap of a multi-column
+// container with content width cw (CSS Multi-column §3.4 pseudo-algorithm).
+func columnsFor(st *css.Style, cw float64) (n int, colW, gap float64) {
+	gap = st.FontSize
+	if !st.ColumnGap.IsAuto() {
+		gap = st.ColumnGap.Resolve(cw, st.FontSize)
+	}
+	n = st.ColumnCount
+	if st.ColumnWidth.K == css.Length && st.ColumnWidth.V > 0 {
+		fit := int(math.Floor((cw + gap) / (st.ColumnWidth.V + gap)))
+		if fit < 1 {
+			fit = 1
+		}
+		if n == 0 || fit < n {
+			n = fit
+		}
+	}
+	if n < 1 {
+		n = 1
+	}
+	colW = (cw - float64(n-1)*gap) / float64(n)
+	if colW < 1 {
+		colW = 1
+	}
+	return n, colW, gap
+}
+
+// layoutMulticol lays out a multi-column container. Its children flow in
+// column-wide segments; a child with column-span: all sits between
+// segments at full width.
+func (d *Doc) layoutMulticol(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *pager, P *margins, o layoutOpts) *Fragment {
+	st := b.Style
+	e := resolveEdges(st, cbW)
+	cw := d.usedWidth(b, &e, cbW, o)
+	bx := x + e.margin[css.Left]
+	if !o.noTopMargin {
+		P.add(e.margin[css.Top])
+	}
+	by := y + P.value()
+	P.reset()
+	contentX := bx + e.border[css.Left] + e.padding[css.Left]
+	contentY := by + e.border[css.Top] + e.padding[css.Top]
+	n, colW, gap := columnsFor(st, cw)
+	frag := &Fragment{Box: b, X: bx, Y: by, W: cw + e.bpHorizontal()}
+	curY := contentY
+	var run []*Box
+	flush := func() {
+		if len(run) == 0 {
+			return
+		}
+		inner := &Box{Kind: BlockBox, Style: anonymousStyle(st), Anonymous: true, Parent: b, Children: run}
+		wrapInlines(inner)
+		cf, bottom := d.layoutColumns(inner, contentX, curY, colW, n, gap, pg, st.ColumnFill != "auto")
+		frag.Children = append(frag.Children, cf)
+		curY = bottom
+		run = nil
+	}
+	for _, c := range b.Children {
+		if spansColumns(c) {
+			// A spanning child (an inline image too) is a block of its own.
+			flush()
+			cP := &margins{}
+			cf := d.layoutBlockBox(c, contentX, curY, cw, cbH, cbHKnown, &floatCtx{}, pg, cP, layoutOpts{forceW: -1, forceH: -1})
+			frag.Children = append(frag.Children, cf)
+			curY = cf.Y + cf.H + cP.value()
+			continue
+		}
+		run = append(run, c)
+	}
+	flush()
+	h := curY - contentY
+	if fh := contentHeight(st, &e, cbH, cbHKnown); fh >= 0 {
+		h = fh
+	}
+	h = clampHeight(st, &e, h, cbH, cbHKnown)
+	frag.H = h + e.bpVertical()
+	P.add(e.margin[css.Bottom])
+	return frag
+}
+
+// layoutColumns flows a block's content through n columns of width colW
+// from (x0, y0): the content is laid out in a strip that an inner pager
+// cuts at the column heights (what is left of the current page, then
+// whole pages) and every fragment is then moved to its column. Content
+// that fits the first page's columns is balanced. It returns the
+// fragment and the flow position below the columns.
+func (d *Doc) layoutColumns(inner *Box, x0, y0, colW float64, n int, gap float64, outer *pager, balance bool) (*Fragment, float64) {
+	first := 1e9
+	if outer.active() {
+		first = outer.limit(y0) - y0
+		if first < 24 {
+			y0 = outer.nextTop(y0)
+			first = outer.usable(y0)
+		}
+	}
+	lay := func(firstH float64) (*Fragment, *colSeq, float64) {
+		cs := &colSeq{outer: outer, n: n, base: y0, first: firstH, tops: []float64{y0}}
+		fl := &floatCtx{}
+		f := d.layoutBlockBox(inner, x0, y0, colW, 0, false, fl, &pager{cols: cs}, &margins{}, layoutOpts{forceW: -1, forceH: -1, inColumns: true})
+		f.Children = append(f.Children, fl.frags...)
+		return f, cs, maxf(f.Y+f.H, deepestBottom(f))
+	}
+	f, cs, end := lay(first)
+	if balance && cs.colOf(end-0.01) < n {
+		// Everything fits on this page: shorten the columns until the
+		// content just needs all of them.
+		target := math.Ceil((end - y0) / float64(n))
+		for i := 0; i < 8 && target < first; i++ {
+			f2, cs2, end2 := lay(target)
+			if cs2.colOf(end2-0.01) < n {
+				f, cs, end = f2, cs2, end2
+				break
+			}
+			target *= 1.15
+		}
+	}
+	cs.remap(f, colW+gap)
+	last := cs.colOf(end - 0.01)
+	p := last / n
+	bottom := cs.pageTop(p)
+	for i := p * n; i <= last; i++ {
+		bottom = maxf(bottom, cs.pageTop(p)+minf(end, cs.tops[i+1])-cs.tops[i])
+	}
+	return f, bottom
+}
+
+// colSeq cuts the strip of a multi-column segment into columns: the
+// first page's columns are first high, later pages' as high as the page
+// leaves. tops[i] is the strip position where column i starts.
+type colSeq struct {
+	outer *pager
+	n     int
+	base  float64
+	first float64
+	tops  []float64
+}
+
+// pageTop is the real position of the top of page p's columns.
+func (cs *colSeq) pageTop(p int) float64 {
+	if p == 0 || !cs.outer.active() {
+		return cs.base
+	}
+	t := cs.outer.top(cs.base)
+	for i := 0; i < p; i++ {
+		t = cs.outer.bottom(t)
+	}
+	return t
+}
+
+func (cs *colSeq) heightOf(p int) float64 {
+	if p == 0 {
+		return cs.first
+	}
+	if !cs.outer.active() {
+		return 1e9
+	}
+	return cs.outer.usable(cs.pageTop(p))
+}
+
+func (cs *colSeq) colOf(y float64) int {
+	for cs.tops[len(cs.tops)-1] <= y+1e-7 {
+		col := len(cs.tops) - 1
+		h := cs.heightOf(col / cs.n)
+		if h < 1 {
+			h = 1
+		}
+		cs.tops = append(cs.tops, cs.tops[col]+h)
+	}
+	i := sort.Search(len(cs.tops), func(k int) bool { return cs.tops[k] > y+1e-7 }) - 1
+	if i < 0 {
+		i = 0
+	}
+	return i
+}
+
+// remap moves every fragment from the strip to its column: down to the
+// column's page and across by the column pitch.
+func (cs *colSeq) remap(f *Fragment, pitch float64) {
+	var walk func(f *Fragment)
+	walk = func(f *Fragment) {
+		i := cs.colOf(f.Y)
+		for _, c := range f.Children {
+			walk(c)
+		}
+		f.X += float64(i%cs.n) * pitch
+		f.Y += cs.pageTop(i/cs.n) - cs.tops[i]
+		// A block running past its column keeps its lines (they moved on
+		// their own) but is clipped to the column, so it neither paints
+		// over the next column nor counts towards the page count.
+		if colBottom := f.Y + cs.tops[i+1] - cs.tops[i]; f.Y+f.H > colBottom {
+			f.H = maxf(colBottom-f.Y, 0)
+		}
+	}
+	walk(f)
+}
+
+// spansColumns reports a child that spans all columns: one with
+// column-span: all, or a block whose content is nothing but spanning
+// boxes (a <header> holding spanning headings).
+func spansColumns(c *Box) bool {
+	if c.Kind == TextBox {
+		return false
+	}
+	if c.Style.ColumnSpan {
+		return true
+	}
+	if c.Kind != BlockBox || len(c.Children) == 0 {
+		return false
+	}
+	for _, k := range c.Children {
+		if isWhitespaceText(k) {
+			continue
+		}
+		if !spansColumns(k) {
+			return false
+		}
+	}
+	return true
 }

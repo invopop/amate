@@ -35,16 +35,25 @@ func New(doc *pdf.Document) *Painter {
 
 // Render draws every page of the layout result.
 func (pt *Painter) Render(res *layout.Result) {
-	ps := res.PageStyle
-	cw := ps.Width - ps.Margin[css.Left] - ps.Margin[css.Right]
-	ch := ps.Height - ps.Margin[css.Top] - ps.Margin[css.Bottom]
 	for _, pg := range res.Pages {
+		// Pages can differ in size and margins (:first, :left/:right,
+		// named pages); the flow keeps the default page's width.
+		ml, mt := pg.Margins[css.Left], pg.Margins[css.Top]
+		cw := pg.W - ml - pg.Margins[css.Right]
+		ch := pg.H - mt - pg.Margins[css.Bottom]
 		p := pt.doc.AddPage(pg.W, pg.H)
 		pt.page = p
+		// The page context's background paints the whole page box.
+		if pg.Style != nil && (pg.Style.Background.Visible() || pg.BgImage != nil) {
+			pt.offX, pt.offY = 0, 0
+			pt.visTop, pt.visBot = -1e9, 1e9
+			pt.clipToVisible = false
+			pt.background(&layout.Fragment{X: 0, Y: 0, W: pg.W, H: pg.H, Box: &layout.Box{Style: pg.Style, BgImage: pg.BgImage}})
+		}
 		// Body content: clip to the page area and translate the flow.
 		p.Save()
-		p.ClipRect(ps.Margin[css.Left], ps.Margin[css.Top], cw, ch)
-		pt.offX, pt.offY = ps.Margin[css.Left], ps.Margin[css.Top]-pg.OffsetY
+		p.ClipRect(ml, mt, cw, ch)
+		pt.offX, pt.offY = ml, mt-pg.OffsetY
 		pt.visTop, pt.visBot = pg.OffsetY, pg.OffsetY+ch
 		pt.clipToVisible = true
 		p.Transform(1, 0, 0, 1, pt.offX, pt.offY)
@@ -169,7 +178,88 @@ func (pt *Painter) background(f *layout.Fragment) {
 	}
 	x, w := f.X, f.W
 	// Continued inline boxes draw no start/end edges but keep the background.
-	pt.page.FillRoundedRect(x, f.Y, w, f.H, st.Radius, col(st.Background))
+	if st.Background.Visible() {
+		pt.page.FillRoundedRect(x, f.Y, w, f.H, st.Radius, col(st.Background))
+	}
+	if img := f.Box.BgImage; img != nil && !img.Missing {
+		pt.backgroundImage(f, img)
+	}
+}
+
+// backgroundImage draws a box's background image: sized by
+// background-size, placed by background-position and tiled by
+// background-repeat inside the border box.
+func (pt *Painter) backgroundImage(f *layout.Fragment, img *layout.Image) {
+	st := f.Box.Style
+	bw, bh := f.W, f.H
+	iw, ih := img.W, img.H
+	if iw <= 0 || ih <= 0 {
+		// An SVG without intrinsic dimensions fills the box.
+		iw, ih = bw, bh
+	}
+	switch st.BackgroundSizeKW {
+	case "cover":
+		sc := math.Max(bw/iw, bh/ih)
+		iw, ih = iw*sc, ih*sc
+	case "contain":
+		sc := math.Min(bw/iw, bh/ih)
+		iw, ih = iw*sc, ih*sc
+	default:
+		sw, sh := st.BackgroundSize[0], st.BackgroundSize[1]
+		switch {
+		case !sw.IsAuto() && !sh.IsAuto():
+			iw, ih = sw.Resolve(bw, iw), sh.Resolve(bh, ih)
+		case !sw.IsAuto():
+			nw := sw.Resolve(bw, iw)
+			ih, iw = ih*nw/iw, nw
+		case !sh.IsAuto():
+			nh := sh.Resolve(bh, ih)
+			iw, ih = iw*nh/ih, nh
+		}
+	}
+	if iw <= 0 || ih <= 0 {
+		return
+	}
+	offset := func(v css.Value, box, im float64) float64 {
+		if v.K == css.Percent {
+			return (box - im) * v.V / 100
+		}
+		return v.Resolve(box, 0)
+	}
+	x0 := f.X + offset(st.BackgroundPosition[0], bw, iw)
+	y0 := f.Y + offset(st.BackgroundPosition[1], bh, ih)
+	draw := func(x, y float64) {
+		if img.SVG {
+			if vec := pt.vector(img); vec != nil && vec.Paint(pt.page, x, y, iw, ih) == nil {
+				return
+			}
+		}
+		if pimg := pt.pdfImage(img, iw, ih); pimg != nil {
+			pt.page.Image(pimg, x, y, iw, ih)
+		}
+	}
+	pt.page.Save()
+	pt.page.ClipRect(f.X, f.Y, bw, bh)
+	repX := st.BackgroundRepeat == 0 || st.BackgroundRepeat == 2
+	repY := st.BackgroundRepeat == 0 || st.BackgroundRepeat == 3
+	startX, endX := x0, x0
+	if repX {
+		startX = x0 - math.Ceil((x0-f.X)/iw)*iw
+		endX = f.X + bw
+	}
+	startY, endY := y0, y0
+	if repY {
+		startY = y0 - math.Ceil((y0-f.Y)/ih)*ih
+		endY = f.Y + bh
+	}
+	tiles := 0
+	for y := startY; y <= endY && tiles < 400; y += ih {
+		for x := startX; x <= endX && tiles < 400; x += iw {
+			draw(x, y)
+			tiles++
+		}
+	}
+	pt.page.Restore()
 }
 
 func (pt *Painter) borders(f *layout.Fragment) {

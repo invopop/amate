@@ -5,7 +5,9 @@ sends to customers. It is a Go library and a small CLI, with no external
 processes or C dependencies, and is scoped to what
 [gobl.html](https://github.com/invopop/gobl.html) templates use: flexbox,
 tables, floats, inline text with web fonts, SVG images, `@page` with
-running footers and page counters, PDF/A-3 with embedded files.
+running footers and page counters, PDF/A-3 with embedded files, plus the
+paged-media features longer documents need (named pages, running
+strings, cross-references, columns).
 
 ## Status
 
@@ -24,9 +26,13 @@ documents, so they live outside this repository.
 
 Ten public invoice, receipt and article templates that gobl.html never
 produced (Sparksuite, Anvil, Bootstrap 3 and 5, receipt-templates, Tufte CSS,
-github-markdown-css) render legibly too; CSS grid, `box-shadow`, gradient
-backgrounds, `transform` outside SVG, `position: fixed`, emoji and form
-controls are the gaps they show.
+github-markdown-css) render legibly too, and the reference renderer's own
+sample documents drove the paged-media features: `:first`/`:left`/`:right`
+and named pages, running strings (`string-set`), cross-references
+(`target-counter`), page floats, absolute positioning, background images
+and multi-column layout. Footnotes, hyphenation, named flows, CSS grid,
+`box-shadow`, gradients, `transform` on boxes, emoji and form controls are
+the gaps that remain; `DESIGN.md` lists them.
 
 Not done yet: the multipage header/footer templates gobl.html implements
 with the renderer's JavaScript API, full PDF/A-3a semantic tagging (the

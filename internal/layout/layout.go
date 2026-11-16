@@ -108,6 +108,10 @@ type Page struct {
 	Margins   [4]float64
 	MarginBox []*Fragment // footer etc., already in page coordinates
 	Overlay   []*Fragment
+	// Style is the page context (its background paints the page box);
+	// BgImage its loaded background image.
+	Style   *css.Style
+	BgImage *Image
 }
 
 // Doc carries the state of one layout run.
@@ -128,6 +132,23 @@ type Doc struct {
 	breakable bool
 	// page counter per page (1-based), total pages
 	counters map[string]int
+	// pageNumbers[i] is the page counter shown on page i (counter-reset:
+	// page restarts it); curPage is the page whose margin boxes are being
+	// laid out; strings holds the string-set assignments by name in
+	// document order.
+	pageNumbers []int
+	curPage     int
+	strings     map[string][]stringAssign
+	// contentMax is the lowest strip position content has reached, so a
+	// forced break on a page that holds nothing yet makes no blank page.
+	contentMax float64
+}
+
+// stringAssign is one string-set assignment: the page it happens on and
+// the value.
+type stringAssign struct {
+	page  int
+	value string
 }
 
 // edges are the resolved margin/border/padding of a box in points.

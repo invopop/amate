@@ -47,6 +47,36 @@ func TestWidthKeywords(t *testing.T) {
 	}
 }
 
+// TestAbsoluteAndPageFloat checks absolute positioning against the first
+// page area and a bottom page float keeping the page's bottom free.
+func TestAbsoluteAndPageFloat(t *testing.T) {
+	r := layoutHTML(t, `<style>
+@page { size: 300pt 200pt; margin: 20pt }
+body { margin: 0; font-family: "Liberation Sans"; font-size: 10pt; line-height: 20pt }
+</style><div id="f" style="position: absolute; bottom: 0; left: 0; right: 0">foot</div>`+
+		`<div id="r" style="position: relative; margin-top: 40pt"><div id="in" style="position: absolute; right: 10pt; top: 5pt; width: 50pt">in</div>text</div>`+
+		`<div id="pf" style="float: bottom">bottom float</div><div id="t">a<br>b<br>c<br>d<br>e<br>f<br>g</div>`)
+	f := byID(t, r, "f")
+	if !near(f.Y+f.H, 160) || !near(f.W, 260) {
+		t.Errorf("absolute footer bottom %.0f w %.0f, want 160 (page area bottom) and 260", f.Y+f.H, f.W)
+	}
+	in := byID(t, r, "in")
+	rel := byID(t, r, "r")
+	if !near(in.X+in.W, rel.X+rel.W-10) || !near(in.Y, rel.Y+5) {
+		t.Errorf("inner absolute at x=%.0f y=%.0f, want right edge %.0f and top %.0f", in.X, in.Y, rel.X+rel.W-10, rel.Y+5)
+	}
+	pf := byID(t, r, "pf")
+	if !near(pf.Y+pf.H, 160) {
+		t.Errorf("bottom float bottom %.0f, want 160", pf.Y+pf.H)
+	}
+	tl := lines(byID(t, r, "t"))
+	for _, l := range tl {
+		if l.Y < 160 && l.Y+l.H > pf.Y+0.01 {
+			t.Errorf("line at y=%.0f overlaps the bottom float at %.0f", l.Y, pf.Y)
+		}
+	}
+}
+
 // TestRunningElementFloatsOverflow pins the measured rule that floats do
 // not extend a running element's auto height: the footer keeps the height
 // of its lines and padding, and the float hangs out of it.
