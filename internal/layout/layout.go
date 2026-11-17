@@ -164,6 +164,10 @@ type Doc struct {
 	// counterPages lists each element counter's assignments by page once
 	// layout is done, for page margin boxes (nil during layout).
 	counterPages map[string][]counterAssign
+	// forcedTo is where content last started after a forced page break
+	// (-1 before any): a box whose first content sits there moved for
+	// that break, so its ancestors' top edges repeat above it.
+	forcedTo float64
 	// boxMax is the highest strip position where an in-flow box (empty
 	// or not) or an out-of-flow box has been placed, -1 before any: a
 	// forced break on a page that holds no box takes effect in place

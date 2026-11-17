@@ -80,3 +80,13 @@ func TestEmAfterFontShorthand(t *testing.T) {
 		t.Errorf("h3 font-size %.2f margin-top %.2f, want 12 and 14.4", st.FontSize, st.Margin[Top].V)
 	}
 }
+
+// TestBreakRectoVerso checks that the CSS Fragmentation 3 keywords recto
+// and verso break to a right and a left page like right and left (the
+// reference honours them).
+func TestBreakRectoVerso(t *testing.T) {
+	st := styleOf(t, `p { break-before: recto; break-after: verso }`, `<p>x</p>`)
+	if st.BreakBefore != BreakRight || st.BreakAfter != BreakLeft {
+		t.Errorf("recto/verso parsed as %v/%v, want right/left", st.BreakBefore, st.BreakAfter)
+	}
+}

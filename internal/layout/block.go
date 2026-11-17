@@ -59,6 +59,42 @@ type pager struct {
 	// edge is drawn on each fragment), so content fits a page only above
 	// it.
 	reserve float64
+	// topEdge is the top padding and border of the open ancestor boxes,
+	// repeated at the top of the page after a forced break (measured: a
+	// break inside a padded body or div starts the new page below the
+	// padding; natural breaks do not repeat it). edges holds one entry
+	// per open box with such an edge; once a forced break has split a
+	// box, its edge repeats on every later page it continues onto
+	// (measured), and splitEdge sums those.
+	topEdge   float64
+	edges     []*edgeEntry
+	splitEdge float64
+}
+
+// edgeEntry is an open box's top edge and whether a forced break has
+// split the box.
+type edgeEntry struct {
+	top   float64
+	split bool
+}
+
+// markSplit records that a forced break split every open box.
+func (p *pager) markSplit() {
+	for _, e := range p.edges {
+		if !e.split {
+			e.split = true
+			p.splitEdge += e.top
+		}
+	}
+}
+
+// pageStart is where flow content starts on the page whose top is b:
+// below a top page float's space and the split boxes' repeated edges.
+func (p *pager) pageStart(b float64) float64 {
+	if p.seq == nil {
+		return b + p.topReserve(b)
+	}
+	return b + p.topReserve(b) + p.splitEdge
 }
 
 func (p *pager) active() bool { return p != nil && (p.seq != nil || p.cols != nil || p.ch > 0) }
@@ -156,8 +192,7 @@ func (p *pager) nextTop(y float64) float64 {
 	if math.Abs(y-p.flowTop(y)) < 0.01 {
 		return y
 	}
-	b := p.bottom(y)
-	return b + p.topReserve(b)
+	return p.pageStart(p.bottom(y))
 }
 
 // topReserve is the space a top page float keeps at the top of the page
@@ -173,7 +208,7 @@ func (p *pager) topReserve(y float64) float64 {
 }
 
 // flowTop is where flow content may start on the page containing y.
-func (p *pager) flowTop(y float64) float64 { return p.top(y) + p.topReserve(y) }
+func (p *pager) flowTop(y float64) float64 { return p.pageStart(p.top(y)) }
 
 // fit returns where an atomic box of height h starting at y should go:
 // unchanged when it fits on its page, else the next page top.
@@ -186,8 +221,7 @@ func (p *pager) fit(y, h float64) float64 {
 		y = ft
 	}
 	if y+h > p.limit(y)+0.01 {
-		b := p.bottom(y)
-		return b + p.topReserve(b)
+		return p.pageStart(p.bottom(y))
 	}
 	return y
 }
@@ -200,6 +234,15 @@ func bottomEdge(b *Box, cbW float64) float64 {
 		return e.border[css.Bottom] / 2
 	}
 	return e.padding[css.Bottom] + e.border[css.Bottom]
+}
+
+// topEdgeOf is a box's top padding and border.
+func topEdgeOf(b *Box, cbW float64) float64 {
+	e := resolveEdges(b.Style, maxf(cbW, 0))
+	if b.Kind == TableBox && b.Style.BorderCollapse {
+		return e.border[css.Top] / 2
+	}
+	return e.padding[css.Top] + e.border[css.Top]
 }
 
 // floatRect is a placed float's margin box.
@@ -338,6 +381,18 @@ func (d *Doc) layoutBlockBox(b *Box, x, y, cbW, cbH float64, cbHKnown bool, fl *
 		if pb := bottomEdge(b, cbW); pb > 0 {
 			pg.reserve += pb
 			defer func() { pg.reserve -= pb }()
+		}
+		if te := topEdgeOf(b, cbW); te > 0 {
+			ent := &edgeEntry{top: te}
+			pg.topEdge += te
+			pg.edges = append(pg.edges, ent)
+			defer func() {
+				pg.edges = pg.edges[:len(pg.edges)-1]
+				pg.topEdge -= te
+				if ent.split {
+					pg.splitEdge -= te
+				}
+			}()
 		}
 	}
 	var frag *Fragment
@@ -544,6 +599,11 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 	}
 	// Floats placed by a layout pass that is thrown away must go too.
 	startMark := cfl.save()
+	var snap layoutSnap
+	if pg != nil && hasTopBP {
+		// Taken in case the box has to start again on the next page.
+		snap = d.snapshot(pg)
+	}
 	contentX := bx + e.border[css.Left] + e.padding[css.Left]
 	contentBottom := 0.0
 	hasContent := false
@@ -622,7 +682,7 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 					// title page's 6cm margin under the body's padding
 					// stays whole).
 					if ny > curY+0.01 {
-						*childP = margins{top: true, limit: pg.topLimit(ny)}
+						*childP = d.pageTopMargins(pg, ny)
 					}
 					curY = ny
 					if !resolved {
@@ -683,9 +743,12 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 			if c.Style.BreakAfter == css.BreakPage && pg != nil {
 				curY += childP.value()
 				if ny := pg.nextTop(curY); ny > curY+0.01 {
-					curY = ny
-					// The margin at the top of the new page collapses with the page margin.
-					*childP = margins{top: true, limit: pg.topLimit(curY)}
+					// The open ancestors' top edges repeat on the new page
+					// (nextTop already holds the split ones').
+					curY = ny + pg.topEdge - pg.splitEdge
+					pg.markSplit()
+					d.forcedTo = curY
+					*childP = d.pageTopMargins(pg, curY)
 				}
 			}
 		}
@@ -723,10 +786,22 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 	// A box whose first content moved to the next page starts there too
 	// (the reference keeps the top edge, padding and border with the content).
 	if pg != nil && !o.noTopMargin && hasTopBP && len(frag.Children) > 0 {
-		if first := firstContentY(frag); first >= 0 && pg.pageOf(first) > pg.pageOf(by) && first-by < pg.heightAt(by) {
+		if first := firstContentY(frag); first >= 0 && pg.pageOf(first) == pg.pageOf(by)+1 {
 			ny := pg.nextTop(by)
+			if math.Abs(first-d.forcedTo) < 0.01 {
+				// Moved by a forced break: the ancestors' top edges repeat
+				// above this box on the new page, where the box itself
+				// starts afresh (its own edge is not a repeated one).
+				own := e.border[css.Top] + e.padding[css.Top]
+				ny += pg.topEdge - pg.splitEdge - own
+				if n := len(pg.edges); n > 0 && pg.edges[n-1].split && math.Abs(pg.edges[n-1].top-own) < 0.01 {
+					pg.edges[n-1].split = false
+					pg.splitEdge -= own
+				}
+			}
 			if ny > by {
 				cfl.restore(startMark)
+				d.restore(snap, pg)
 				P.reset()
 				return d.layoutBlockContainer(b, x, ny, cbW, cbH, cbHKnown, fl, pg, P, layoutOpts{forceW: o.forceW, forceH: o.forceH, shrink: o.shrink, avail: o.avail, noTopMargin: true})
 			}
@@ -1283,20 +1358,22 @@ func (d *Doc) pageBreakBefore(c *Box, pg *pager, y float64) (float64, bool) {
 	// A page that holds no content yet (only ancestors' top edges) takes
 	// the break in place instead of leaving a blank page behind; any box
 	// placed on it, empty or out of flow, counts as content.
+	y0 := y
 	switch {
 	case d.contentMax > pg.top(y)+0.01:
 		y = pg.nextTop(y)
 	case d.boxMax >= pg.top(y)-0.01:
 		// Boxes but no content: the flow may still sit at the page top,
 		// where nextTop would stay.
-		b := pg.bottom(y)
-		y = b + pg.topReserve(b)
+		y = pg.pageStart(pg.bottom(y))
 	default:
 		y = pg.top(y) + (y - pg.top(y))
 	}
 	if pg.seq != nil {
 		if brk == css.BreakLeft || brk == css.BreakRight {
-			y = pg.seq.parity(y, brk == css.BreakRight)
+			if py := pg.seq.parity(y, brk == css.BreakRight); py != y {
+				y = pg.pageStart(py)
+			}
 		}
 		if newName || group {
 			// A page group start does not make its first page match
@@ -1304,7 +1381,25 @@ func (d *Doc) pageBreakBefore(c *Box, pg *pager, y float64) (float64, bool) {
 			pg.seq.restart(pg.seq.pageOf(y), st.PageName, false)
 		}
 	}
+	if y > y0+0.01 {
+		// Moved to a new page (by the break or by its parity): the open
+		// ancestors' top edges repeat there (pageStart already holds the
+		// split ones'), and from now on they repeat on every page.
+		y += pg.topEdge - pg.splitEdge
+		pg.markSplit()
+		d.forcedTo = y
+	}
 	return y, true
+}
+
+// pageTopMargins is the margin accumulator for content starting a page
+// after a forced break: it collapses with the page margin, unless an
+// ancestor's repeated top edge separates them (measured).
+func (d *Doc) pageTopMargins(pg *pager, y float64) margins {
+	if pg.topEdge > 0 {
+		return margins{}
+	}
+	return margins{top: true, limit: pg.topLimit(y)}
 }
 
 // pageFloat places a page float: a top float starts the page it is on

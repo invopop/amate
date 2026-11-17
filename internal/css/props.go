@@ -1064,9 +1064,9 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 			b = BreakAvoid
 		case "page", "always":
 			b = BreakPage
-		case "left":
+		case "left", "verso":
 			b = BreakLeft
-		case "right":
+		case "right", "recto":
 			b = BreakRight
 		}
 		if strings.HasSuffix(name, "before") {

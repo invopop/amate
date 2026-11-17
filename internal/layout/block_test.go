@@ -1,6 +1,8 @@
 package layout
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -160,5 +162,89 @@ func TestForcedBreakAfterBox(t *testing.T) {
 		if len(r.Pages) != tc.pages {
 			t.Errorf("%s: %d pages, want %d", tc.body, len(r.Pages), tc.pages)
 		}
+	}
+}
+
+// TestForcedBreakRepeatsTopEdges pins the measured rule that the open
+// ancestors' top padding and border are repeated at the top of the page
+// after a forced break (not after a natural one), and that a margin
+// below a repeated edge stays whole.
+func TestForcedBreakRepeatsTopEdges(t *testing.T) {
+	css := `<style>@page { size: 400pt 300pt; margin: 54pt } body { margin: 0; padding-top: %s; font-family: "Liberation Sans"; font-size: 11pt; line-height: 13pt } p, h1 { margin: 0; font-size: 11pt }</style>`
+	lines := ""
+	for i := 0; i < 20; i++ {
+		lines += "<p>line</p>"
+	}
+	for _, tc := range []struct {
+		pad, body string
+		want      float64 // y of the first content on page 2, from the page top
+		pages     int
+	}{
+		{"50pt", lines, 0, 2}, // natural break: nothing repeated
+		{"50pt", `<p>one</p><h1 id="x" style="page-break-before:always">X</h1>`, 50, 2},                                                          // body padding repeated
+		{"0", `<p>one</p><div style="padding-top:30pt;margin-top:40pt"><p>two</p><p id="x" style="page-break-before:always">X</p></div>`, 30, 2}, // div padding, not its margin
+		{"0", `<div style="padding-top:30pt"><p>one</p><p id="x" style="page-break-before:always;margin-top:40pt">X</p></div>`, 70, 2},           // margin kept under the edge
+		{"50pt", `<p>one</p><div style="padding-top:30pt"><h1 id="x" style="page-break-before:always">X</h1></div>`, 80, 2},                      // both edges; the div moves with its child
+	} {
+		r := layoutHTML(t, fmt.Sprintf(css, tc.pad)+tc.body)
+		if len(r.Pages) != tc.pages {
+			t.Errorf("%s: %d pages, want %d", tc.body[:40], len(r.Pages), tc.pages)
+			continue
+		}
+		var f *Fragment
+		if strings.Contains(tc.body, `id="x"`) {
+			f = textOf(byID(t, r, "x"))
+		} else {
+			f = findFrag(r, func(fr *Fragment) bool { return fr.Text != nil && fr.Y >= r.Pages[1].OffsetY })
+		}
+		if f == nil {
+			t.Fatalf("%s: no content on page 2", tc.body[:40])
+		}
+		if got := f.Y - r.Pages[1].OffsetY; !near(got, tc.want) {
+			t.Errorf("%s: first content on page 2 at %.2f from its top, want %.2f", tc.body[:40], got, tc.want)
+		}
+	}
+}
+
+// TestSplitBoxEdgesRepeat pins the measured rule that a box split by a
+// forced break repeats its top edge on every later page, while natural
+// breaks before the forced one repeat nothing, and that a box starting
+// on the page of the break does not count as split.
+func TestSplitBoxEdgesRepeat(t *testing.T) {
+	lines := ""
+	for i := 0; i < 20; i++ {
+		lines += "<p>line</p>"
+	}
+	css := `<style>@page { size: 400pt 300pt; margin: 54pt } body { margin: 0; padding-top: 50pt; font-family: "Liberation Sans"; font-size: 11pt; line-height: 13pt } p, h1 { margin: 0; font-size: 11pt }</style>`
+	r := layoutHTML(t, css+lines+`<h1 id="h" style="page-break-before:always">H</h1>`+lines)
+	firstOn := func(page int) float64 {
+		f := findFrag(r, func(fr *Fragment) bool {
+			return fr.Text != nil && fr.Y >= r.Pages[page].OffsetY && (page+1 >= len(r.Pages) || fr.Y < r.Pages[page+1].OffsetY)
+		})
+		if f == nil {
+			t.Fatalf("no text on page %d", page+1)
+		}
+		return f.Y - r.Pages[page].OffsetY
+	}
+	if len(r.Pages) < 4 {
+		t.Fatalf("%d pages, want at least 4", len(r.Pages))
+	}
+	if got := firstOn(1); !near(got, 0) {
+		t.Errorf("natural break before the forced one: page 2 starts at %.2f, want 0", got)
+	}
+	hp := r.PageIndexOf(textOf(byID(t, r, "h")).Y)
+	if got := firstOn(hp); !near(got, 50) {
+		t.Errorf("forced break: page %d starts at %.2f, want 50", hp+1, got)
+	}
+	if got := firstOn(hp + 1); !near(got, 50) {
+		t.Errorf("natural break after the forced one: page %d starts at %.2f, want 50 (the split body repeats its padding)", hp+2, got)
+	}
+	// A padded div starting on the page of the break repeats nothing later.
+	r = layoutHTML(t, css+`<p>intro</p><div style="padding-top:30pt"><h1 style="page-break-before:always">H</h1>`+lines+`</div>`)
+	if got := firstOn(1); !near(got, 80) {
+		t.Errorf("break on the first child of a padded div: page 2 starts at %.2f, want 80", got)
+	}
+	if got := firstOn(2); !near(got, 50) {
+		t.Errorf("next page after that: starts at %.2f, want 50 (only the body's edge repeats)", got)
 	}
 }

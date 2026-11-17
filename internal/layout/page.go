@@ -39,7 +39,7 @@ func Layout(doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLo
 			assignCounters(rb)
 		}
 		d = &Doc{fonts: fonts, res: res, page: ps, root: root, running: running, lang: lang,
-			counters: map[string]int{}, fnPage: map[int][]*Fragment{}, floats: plan, boxMax: -1,
+			counters: map[string]int{}, fnPage: map[int][]*Fragment{}, floats: plan, boxMax: -1, forcedTo: -1,
 			lineHeight12: res.Quirk("line-height-12")}
 		seq = newPageSeq(d)
 		// The flow keeps the width of the first page's content box (left

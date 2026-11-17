@@ -217,7 +217,7 @@ reference PDF:
   materialised in order as layout reaches them, each with its own size,
   margins and margin boxes, so the flow strip is cut at per-page content
   heights; the flow keeps the first page's content width (left and right
-  pages mirror their margins). `break-before: left | right` inserts a
+  pages mirror their margins). `break-before: left | right` (`verso` | `recto`) inserts a
   blank page when needed. A forced break on a page that holds no box
   yet (only ancestors' top edges) takes effect in place; any box placed
   on the page before it, an empty block, a zero-height one or an
@@ -228,6 +228,18 @@ reference PDF:
   (CSS Fragmentation §5.2); measured since: margins after a forced break
   collapse with the page's top margin, see above, and a break taken in
   place leaves the margins collapsing as before.
+- **The open ancestors' top padding and border repeat after a forced
+  break**: content starting a new page because of a forced break (or the
+  parity of a `right`/`left` break) sits below the top edges of every
+  box still open, and from then on a box the break split repeats its
+  edge at the top of every later page it continues onto; natural breaks
+  in a box no forced break has split repeat nothing, and a margin under
+  a repeated edge stays whole (measured with breaks before, inside and
+  after padded boxes; `pager.edges`, `splitEdge`, `markSplit`,
+  `Doc.forcedTo`). A box whose first content moved for such a break
+  starts afresh on the new page under its ancestors' edges, so its own
+  edge is not a repeated one, and the layout state of its first attempt
+  is dropped (`layoutSnap`) so the break is not taken twice.
 - **A margin box without area draws nothing**: a page with `margin: 0`
   shows no running header even when `@top-left` has content (measured;
   the cover of the CSS book sample and the blank page after it).
