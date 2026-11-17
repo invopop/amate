@@ -18,9 +18,11 @@ func TestMediaFor(t *testing.T) {
 		{"(prefers-color-scheme: light)", true},
 		{"print and (min-width: 500px)", true},
 		{"only screen and (max-width: 767px)", false},
-		{"screen or print", true},
-		{"screen or (max-width: 100px)", false},
-		{"not print or screen", false},
+		{"(max-width: 100px) or (min-width: 500px)", true},
+		{"(max-width: 100px) or (min-width: 900px)", false},
+		{"screen or print", false},      // types cannot be joined by "or"
+		{"not print or (color)", false}, // nor a negated query
+		{"not (max-width: 100px) or (min-width: 900px)", false},
 		{"(orientation: portrait)", true},
 		{"(min-width: 600px) and (max-width: 900px)", true},
 		{"(width >= 500px)", true},

@@ -163,7 +163,9 @@ func (f *Face) Metrics(size float64) Metrics {
 type Options struct {
 	// CacheDir stores fetched font files; empty disables the disk cache.
 	CacheDir string
-	// Fetch retrieves http(s) URLs. Nil disables network fonts.
+	// Fetch retrieves a font source: http(s) URLs, and local references
+	// too, so the document's own resource policy applies to fonts. Nil
+	// disables network fonts and reads local paths directly.
 	Fetch func(url string) ([]byte, error)
 	// SystemFonts enables fallback to fonts installed on the machine.
 	SystemFonts bool
@@ -321,6 +323,10 @@ func (f *Fonts) loadURL(u, base string) ([]byte, error) {
 		return decodeDataURL(u)
 	case strings.HasPrefix(u, "http://"), strings.HasPrefix(u, "https://"):
 		return f.fetchCached(u)
+	case f.opts.Fetch != nil:
+		// A local reference goes through the document's loader, which
+		// decides what the document may read.
+		return f.opts.Fetch(u)
 	case strings.HasPrefix(u, "file://"):
 		return os.ReadFile(strings.TrimPrefix(u, "file://"))
 	}

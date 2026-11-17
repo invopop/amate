@@ -42,6 +42,15 @@ func evalMediaQuery(q string, w, h float64) bool {
 		return true
 	}
 	if alts := splitTopLevel(q, " or "); len(alts) > 1 {
+		// Media Queries 4 lets "or" join conditions only, never a
+		// negated query or a media type: those are invalid and match
+		// nothing.
+		for _, a := range alts {
+			a = strings.TrimSpace(a)
+			if strings.HasPrefix(a, "not ") || !strings.HasPrefix(a, "(") {
+				return false
+			}
+		}
 		for _, a := range alts {
 			if evalMediaQuery(strings.TrimSpace(a), w, h) {
 				return true

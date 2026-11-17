@@ -273,6 +273,33 @@ func TestRenderResourcePolicy(t *testing.T) {
 	if _, err := merino.Render(context.Background(), []byte(`<p>x</p>`), merino.Options{Fetch: offline, CacheDir: t.TempDir(), PDFProfile: "PDF/A-1b"}); err == nil {
 		t.Error("an unsupported profile was accepted")
 	}
+	// Fonts follow the same policy: a face outside Base is not loaded
+	// and the text falls back to the bundled family.
+	mono, err := filepath.Abs("internal/text/fonts/LiberationMono-Regular.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range []string{"file://" + mono, mono} {
+		out := render(`<style>@font-face { font-family: Blocked; src: url(` + src + `) } p { font-family: Blocked }</style><p>mono</p>`)
+		if bytes.Contains(out, []byte("LiberationMono")) {
+			t.Errorf("a font outside Base was embedded for %s", src)
+		}
+	}
+	if err := os.WriteFile(dir+"/in.ttf", mustRead(t, mono), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out := render(`<style>@font-face { font-family: Allowed; src: url(in.ttf) } p { font-family: Allowed }</style><p>mono</p>`); !bytes.Contains(out, []byte("LiberationMono")) {
+		t.Error("a font under Base was not embedded")
+	}
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 // contentOf inflates the output's streams and joins them, for checks
