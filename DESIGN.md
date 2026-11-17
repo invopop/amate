@@ -435,8 +435,19 @@ reference PDF:
   full-width table.
 - **Background images** on boxes and on `@page` (`background-image`,
   `-repeat`, `-position`, `-size`, the shorthand; an SVG without
-  dimensions fills the box). A shorthand made only of vendor gradients is
-  ignored, keeping the earlier colour.
+  dimensions fills the box). A shorthand made only of vendor-prefixed
+  gradients is ignored, keeping the earlier colour.
+- **Gradients and box shadows** (`css.parseGradient`, `paint/effects.go`,
+  `pdf.FillShading`), drawn as the reference draws them (probe
+  `effects.html`: six boxes, indistinguishable): `linear-gradient` and
+  `radial-gradient` backgrounds are axial and radial shadings clipped to
+  the box, with the gradient line, corner directions, ellipse sizes and
+  stop fix-up of CSS Images §3 (an ellipse is a circle in a space scaled
+  about its centre); `box-shadow` draws behind the box and clipped out
+  from under it, a sharp shadow as a filled copy of the shape grown by
+  the spread, a blurred one as a raster image with a soft mask, the
+  coverage blurred by a Gaussian of half the blur radius at two pixels
+  per point. Inset shadows are not drawn.
 - **Multi-column layout** (`layoutMulticol`): `columns`, `column-count`,
   `column-width`, `column-gap`, `column-span: all` (a block whose content
   is nothing but spanning boxes spans too) and `column-fill`. A segment's

@@ -2038,6 +2038,8 @@ func copyProp(dst, src *Style, name string) {
 		dst.Background = src.Background
 		dst.BackgroundImage, dst.BackgroundGradient, dst.BackgroundRepeat = src.BackgroundImage, src.BackgroundGradient, src.BackgroundRepeat
 		dst.BackgroundSize, dst.BackgroundSizeKW, dst.BackgroundPosition = src.BackgroundSize, src.BackgroundSizeKW, src.BackgroundPosition
+	case "box-shadow":
+		dst.BoxShadow = src.BoxShadow
 	case "font-family":
 		dst.FontFamily = src.FontFamily
 	case "font-size":

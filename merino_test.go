@@ -203,3 +203,22 @@ func TestRenderTagged(t *testing.T) {
 		t.Error("the div does not hold one paragraph")
 	}
 }
+
+// TestRenderEffects checks that a gradient background becomes a shading
+// and a blurred shadow a soft-masked image.
+func TestRenderEffects(t *testing.T) {
+	src := `<style>div { width: 100pt; height: 40pt; margin: 20pt }
+.g { background: linear-gradient(to right, red, blue) }
+.s { background: #eee; box-shadow: 2pt 2pt 6pt rgba(0,0,0,.5) }</style><div class="g"></div><div class="s"></div>`
+	out, err := merino.Render(context.Background(), []byte(src), merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Content streams are compressed; the shading and the mask show in
+	// the page's resources and the image dictionary.
+	for _, want := range []string{"/ShadingType 2", "/Shading << /Sh", "/SMask "} {
+		if !bytes.Contains(out, []byte(want)) {
+			t.Errorf("output lacks %q", want)
+		}
+	}
+}

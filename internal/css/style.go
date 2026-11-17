@@ -46,6 +46,8 @@ type Style struct {
 	Padding [4]Value
 	Border  [4]Border
 	Radius  [4]float64
+	// BoxShadow lists the box's shadows, the first on top.
+	BoxShadow []Shadow
 
 	Background Color
 	// BackgroundImage is the url of the background image (empty for none);
@@ -54,6 +56,7 @@ type Style struct {
 	// keyword; BackgroundPosition places the image (percentages position
 	// both the image and the box).
 	BackgroundImage    string
+	BackgroundGradient *Gradient // a gradient in place of the image
 	BackgroundRepeat   uint8
 	BackgroundSize     [2]Value
 	BackgroundSizeKW   string

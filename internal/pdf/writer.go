@@ -260,6 +260,13 @@ func (d *Document) Finish() error {
 			}
 			res.WriteString(">> ")
 		}
+		if len(p.shadings) > 0 {
+			res.WriteString("/Shading << ")
+			for _, name := range sortedKeys(p.shadings) {
+				fmt.Fprintf(&res, "/%s %d 0 R ", name, p.shadings[name])
+			}
+			res.WriteString(">> ")
+		}
 		res.WriteString(">>")
 		var annots string
 		if len(p.annots) > 0 {

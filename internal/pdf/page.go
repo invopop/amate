@@ -21,7 +21,8 @@ type Page struct {
 	fonts             map[string]*fontRes
 	xobjs             map[string]*Image
 	alphas            map[string]string
-	annots            []int // annotation objects
+	shadings          map[string]int // gradient shadings, by resource name
+	annots            []int          // annotation objects
 	// obj is the page's object number, reserved when the page is added
 	// so structure elements can refer to it.
 	obj int

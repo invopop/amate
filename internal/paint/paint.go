@@ -433,11 +433,15 @@ func (pt *Painter) background(f *layout.Fragment) {
 	}
 	st := f.Box.Style
 	x, w := f.X, f.W
+	pt.shadows(f)
 	// Continued inline boxes draw no start/end edges but keep the background.
 	if st.Background.Visible() {
 		pt.page.FillRoundedRect(x, f.Y, w, f.H, clampRadius(st.Radius, w, f.H), col(st.Background))
 	}
-	// The image paints over the colour, with or without one.
+	// A gradient or an image paints over the colour, with or without one.
+	if g := st.BackgroundGradient; g != nil {
+		pt.gradient(f, g)
+	}
 	if img := f.Box.BgImage; img != nil && !img.Missing {
 		pt.backgroundImage(f, img)
 	}
