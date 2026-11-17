@@ -1,6 +1,7 @@
 package css
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -256,5 +257,27 @@ func TestFontFeatureParsing(t *testing.T) {
 	parent := styleOfTag(t, `div { font-variant-numeric: tabular-nums } p { font-kerning: none }`, `<div><p>x</p></div>`, "div")
 	if len(parent.FontFeatures) != 1 || parent.FontFeatures[0].Tag != "tnum" {
 		t.Errorf("parent features %v", parent.FontFeatures)
+	}
+}
+
+// TestMinMaxClamp checks min(), max() and clamp() over operands of one
+// kind, a calc() among them, and that operands of mixed kinds (the
+// percentage of min(100%, 25rem) has no base yet) leave the property as
+// it was, like a calc() of mixed units.
+func TestMinMaxClamp(t *testing.T) {
+	st := styleOf(t, `p { margin: min(10px, 2em) max(1%, 2%) clamp(1rem, 2vw, 3rem) min(calc(1px + 1px), 5px); padding: 3px; padding-top: min(100%, 25rem); width: clamp(5em, 1em, 2em); font-size: clamp(10pt, 50pt, 20pt) }`, `<p>x</p>`)
+	for i, want := range [4]Value{Pt(7.5), Pct(2), Pt(12), Pt(1.5)} {
+		if got := st.Margin[i]; got.K != want.K || math.Abs(got.V-want.V) > 1e-9 {
+			t.Errorf("margin %d: got %+v, want %+v", i, got, want)
+		}
+	}
+	if st.Padding[0] != Pt(2.25) {
+		t.Errorf("a min() of mixed kinds should be dropped, got padding-top %+v", st.Padding[0])
+	}
+	if st.Width != Pt(5*20) { // 5em at the clamped font size
+		t.Errorf("clamp with its minimum above its maximum: got %+v, want the minimum", st.Width)
+	}
+	if st.FontSize != 20 {
+		t.Errorf("font-size clamp: got %v, want 20", st.FontSize)
 	}
 }

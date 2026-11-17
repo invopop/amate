@@ -1,6 +1,7 @@
 package css
 
 import (
+	"math"
 	"strings"
 )
 
@@ -87,11 +88,53 @@ func (c *ctx) length(t Token, pct bool, autoWords ...string) (Value, bool) {
 			return Value{K: FitContent}, true
 		}
 	case TokFunction:
-		if strings.EqualFold(t.Text, "calc") {
+		switch strings.ToLower(t.Text) {
+		case "calc":
 			return c.calc(t.Args, pct)
+		case "min", "max", "clamp":
+			return c.minMax(strings.ToLower(t.Text), t.Args, pct)
 		}
 	}
 	return Value{}, false
+}
+
+// minMax handles min(), max() and clamp() over operands of one kind,
+// lengths or percentages, each of which may be a calc() expression.
+// Operands of mixed kinds, min(100%, 25rem), need the percentage's base,
+// which the computed value does not know: the declaration is dropped,
+// as a calc() of mixed units is.
+func (c *ctx) minMax(fn string, args []Token, pct bool) (Value, bool) {
+	var vals []Value
+	start := 0
+	for i := 0; i <= len(args); i++ {
+		if i < len(args) && args[i].Type != TokComma {
+			continue
+		}
+		v, ok := c.calc(args[start:i], pct)
+		if !ok || (len(vals) > 0 && v.K != vals[0].K) {
+			return Value{}, false
+		}
+		vals = append(vals, v)
+		start = i + 1
+	}
+	out := vals[0]
+	switch fn {
+	case "min":
+		for _, v := range vals[1:] {
+			out.V = math.Min(out.V, v.V)
+		}
+	case "max":
+		for _, v := range vals[1:] {
+			out.V = math.Max(out.V, v.V)
+		}
+	default: // clamp(min, value, max): the minimum wins over the maximum
+		if len(vals) != 3 {
+			return Value{}, false
+		}
+		out = vals[1]
+		out.V = math.Max(vals[0].V, math.Min(vals[1].V, vals[2].V))
+	}
+	return out, true
 }
 
 // calc handles the simple additive forms (a + b, a - b) of calc().
