@@ -36,3 +36,13 @@ func TestDecodeHTML(t *testing.T) {
 		}
 	}
 }
+
+// FuzzDecodeHTML feeds the encoding sniffer arbitrary bytes.
+func FuzzDecodeHTML(f *testing.F) {
+	for _, s := range []string{"\xEF\xBB\xBF<p>", "\xFF\xFEx\x00", `<meta charset="iso-8859-15">\xA4`, `<meta http-equiv=content-type content="text/html; charset='koi8-r'">`, "<p>\xE9</p>", "<meta charset="} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(_ *testing.T, data []byte) {
+		decodeHTML(data)
+	})
+}

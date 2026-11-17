@@ -472,3 +472,47 @@ func TestRenderConcurrent(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// FuzzRender feeds Render arbitrary documents, offline and without
+// scripting, to shake panics and hangs out of the parsers, the layout
+// and the writer; the fixtures and a few snippets seed it. A recovered
+// panic (an "internal error") counts as a failure, so the fuzzer sees
+// what Render would otherwise contain. Run it with
+// go test -fuzz=FuzzRender -fuzztime=10m .
+func FuzzRender(f *testing.F) {
+	files, _ := filepath.Glob("testdata/*.html")
+	for _, name := range files {
+		if src, err := os.ReadFile(name); err == nil {
+			f.Add(src)
+		}
+	}
+	for _, s := range []string{
+		`<p>Crème brûlée</p>`,
+		`<table border=1><caption>c</caption><thead><tr><th colspan=2>h</thead><tr><td rowspan=3>a<td>b<tr><td>c<tfoot><tr><td>f</table>`,
+		`<style>@page { size: A5; margin: 1cm; @top-center { content: "x" counter(page) } } p::after { content: counter(pages) } h1 { string-set: t content() }</style><h1 id=t>t</h1><p>x</p>`,
+		`<div style="display:flex;gap:1em;flex-wrap:wrap"><span style="flex:1">a</span><b style="order:-1">b</b></div><div style="display:grid;grid-template-columns:1fr 2fr;grid-auto-flow:dense">1<i style="grid-column:span 2">2</i></div>`,
+		`<img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Ccircle r='5'/%3E%3C/svg%3E"><svg width="20" height="10"><rect width="20" height="10"/></svg>`,
+		`<ol start=3 reversed><li>a<ul><li>b</ul></ol><h2 id=a>t</h2><a href="#a">x</a><p style="columns:2;column-rule:1px solid">y y y y y y y y y</p><aside style="float:left;width:50%">f</aside>`,
+		`<p style="font-feature-settings:'smcp';font-variant:small-caps;hyphens:auto;text-align:justify;direction:rtl" lang=ar>مرحبا hello</p><p>x<sup>2</sup><span class=fn style="float:footnote">note</span></p>`,
+		`<style>p{background:linear-gradient(red,blue);box-shadow:0 0 5px #000 inset;border-radius:50%;transform:rotate(3deg)}</style><p>x</p><input type=checkbox checked><select><option>o</select><textarea>t</textarea>`,
+		`<meta charset=iso-8859-1><base href="x/"><link rel=stylesheet href="s.css"><p style="width:min(100%,10em);margin:calc(1em + 2px)">\xE9</p><!-- c --><![CDATA[x]]><?pi?>`,
+		`<table style="width:100%"><colgroup><col width=50%><col></colgroup><tr><td style="break-inside:avoid">` + strings.Repeat("<p>r</p>", 40) + `</table>`,
+	} {
+		f.Add([]byte(s))
+	}
+	cache := f.TempDir()
+	f.Fuzz(func(t *testing.T, src []byte) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		out, err := merino.Render(ctx, src, merino.Options{Fetch: offline, CacheDir: cache})
+		if err != nil {
+			if strings.Contains(err.Error(), "internal error") {
+				t.Fatal(err)
+			}
+			return
+		}
+		if !bytes.HasPrefix(out, []byte("%PDF-")) {
+			t.Fatalf("no PDF header: %q", out[:min(len(out), 8)])
+		}
+	})
+}

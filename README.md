@@ -64,7 +64,11 @@ never enables `Scripting` can leave the JavaScript engine out with
 | `go build -tags noscript -ldflags="-s -w" ./cmd/merino` | 15 MB |
 
 The bundled fonts and hyphenation patterns are stored brotli-compressed
-(1.8 MB) and decoded on first use.
+(2.3 MB) and decoded on first use.
+
+The fuzz targets (`go test -list 'Fuzz.*' ./...`) run with their seed
+corpora under `mage test`; `go test -fuzz=FuzzRender -fuzztime=10m .`
+keeps looking.
 
 ## Library
 

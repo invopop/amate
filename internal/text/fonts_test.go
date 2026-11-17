@@ -3,6 +3,7 @@ package text
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/invopop/merino/internal/css"
@@ -62,5 +63,68 @@ func TestDecodeDataURL(t *testing.T) {
 	b, err = decodeDataURL("data:font/ttf;BASE64,AAEAAA==")
 	if err != nil || string(b) != "\x00\x01\x00\x00" {
 		t.Errorf("base64 payload: %q %v", b, err)
+	}
+}
+
+// FuzzAddFontFile feeds the font loader arbitrary files: TrueType,
+// OpenType, WOFF and WOFF2 are parsed by the typesetting and font
+// libraries, which must return errors on bad data, not panic. The
+// bundled mono face seeds it, with whatever the font cache holds.
+func FuzzAddFontFile(f *testing.F) {
+	if ttf, err := BundledFont("LiberationMono-Regular.ttf"); err == nil {
+		f.Add(ttf)
+	}
+	if dir, err := os.UserCacheDir(); err == nil {
+		files, _ := filepath.Glob(filepath.Join(dir, "merino", "fonts", "*"))
+		for i, name := range files {
+			if i == 4 {
+				break
+			}
+			if data, err := os.ReadFile(name); err == nil && len(data) < 1<<20 {
+				f.Add(data)
+			}
+		}
+	}
+	f.Fuzz(func(_ *testing.T, data []byte) {
+		fs := NewFonts(Options{})
+		_ = fs.AddFontFile(data)
+	})
+}
+
+// TestCheckTables checks that a font whose directory claims a table
+// beyond the file is refused before the loader allocates it: one
+// flipped byte in a table length, as fuzzing found, asked for 4 GB.
+func TestCheckTables(t *testing.T) {
+	ttf, err := BundledFont("LiberationMono-Regular.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := append([]byte(nil), ttf...)
+	bad[40] ^= 0xff // the high byte of the second table's length
+	if err := NewFonts(Options{}).AddFontFile(bad); err == nil || !strings.Contains(err.Error(), "out of the file") {
+		t.Errorf("a table beyond the file was accepted: %v", err)
+	}
+	if err := NewFonts(Options{}).AddFontFile(ttf); err != nil {
+		t.Errorf("the sound font was refused: %v", err)
+	}
+	// WOFF files decode to what they claim, so the claim is bounded:
+	// a header total of 4 GB, and a WOFF2 table of 2 GB (base 128).
+	woff := make([]byte, 48)
+	copy(woff, "wOFF\x00\x01\x00\x00")
+	woff[12], woff[13] = 0, 0
+	copy(woff[16:], "\xff\xff\xff\xff")
+	woff2 := make([]byte, 48)
+	copy(woff2, "wOF2\x00\x01\x00\x00")
+	woff2[13] = 1                                                                 // one table
+	woff2 = append(woff2, 0x3f, 'c', 'm', 'a', 'p', 0x88, 0x80, 0x80, 0x80, 0x00) // 2^31 bytes
+	for _, c := range []struct {
+		name string
+		data []byte
+	}{{"short", []byte("wOF2")}, {"woff total", woff}, {"woff2 table", woff2}} {
+		if err := NewFonts(Options{}).AddFontFile(c.data); err == nil || strings.Contains(err.Error(), "unknown") {
+			t.Errorf("%s: %v", c.name, err)
+		} else if c.name != "short" && !strings.Contains(err.Error(), "more than") {
+			t.Errorf("%s should be refused for its size, got %v", c.name, err)
+		}
 	}
 }

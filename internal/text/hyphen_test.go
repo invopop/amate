@@ -38,3 +38,16 @@ func TestHyphenationPoints(t *testing.T) {
 		t.Error("empty tag means English; pt-BR uses the Portuguese patterns")
 	}
 }
+
+// FuzzPoints feeds the hyphenators arbitrary words.
+func FuzzPoints(f *testing.F) {
+	for _, s := range []string{"hyphenation", "Donaudampfschifffahrt", "été", "x", "", "ﬁne-tuned", "日本語", "a\u0301b"} {
+		f.Add(s)
+	}
+	hyphs := []*Hyphenator{HyphenatorFor("en"), HyphenatorFor("de"), HyphenatorFor("fr")}
+	f.Fuzz(func(_ *testing.T, s string) {
+		for _, h := range hyphs {
+			h.Points([]rune(s))
+		}
+	})
+}

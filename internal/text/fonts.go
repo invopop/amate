@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"io/fs"
@@ -353,17 +354,143 @@ func hasWeightAxis(ft *font.Font) bool {
 }
 
 // toSFNT unwraps woff/woff2 containers.
+// maxFontSize bounds what a WOFF file may say it decodes to, since the
+// decoder allocates that much on its word.
+const maxFontSize = 64 << 20
+
 func toSFNT(data []byte) ([]byte, error) {
+	var sfnt []byte
+	var err error
 	switch {
-	case bytes.HasPrefix(data, []byte("wOF2")):
-		return tdfont.ParseWOFF2(data)
-	case bytes.HasPrefix(data, []byte("wOFF")):
-		return tdfont.ParseWOFF(data)
+	case bytes.HasPrefix(data, []byte("wOF2")), bytes.HasPrefix(data, []byte("wOFF")):
+		if n, err := woffSize(data); err != nil {
+			return nil, err
+		} else if n > maxFontSize {
+			return nil, fmt.Errorf("font decodes to %d bytes, more than %d", n, maxFontSize)
+		}
+		if data[3] == '2' {
+			sfnt, err = tdfont.ParseWOFF2(data)
+		} else {
+			sfnt, err = tdfont.ParseWOFF(data)
+		}
 	case bytes.HasPrefix(data, []byte{0, 1, 0, 0}), bytes.HasPrefix(data, []byte("true")),
 		bytes.HasPrefix(data, []byte("OTTO")), bytes.HasPrefix(data, []byte("ttcf")):
-		return data, nil
+		sfnt = data
+	default:
+		return nil, fmt.Errorf("unknown font format")
 	}
-	return nil, fmt.Errorf("unknown font format")
+	if err != nil {
+		return nil, err
+	}
+	if err := checkTables(sfnt); err != nil {
+		return nil, err
+	}
+	return sfnt, nil
+}
+
+// woffSize is what a WOFF or WOFF2 file says it decodes to: the larger
+// of its header's total size and the sum of its tables' original
+// lengths, which the decoder allocates on the file's word.
+func woffSize(data []byte) (uint64, error) {
+	if len(data) < 48 {
+		return 0, fmt.Errorf("truncated font")
+	}
+	total := uint64(binary.BigEndian.Uint32(data[16:20]))
+	n := int(binary.BigEndian.Uint16(data[12:14]))
+	var sum uint64
+	if data[3] == 'F' { // WOFF: fixed 20-byte entries from offset 44
+		if len(data) < 44+20*n {
+			return 0, fmt.Errorf("truncated font")
+		}
+		for i := range n {
+			sum += uint64(binary.BigEndian.Uint32(data[44+20*i+12:]))
+		}
+		return max(total, sum), nil
+	}
+	// WOFF2: entries of a flags byte, a 4-byte tag when the flags say
+	// so, and base-128 lengths, a transformed length after the original
+	// one for glyf and loca under transform 0 and other tables under
+	// any other transform.
+	p := 48
+	base128 := func() (uint64, error) {
+		var v uint64
+		for i := 0; i < 5; i++ {
+			if p >= len(data) {
+				return 0, fmt.Errorf("truncated font")
+			}
+			b := data[p]
+			p++
+			v = v<<7 | uint64(b&0x7f)
+			if b&0x80 == 0 {
+				return v, nil
+			}
+		}
+		return 0, fmt.Errorf("bad font length")
+	}
+	for range n {
+		if p >= len(data) {
+			return 0, fmt.Errorf("truncated font")
+		}
+		flags := data[p]
+		p++
+		tag := int(flags & 0x3f)
+		if tag == 63 {
+			p += 4
+		}
+		orig, err := base128()
+		if err != nil {
+			return 0, err
+		}
+		sum += orig
+		glyfLoca := tag == 10 || tag == 11
+		if transform := flags >> 6; (glyfLoca && transform == 0) || (!glyfLoca && transform != 0) {
+			if _, err := base128(); err != nil {
+				return 0, err
+			}
+		}
+	}
+	return max(total, sum), nil
+}
+
+// checkTables checks that every table the directory lists lies inside
+// the file. The OpenType loader allocates a table of the length the
+// directory claims before reading it, so a damaged length (one flipped
+// byte, as fuzzing found) would ask for gigabytes.
+func checkTables(sfnt []byte) error {
+	var offsets []uint32
+	if bytes.HasPrefix(sfnt, []byte("ttcf")) {
+		if len(sfnt) < 12 {
+			return fmt.Errorf("truncated font collection")
+		}
+		n := binary.BigEndian.Uint32(sfnt[8:12])
+		if n > 1024 || len(sfnt) < 12+4*int(n) {
+			return fmt.Errorf("font collection directory out of the file")
+		}
+		for i := range int(n) {
+			offsets = append(offsets, binary.BigEndian.Uint32(sfnt[12+4*i:]))
+		}
+	} else {
+		offsets = []uint32{0}
+	}
+	size := uint64(len(sfnt))
+	for _, off := range offsets {
+		o := uint64(off)
+		if o+12 > size {
+			return fmt.Errorf("font directory out of the file")
+		}
+		n := int(binary.BigEndian.Uint16(sfnt[o+4:]))
+		if o+12+16*uint64(n) > size {
+			return fmt.Errorf("font directory out of the file")
+		}
+		for i := range n {
+			rec := sfnt[o+12+16*uint64(i):]
+			start, length := uint64(binary.BigEndian.Uint32(rec[8:])), uint64(binary.BigEndian.Uint32(rec[12:]))
+			if start+length > size {
+				return fmt.Errorf("font table %q out of the file", rec[:4])
+			}
+		}
+	}
+	return nil
 }
 
 func (f *Fonts) loadURL(u, base string) ([]byte, error) {

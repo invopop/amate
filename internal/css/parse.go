@@ -505,7 +505,12 @@ func convertUntil(raw []tcss.Token, i int, inFunc bool) ([]Token, int) {
 		case tcss.HashToken:
 			out = append(out, Token{Type: TokHash, Text: data})
 		case tcss.URLToken:
-			inner := strings.TrimSpace(data[4 : len(data)-1])
+			// "url(x)", or "url(" and "url(x" when the input ends early.
+			inner := data
+			if j := strings.IndexByte(inner, '('); j >= 0 {
+				inner = inner[j+1:]
+			}
+			inner = strings.TrimSpace(strings.TrimSuffix(inner, ")"))
 			out = append(out, Token{Type: TokURL, Text: unquote(inner)})
 		case tcss.CommaToken:
 			out = append(out, Token{Type: TokComma, Text: ","})

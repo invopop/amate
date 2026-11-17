@@ -708,3 +708,16 @@ and rasterised ink. It takes `bin/merino` as a command-line candidate.
 The difference between two versions of the production renderer is the
 bar: p95 drift ≤ 3 pt, ≤ 10% of words moved more than 2 pt, ink
 difference ≤ 25%.
+
+Fuzz targets cover the parsers that see customer bytes (`css.Parse`
+and the cascade over a small document, `css.ParseColor`, `svg.Parse`,
+`svg.Rasterize`, `text.Fonts.AddFontFile`, the hyphenators, the
+charset sniffer) and `Render` itself, offline and without scripting,
+where a recovered panic counts as a failure; the inputs they found are
+kept under `testdata/fuzz` as regression seeds. Their first hours
+found an unterminated `url(` that sliced past the token, a grid
+auto-placement loop that never ended when an item's span exceeded the
+implicit grid's columns, and a font whose directory claimed a 4 GB
+table, which the OpenType loader allocated before reading: fonts are
+now checked against their file before they reach it, and WOFF files
+against what they say they decode to.

@@ -485,6 +485,11 @@ func (d *Doc) placeGridItems(items []*gridItem, ncols, explicitRows int, areas m
 			if it.col+it.colSpan > ncols {
 				ncols = it.col + it.colSpan
 			}
+		} else if it.colSpan > ncols {
+			// The implicit grid grows to the widest span (§7.1), or the
+			// item could never be placed; found by fuzzing, where an
+			// auto-placed "span 2" in a one-column grid looped forever.
+			ncols = it.colSpan
 		}
 		if rok {
 			it.row, it.rowDef = row, true
