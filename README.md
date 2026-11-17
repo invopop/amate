@@ -37,7 +37,7 @@ Beyond invoices, the production renderer's public sample gallery (a
 thesis, a textbook, a newsletter, catalogues, forms, a dictionary, novels)
 renders page for page in most cases. `DESIGN.md` lists what was measured
 to get there and what is still missing: continuous named flows, MathML
-and colour emoji fonts.
+and colour emoji (emoji are drawn in monochrome).
 
 ## Build
 
@@ -92,7 +92,7 @@ early. The options that matter:
   which gobl.html's multipage template uses for its "carried forward"
   blocks.
 - `FontDirs` and `Fonts` add your own font files ahead of the bundled
-  Liberation and Noto Sans Arabic faces; `SystemFonts` allows the
+  Liberation, Noto Sans Arabic and Noto Emoji faces; `SystemFonts` allows the
   machine's fonts as a last resort.
 - `PDFProfile` (`PDF/A-3a`, `PDF/A-3b` or `PDF/A-3u`), `XMP`,
   `Attachments`, `Title` and `Creator` set the PDF's metadata and
@@ -141,9 +141,9 @@ scripts.
 
 ## Fonts
 
-`internal/text/fonts` bundles Liberation Sans, Serif and Mono and Noto
-Sans Arabic (SIL Open Font License, licence texts alongside) as one
-brotli-compressed tar, decoded on first use. Document
+`internal/text/fonts` bundles Liberation Sans, Serif and Mono, Noto
+Sans Arabic and Noto Emoji (SIL Open Font License, licence texts
+alongside) as one brotli-compressed tar, decoded on first use. Document
 fonts come from `@font-face` rules, Google Fonts' woff2 subsets
 included; a family nobody provides falls back to the bundled face of its
 generic family.

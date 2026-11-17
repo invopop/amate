@@ -19,12 +19,14 @@ import (
 
 // The bundled fonts are the ones the production renderer image falls
 // back to (Liberation 2.x for the generic families and Noto Sans Arabic),
-// so metrics match the references. Its own two-glyph last-resort font is
-// not redistributable; a rune no font covers is drawn as the primary
-// face's .notdef instead.
+// so metrics match the references, plus Noto Emoji (monochrome, the
+// weight-400 instance of Google Fonts' variable font) as the last
+// fallback, for the emoji and symbols no other font has. The reference's
+// own two-glyph last-resort font is not redistributable; a rune no font
+// covers is drawn as the primary face's .notdef instead.
 //
-// The files are stored as one brotli-compressed tar (4.9 MB of TrueType
-// in 1.6 MB; one stream, since the faces share much), decoded on first
+// The files are stored as one brotli-compressed tar (5.8 MB of TrueType
+// in 2.1 MB; one stream, since the faces share much), decoded on first
 // use. `brotli -dc fonts.tar.br | tar -t` lists them.
 //
 //go:embed fonts/fonts.tar.br
@@ -61,11 +63,12 @@ var bundledSpecs = []bundledSpec{
 	{"LiberationMono-BoldItalic.ttf", "Liberation Mono", 700, css.FontItalic},
 	{"NotoSansArabic-Regular.ttf", "Noto Sans Arabic", 400, css.FontNormal},
 	{"NotoSansArabic-Bold.ttf", "Noto Sans Arabic", 700, css.FontNormal},
+	{"NotoEmoji-Regular.ttf", "Noto Emoji", 400, css.FontNormal},
 }
 
 // fallbackOrder lists bundled families tried for glyphs the document's
 // fonts lack.
-var fallbackOrder = []string{"Liberation Sans", "Noto Sans Arabic", "Liberation Serif"}
+var fallbackOrder = []string{"Liberation Sans", "Noto Sans Arabic", "Liberation Serif", "Noto Emoji"}
 
 // aliases map generic and well-known family names to bundled families.
 var aliases = map[string]string{
@@ -76,8 +79,8 @@ var aliases = map[string]string{
 	"liberation serif": "Liberation Serif", "tinos": "Liberation Serif", "georgia": "Liberation Serif",
 	"monospace": "Liberation Mono", "courier": "Liberation Mono", "courier new": "Liberation Mono",
 	"liberation mono": "Liberation Mono", "cousine": "Liberation Mono", "ui-monospace": "Liberation Mono",
-	"noto sans arabic": "Noto Sans Arabic",
-	"cursive":          "Liberation Serif", "fantasy": "Liberation Sans",
+	"noto sans arabic": "Noto Sans Arabic", "noto emoji": "Noto Emoji",
+	"cursive": "Liberation Serif", "fantasy": "Liberation Sans",
 }
 
 // BundledFont returns the TrueType bytes of a bundled file by its name

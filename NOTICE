@@ -81,6 +81,11 @@ Data files:
   internal/text/fonts, SIL Open Font License 1.1 (LICENSE-Noto.txt),
   Copyright 2010, 2012-2020 Google Inc., 2015-2020 Google LLC
 
+- Noto Emoji (https://github.com/googlefonts/noto-emoji), the weight-400
+  instance of the variable font Google Fonts distributes:
+  internal/text/fonts, SIL Open Font License 1.1 (LICENSE-NotoEmoji.txt),
+  Copyright 2013 Google LLC
+
 - sRGB IEC61966-2.1 black scaled ICC profile (https://www.color.org):
   internal/pdf/icc, Copyright International Color Consortium 2009,
   distributed under the ICC's terms (LICENSE-ICC.txt)

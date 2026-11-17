@@ -601,12 +601,16 @@ followed by portrait pages), column-flow auto-placement and subgrids.
 
 ## Text
 
-A character no font covers (an emoji, with the bundled and document
-fonts) is drawn with the primary face's `.notdef` glyph, under a glyph
-code of its own whose ToUnicode entry is the character, so the text
-survives extraction and search; the reference draws its own replacement
-glyph (U+2BD1) with a warning instead. Colour emoji fonts are not
-supported.
+Emoji and the symbols no other font has fall back to the bundled Noto
+Emoji, monochrome (the weight-400 instance of Google Fonts' variable
+font, 0.5 MB compressed), last in the fallback order so that the
+symbols Liberation covers (©, →, €) keep their metrics; its GSUB
+handles the flags, skin tones and joiner sequences. A character no font
+covers at all is drawn with the primary face's `.notdef` glyph, under a
+glyph code of its own whose ToUnicode entry is the character, so the
+text survives extraction and search; the reference draws its own
+replacement glyph (U+2BD1) with a warning instead. Colour emoji fonts
+(CBDT, COLR) are not supported.
 
 `text.Fonts.Shape` memoises its results by the whole request (text,
 families, weight, style, size, direction, language, bidi spans) in two
