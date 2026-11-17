@@ -183,3 +183,59 @@ body { margin: 0; font-family: "Liberation Sans"; font-size: 10pt; line-height: 
 		}
 	}
 }
+
+// TestPagePaddingAndBorder checks that a page box's padding and border
+// shrink the page area (measured: `margin: 54pt; border: 4pt solid;
+// padding: 10pt` on a 400×300pt page starts content at 68pt and fits
+// twelve 13pt lines).
+func TestPagePaddingAndBorder(t *testing.T) {
+	lines := ""
+	for i := 0; i < 40; i++ {
+		lines += "<p>line</p>"
+	}
+	r := layoutHTML(t, `<style>@page { size: 400pt 300pt; margin: 54pt; border: 4pt solid red; padding: 10pt } body { margin: 0; font-family: "Liberation Sans"; font-size: 11pt; line-height: 13pt } p { margin: 0 }</style>`+lines)
+	if m := r.Pages[0].Margins; !near(m[0], 68) || !near(m[1], 68) || !near(m[2], 68) || !near(m[3], 68) {
+		t.Errorf("page insets %v, want 68 on every side", m)
+	}
+	if len(r.Pages) != 4 {
+		t.Errorf("%d pages, want 4 (twelve lines per page)", len(r.Pages))
+	}
+	if ps := r.Pages[0].PageStyle; !near(ps.BorderWidth[0], 4) || !near(ps.AreaWidth(), 264) {
+		t.Errorf("border %.2f area width %.2f, want 4 and 264", ps.BorderWidth[0], ps.AreaWidth())
+	}
+}
+
+// TestMarginBoxWidths pins the measured distribution of a top edge among
+// its boxes: a centre box takes its own width in the middle with the
+// side boxes sharing the rest, and two side boxes share the edge in
+// proportion to their content.
+func TestMarginBoxWidths(t *testing.T) {
+	r := layoutHTML(t, `<style>@page { size: 400pt 300pt; margin: 54pt; @top-left { content: "Left header text here that is long" } @top-center { content: "Mid" } @top-right { content: "Right" } }
+body { margin: 0; font-family: "Liberation Sans"; font-size: 11pt }</style><p>body</p>`)
+	words := map[string]*Fragment{}
+	var walk func(f *Fragment)
+	walk = func(f *Fragment) {
+		if f.Text != nil {
+			words[strings.TrimSpace(string(f.Text.Runes))] = f
+		}
+		for _, c := range f.Children {
+			walk(c)
+		}
+	}
+	for _, mb := range r.Pages[0].MarginBox {
+		walk(mb)
+	}
+	mid, right, long, left := words["Mid"], words["Right"], words["long"], words["Left"]
+	if mid == nil || right == nil || long == nil || left == nil {
+		t.Fatalf("margin box words missing: %v", words)
+	}
+	if c := mid.X + mid.W/2; !near(c, 200) {
+		t.Errorf("centre box text centred at %.1f, want 200", c)
+	}
+	if e := right.X + right.W; !near(e, 346) {
+		t.Errorf("right box text ends at %.1f, want 346", e)
+	}
+	if long.Y <= left.Y+1 {
+		t.Errorf("the left box should wrap its last word onto a second line (y %.1f vs %.1f)", long.Y, left.Y)
+	}
+}

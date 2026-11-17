@@ -298,11 +298,8 @@ func (st *parser) run(p *tcss.Parser) error {
 				f.accept = st.media(prelude)
 			case "page":
 				f.kind = "page"
-				name, pseudo := prelude, ""
-				if i := strings.IndexByte(prelude, ':'); i >= 0 {
-					name, pseudo = prelude[:i], prelude[i+1:]
-				}
-				f.page = &PageRule{Name: strings.TrimSpace(name), Pseudo: strings.ToLower(strings.TrimSpace(pseudo)), MarginBoxes: map[string][]Declaration{}}
+				// The prelude is split into its selectors when the rule closes.
+				f.page = &PageRule{Name: prelude, MarginBoxes: map[string][]Declaration{}}
 			case "font-face":
 				f.kind = "font-face"
 				f.face = &FontFace{Weight: [2]int{400, 400}}
@@ -346,7 +343,13 @@ func (st *parser) run(p *tcss.Parser) error {
 				if st.accepting() {
 					switch f.kind {
 					case "page":
-						st.sheet.Pages = append(st.sheet.Pages, *f.page)
+						// A selector list (`@page a, b:left`) gives one rule per
+						// selector; they share the declarations.
+						for _, sel := range splitPagePrelude(f.page.Name) {
+							r := *f.page
+							r.Name, r.Pseudo = sel[0], sel[1]
+							st.sheet.Pages = append(st.sheet.Pages, r)
+						}
 					case "font-face":
 						if f.face.Family != "" && len(f.face.Src) > 0 {
 							st.sheet.FontFaces = append(st.sheet.FontFaces, *f.face)
@@ -737,4 +740,25 @@ func (f *FontFace) Covers(r rune) bool {
 
 func (f FontFace) String() string {
 	return fmt.Sprintf("@font-face %q %d-%d style=%d src=%d", f.Family, f.Weight[0], f.Weight[1], f.Style, len(f.Src))
+}
+
+// splitPagePrelude splits an @page prelude into (name, pseudo-class)
+// pairs, one per comma-separated selector; recto and verso read as
+// right and left.
+func splitPagePrelude(prelude string) [][2]string {
+	var out [][2]string
+	for _, sel := range strings.Split(prelude, ",") {
+		name, pseudo := strings.TrimSpace(sel), ""
+		if i := strings.IndexByte(name, ':'); i >= 0 {
+			name, pseudo = strings.TrimSpace(name[:i]), strings.ToLower(strings.TrimSpace(name[i+1:]))
+		}
+		switch pseudo {
+		case "recto":
+			pseudo = "right"
+		case "verso":
+			pseudo = "left"
+		}
+		out = append(out, [2]string{name, pseudo})
+	}
+	return out
 }

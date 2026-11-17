@@ -110,7 +110,7 @@ func (p *pager) topLimit(y float64) float64 {
 	if hasTopMarginBox(st) {
 		return 0
 	}
-	return st.Margin[css.Top]
+	return st.Inset(css.Top)
 }
 
 func (p *pager) pageOf(y float64) int {

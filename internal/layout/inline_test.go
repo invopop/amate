@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -114,5 +115,28 @@ func TestTallInlineImageClipped(t *testing.T) {
 	}
 	if a := textOf(byID(t, r, "a")); !near(a.Y, r.Pages[1].OffsetY) {
 		t.Errorf("text after the image at y=%.1f, want page 2 top (%.1f)", a.Y, r.Pages[1].OffsetY)
+	}
+}
+
+// TestNoBreakAtInlineBoundary pins the measured rule that an inline
+// element boundary without whitespace is not a break opportunity: the
+// joined word stays on one line and overflows, and the next real
+// opportunity starts the next line.
+func TestNoBreakAtInlineBoundary(t *testing.T) {
+	r := layoutHTML(t, `<style>body{margin:0;font-family:"Liberation Sans";font-size:20pt;line-height:24pt} p{margin:0;width:100pt}</style>`+
+		`<p><b>Supercalifragilistic</b>expialidocious <span>end</span></p>`)
+	word := func(w string) *Fragment {
+		f := findFrag(r, func(f *Fragment) bool { return f.Text != nil && strings.TrimSpace(string(f.Text.Runes)) == w })
+		if f == nil {
+			t.Fatalf("no text for %q", w)
+		}
+		return f
+	}
+	a, rest, e := word("Supercalifragilistic"), word("expialidocious"), word("end")
+	if !near(rest.Y, a.Y) || !near(rest.X, a.X+a.W) {
+		t.Errorf("expialidocious at (%.1f, %.1f), want right after the bold run at (%.1f, %.1f)", rest.X, rest.Y, a.X+a.W, a.Y)
+	}
+	if !near(e.Y, a.Y+24) {
+		t.Errorf("end at y=%.1f, want the next line (%.1f)", e.Y, a.Y+24)
 	}
 }

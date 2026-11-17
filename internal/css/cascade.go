@@ -548,6 +548,9 @@ func (r *Resolver) PageFor(sel PageSelector) *PageStyle {
 					ps.Margin[sideIndex(d.d.Name[7:])] = val.Resolve(ps.Width, 0)
 				}
 			}
+		case "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
+			"border", "border-top", "border-right", "border-bottom", "border-left":
+			pageEdgeDecl(ps, d.d, c)
 		}
 	}
 	ps.Counters = st.CounterIncrement
@@ -605,4 +608,74 @@ func parsePageSize(v []Token, c *ctx) (float64, float64) {
 		w, h = h, w
 	}
 	return w, h
+}
+
+// pageBorder reads a page box border shorthand: width (thin, medium,
+// thick or a length), style and colour in any order; a style of none or
+// hidden, or no style, draws nothing (width 0).
+func pageBorder(v []Token, c *ctx) (float64, Color) {
+	w, col, style := 1.6875, Color{A: 1}, false
+	for _, tk := range v {
+		switch strings.ToLower(tk.Text) {
+		case "none", "hidden":
+			return 0, col
+		case "solid", "dashed", "dotted", "double", "groove", "ridge", "inset", "outset":
+			style = true
+			continue
+		case "thin":
+			w = 0.5625
+			continue
+		case "medium":
+			w = 1.6875
+			continue
+		case "thick":
+			w = 2.8125
+			continue
+		}
+		if val, ok := c.length(tk, false); ok {
+			w = val.V
+			continue
+		}
+		if cc, ok := parseColor([]Token{tk}, col); ok {
+			col = cc
+		}
+	}
+	if !style {
+		return 0, col
+	}
+	return w, col
+}
+
+// pageEdgeDecl applies a padding or border declaration to the page box.
+func pageEdgeDecl(ps *PageStyle, d *Declaration, c *ctx) {
+	switch d.Name {
+	case "padding":
+		var vals []Value
+		for _, tk := range d.Value {
+			if val, ok := c.length(tk, true); ok {
+				vals = append(vals, val)
+			}
+		}
+		if len(vals) > 0 && len(vals) <= 4 {
+			s := sides(vals)
+			for i := range ps.Padding {
+				ps.Padding[i] = s[i].Resolve(ps.Width, 0)
+			}
+		}
+	case "padding-top", "padding-right", "padding-bottom", "padding-left":
+		if len(d.Value) > 0 {
+			if val, ok := c.length(d.Value[0], true); ok {
+				ps.Padding[sideIndex(d.Name[8:])] = val.Resolve(ps.Width, 0)
+			}
+		}
+	case "border":
+		w, col := pageBorder(d.Value, c)
+		for i := range ps.BorderWidth {
+			ps.BorderWidth[i], ps.BorderColor[i] = w, col
+		}
+	default: // border-<side>
+		w, col := pageBorder(d.Value, c)
+		i := sideIndex(d.Name[7:])
+		ps.BorderWidth[i], ps.BorderColor[i] = w, col
+	}
 }

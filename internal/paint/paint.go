@@ -109,6 +109,23 @@ func (pt *Painter) Render(res *layout.Result) {
 			pt.clipToVisible = false
 			pt.background(&layout.Fragment{X: -bleed, Y: -bleed, W: pg.W + 2*bleed, H: pg.H + 2*bleed, Box: &layout.Box{Style: pg.Style, BgImage: pg.BgImage}})
 		}
+		if ps := pg.PageStyle; ps != nil {
+			// The page box's border sits inside its margins.
+			bx, by := ps.Margin[css.Left], ps.Margin[css.Top]
+			bw, bh := pg.W-ps.Margin[css.Left]-ps.Margin[css.Right], pg.H-ps.Margin[css.Top]-ps.Margin[css.Bottom]
+			if w := ps.BorderWidth[css.Top]; w > 0 {
+				p.FillRect(bx, by, bw, w, col(ps.BorderColor[css.Top]))
+			}
+			if w := ps.BorderWidth[css.Bottom]; w > 0 {
+				p.FillRect(bx, by+bh-w, bw, w, col(ps.BorderColor[css.Bottom]))
+			}
+			if w := ps.BorderWidth[css.Left]; w > 0 {
+				p.FillRect(bx, by, w, bh, col(ps.BorderColor[css.Left]))
+			}
+			if w := ps.BorderWidth[css.Right]; w > 0 {
+				p.FillRect(bx+bw-w, by, w, bh, col(ps.BorderColor[css.Right]))
+			}
+		}
 		// Body content: clip to the page area's height (what spills over a
 		// page break paints on the next page) but not its width, as the
 		// reference lets boxes with negative outside margins reach into the

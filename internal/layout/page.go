@@ -45,8 +45,8 @@ func Layout(doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLo
 		// The flow keeps the width of the first page's content box (left
 		// and right pages mirror their margins; the width stays).
 		first := seq.styles[0]
-		d.cw = first.Width - first.Margin[css.Left] - first.Margin[css.Right]
-		d.ch = first.Height - first.Margin[css.Top] - first.Margin[css.Bottom]
+		d.cw = first.AreaWidth()
+		d.ch = first.AreaHeight()
 		pg := &pager{seq: seq}
 		// The margin at the top of the first page collapses with the page
 		// margin unless a top margin box with content sits above it (measured).
@@ -83,7 +83,7 @@ func Layout(doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLo
 	out := &Result{PageStyle: ps, Root: rootFrag}
 	for n := 0; n < pages; n++ {
 		st := seq.styles[n]
-		p := &Page{Index: n, W: st.Width, H: st.Height, Margins: st.Margin, OffsetY: seq.tops[n]}
+		p := &Page{Index: n, W: st.Width, H: st.Height, Margins: st.Insets(), OffsetY: seq.tops[n]}
 		p.Content = []*Fragment{rootFrag}
 		p.Style = st.Style
 		p.PageStyle = st
@@ -98,8 +98,8 @@ func Layout(doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLo
 			if !ab.Fixed {
 				continue
 			}
-			f := d.placeAbs(ab, 0, 0, st.Width-st.Margin[css.Left]-st.Margin[css.Right], st.Height-st.Margin[css.Top]-st.Margin[css.Bottom])
-			shiftFragment(f, st.Margin[css.Left], st.Margin[css.Top])
+			f := d.placeAbs(ab, 0, 0, st.AreaWidth(), st.AreaHeight())
+			shiftFragment(f, st.Inset(css.Left), st.Inset(css.Top))
 			relativeOffsets(f, f.W, f.H, true)
 			p.MarginBox = append(p.MarginBox, f)
 		}
@@ -362,7 +362,7 @@ func (s *pageSeq) materialise() {
 	n := len(s.styles)
 	sel := css.PageSelector{Name: s.curName, First: s.nextFirst, Blank: s.nextBlank, Left: n%2 == 1, Right: n%2 == 0}
 	ps := s.d.res.PageFor(sel)
-	h := ps.Height - ps.Margin[css.Top] - ps.Margin[css.Bottom]
+	h := ps.AreaHeight()
 	if h < 1 {
 		h = 1
 	}
@@ -518,14 +518,7 @@ func (d *Doc) marginArea(ps *css.PageStyle, name string) (x, y, w, h float64, ok
 // counters, in page coordinates.
 func (d *Doc) layoutMarginBoxes(ps *css.PageStyle) []*Fragment {
 	var out []*Fragment
-	// A lone box along an edge takes the whole edge (measured: a single
-	// @top-right with text-align: left starts at the content's left).
-	edgeCount := map[string]int{}
-	for name, mst := range ps.MarginBoxes {
-		if mst != nil && mst.ContentSet && len(mst.Content) > 0 {
-			edgeCount[edgeOf(name)]++
-		}
-	}
+	widths := map[string]map[string][2]float64{"top": d.edgeWidths(ps, "top"), "bottom": d.edgeWidths(ps, "bottom")}
 	for name, mst := range ps.MarginBoxes {
 		x, y, w, h, ok := d.marginArea(ps, name)
 		if !ok || w <= 0.01 || h <= 0.01 {
@@ -533,8 +526,8 @@ func (d *Doc) layoutMarginBoxes(ps *css.PageStyle) []*Fragment {
 			// with `margin: 0` draws no running header).
 			continue
 		}
-		if edge := edgeOf(name); (edge == "top" || edge == "bottom") && edgeCount[edge] == 1 {
-			x, w = ps.Margin[css.Left], ps.Width-ps.Margin[css.Left]-ps.Margin[css.Right]
+		if xw, ok := widths[edgeOf(name)][name]; ok {
+			x, w = xw[0], xw[1]
 		}
 		box := d.marginBoxContent(mst)
 		if box == nil {
@@ -571,6 +564,52 @@ func (d *Doc) layoutMarginBoxes(ps *css.PageStyle) []*Fragment {
 		}
 		shiftFragment(frag, 0, y+dy+e.margin[css.Top]-frag.Y)
 		out = append(out, frag)
+	}
+	return out
+}
+
+// edgeWidths sizes the left, centre and right boxes of a top or bottom
+// edge (CSS Paged Media 3 §7.3, measured): a centre box takes its
+// max-content width in the middle and the side boxes the halves left
+// over; without a centre box the side boxes share the edge in
+// proportion to their max-content widths; a lone box takes the whole
+// edge (a single @top-right with text-align: left starts at the
+// content's left).
+func (d *Doc) edgeWidths(ps *css.PageStyle, edge string) map[string][2]float64 {
+	ml := ps.Margin[css.Left]
+	cw := ps.Width - ml - ps.Margin[css.Right]
+	names := [3]string{edge + "-left", edge + "-center", edge + "-right"}
+	var mx [3]float64
+	n := 0
+	for i, name := range names {
+		if mst := ps.MarginBoxes[name]; mst != nil && mst.ContentSet && len(mst.Content) > 0 {
+			if box := d.marginBoxContent(mst); box != nil {
+				_, mx[i] = d.intrinsic(box)
+				n++
+			}
+		}
+	}
+	out := map[string][2]float64{}
+	switch {
+	case n <= 1:
+		for _, name := range names {
+			out[name] = [2]float64{ml, cw}
+		}
+	case mx[1] > 0:
+		b := minf(mx[1], cw)
+		side := (cw - b) / 2
+		out[names[0]] = [2]float64{ml, side}
+		out[names[1]] = [2]float64{ml + side, b}
+		out[names[2]] = [2]float64{ml + side + b, side}
+	default:
+		a, c := mx[0], mx[2]
+		if a+c <= 0 {
+			a, c = 1, 1
+		}
+		wa := cw * a / (a + c)
+		out[names[0]] = [2]float64{ml, wa}
+		out[names[1]] = [2]float64{ml, cw}
+		out[names[2]] = [2]float64{ml + wa, cw - wa}
 	}
 	return out
 }

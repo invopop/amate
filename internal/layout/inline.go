@@ -54,6 +54,13 @@ type paragraph struct {
 	rtl    bool
 }
 
+// breakAt reports whether the paragraph has a break opportunity at
+// rune position pos.
+func (p *paragraph) breakAt(pos int) bool {
+	i := sort.Search(len(p.breaks), func(i int) bool { return p.breaks[i].Pos >= pos })
+	return i < len(p.breaks) && p.breaks[i].Pos == pos
+}
+
 // flatten walks the inline content of a block container.
 func (d *Doc) flatten(b *Box, cbW, cbH float64, cbHKnown bool) *paragraph {
 	p := &paragraph{rtl: b.Style.Direction == css.RTL}
@@ -599,7 +606,10 @@ func (d *Doc) layoutInline(b *Box, x, y, width, cbH float64, cbHKnown bool, fl *
 					// room for the hyphen it may end the line with.
 					need += d.hyphen(it.style).w
 				}
-				if lineWidth()+need > room()+0.01 && hasContent(ln) {
+				if lineWidth()+need > room()+0.01 && hasContent(ln) && (absPos == 0 || p.breakAt(absPos)) {
+					// Only at a break opportunity: an inline boundary with no
+					// space is none (measured: `<em>Drylab</em>News` stays on
+					// one line and overflows, like a word wider than its line).
 					flushLine(false)
 				}
 				breakAnywhere := it.style.OverflowWrap == css.OverflowWrapAnywhere || it.style.OverflowWrap == css.OverflowWrapBreakWord || it.style.WordBreak == css.WordBreakBreakAll

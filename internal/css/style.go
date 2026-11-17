@@ -305,7 +305,28 @@ type PageStyle struct {
 	MarksCrop, MarksCross  bool
 	Bleed                  float64
 	MarkLength, MarkOffset float64
+	// Padding and borders of the page box (CSS Paged Media §4): they
+	// shrink the page area, which sits inside margin, border and
+	// padding; the border is drawn around it (measured).
+	Padding     [4]float64
+	BorderWidth [4]float64
+	BorderColor [4]Color
 }
+
+// Inset is the distance from the page edge to the page area on side i:
+// margin, border and padding.
+func (ps *PageStyle) Inset(i int) float64 { return ps.Margin[i] + ps.BorderWidth[i] + ps.Padding[i] }
+
+// Insets returns the four insets.
+func (ps *PageStyle) Insets() [4]float64 {
+	return [4]float64{ps.Inset(0), ps.Inset(1), ps.Inset(2), ps.Inset(3)}
+}
+
+// AreaWidth is the page area's width.
+func (ps *PageStyle) AreaWidth() float64 { return ps.Width - ps.Inset(Left) - ps.Inset(Right) }
+
+// AreaHeight is the page area's height.
+func (ps *PageStyle) AreaHeight() float64 { return ps.Height - ps.Inset(Top) - ps.Inset(Bottom) }
 
 // PrintMarks reports whether the page box is surrounded by marks.
 func (ps *PageStyle) PrintMarks() bool { return ps.MarksCrop || ps.MarksCross }

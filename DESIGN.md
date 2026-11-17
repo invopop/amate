@@ -189,8 +189,8 @@ production renderer image and is mirrored in the code noted.
   inside` starts the text with it), the call is superscript at 83% with
   no line height, an element's own `counter-increment: footnote` does
   not count twice, and the area's `@footnotes` edges apply per page.
-- **Page margin boxes**: a lone box along the top or bottom edge takes
-  the whole edge; left, center and right boxes align their text that way,
+- **Page margin boxes**: the boxes along the top or bottom edge are
+  sized by their content (see below); left, center and right boxes align their text that way,
   side boxes centre and sit at their top, middle or bottom, corner boxes
   align towards the content; a box's margins move its edges, so
   `margin-right: -60mm` on `@top-right` lets a running head reach into
@@ -247,6 +247,25 @@ reference PDF:
   (measured with 400pt and 600pt images on a 260pt page area;
   `Fragment.FullH`, pinned to its page so the page area clip does not
   cut it). The Wind in the Willows cover depends on it.
+- **The page box's padding and border shrink the page area** (CSS Paged
+  Media §4): content starts inside margin, border and padding, and the
+  border is drawn around the page area (measured: `margin: 54pt;
+  border: 4pt solid; padding: 10pt` starts content at 68pt on a
+  400×300pt page and fits twelve 13pt lines). The W3C print stylesheet
+  depends on it (`PageStyle.Padding`, `BorderWidth`, `Inset`).
+- **Top and bottom margin boxes are sized by their content** (CSS Paged
+  Media 3 §7.3): a centre box takes its max-content width in the middle
+  and the side boxes the halves left over; without a centre box the
+  side boxes share the edge in proportion to their max-content widths; a
+  lone box takes the whole edge (measured in five configurations;
+  `edgeWidths`).
+- **`@page` selector lists** (`@page chapter1, chapter2:left { … }`) give
+  one rule per selector sharing the declarations; `:recto` and `:verso`
+  read as `:right` and `:left`.
+- **An inline boundary with no space is not a break opportunity**:
+  `<em>Drylab</em>News` stays on one line and overflows like a word
+  wider than its line; the line breaks only at the next real opportunity
+  (measured; `paragraph.breakAt`). The newsletter's title depends on it.
 - **A margin box without area draws nothing**: a page with `margin: 0`
   shows no running header even when `@top-left` has content (measured;
   the cover of the CSS book sample and the blank page after it).
