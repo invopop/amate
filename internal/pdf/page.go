@@ -21,14 +21,21 @@ type Page struct {
 	fonts             map[string]*fontRes
 	xobjs             map[string]*Image
 	alphas            map[string]string
-	annots            []string
+	annots            []int // annotation objects
+	// obj is the page's object number, reserved when the page is added
+	// so structure elements can refer to it.
+	obj int
 	// bodyObj is the content stream EndBody wrote; buf then collects
 	// what is drawn afterwards, as a second stream.
 	bodyObj int
-	// marks are the marked-content sequences of a tagged document.
-	marks []mark
-	elems int     // structure elements opened so far
-	elemY float64 // baseline of the current one
+	// marks are the marked-content sequences of a tagged document: the
+	// structure element each MCID belongs to. artifact counts the open
+	// artifacts; inContent is set inside a marked-content sequence and
+	// contentOpen while BeginContent's is open.
+	marks       []int
+	artifact    int
+	inContent   bool
+	contentOpen bool
 	// current graphics state (for de-duplication)
 	fill, stroke Color
 	fillSet      bool
@@ -301,9 +308,7 @@ func (p *Page) Glyphs(face *text.Face, size float64, c Color, glyphs []PlacedGly
 	f := p.doc.font(face)
 	p.fonts[f.name] = f
 	p.setFill(c)
-	if p.doc.tagged() {
-		fmt.Fprintf(&p.buf, "/P <</MCID %d>> BDC\n", p.mark(glyphs[0].Y))
-	}
+	marked := p.mark()
 	fmt.Fprintf(&p.buf, "BT /%s %s Tf\n", f.name, num(size))
 	scale := size / face.Upem()
 	i := 0
@@ -344,9 +349,7 @@ func (p *Page) Glyphs(face *text.Face, size float64, c Color, glyphs []PlacedGly
 		p.buf.WriteString("] TJ\n")
 	}
 	p.buf.WriteString("ET\n")
-	if p.doc.tagged() {
-		p.buf.WriteString("EMC\n")
-	}
+	p.unmark(marked)
 }
 
 // Image draws an image into the rectangle.
@@ -367,6 +370,8 @@ func (p *Page) Link(x, y, w, h float64, uri string) {
 	// Annotation rects are in default (bottom-left) space.
 	y1 := p.H - (y + h)
 	y2 := p.H - y
-	p.annots = append(p.annots, fmt.Sprintf("<< /Type /Annot /Subtype /Link /F 4 /Rect [%s %s %s %s] /Border [0 0 0] /A << /S /URI /URI %s >> >>",
-		num(x), num(y1), num(x+w), num(y2), textString(uri)))
+	an := p.doc.alloc()
+	p.doc.set(an, []byte(fmt.Sprintf("<< /Type /Annot /Subtype /Link /F 4 /Rect [%s %s %s %s] /Border [0 0 0] /A << /S /URI /URI %s >>%s >>",
+		num(x), num(y1), num(x+w), num(y2), textString(uri), p.annotRef(an))))
+	p.annots = append(p.annots, an)
 }

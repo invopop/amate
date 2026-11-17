@@ -162,3 +162,44 @@ func TestRenderCharset(t *testing.T) {
 		})
 	}
 }
+
+// TestRenderTagged checks the structure tree of a PDF/A-3a document: the
+// HTML elements become the standard structure types, list items carry
+// their label and body, cells their span and scope, figures their
+// alternate text and links their annotation, while decoration and the
+// page margin boxes are artifacts.
+func TestRenderTagged(t *testing.T) {
+	png := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+	src := `<!doctype html><html lang="en"><head><style>@page { @bottom-center { content: counter(page) } } h1 { border-bottom: 1px solid } u { text-decoration: underline }</style></head>
+<body><h1>Title</h1><p>See <a href="https://example.com">the site</a> and <u>this</u>.</p>
+<img src="` + png + `" alt="Logo" width="10" height="10">
+<ul><li>One</li></ul><div>Loose text</div>
+<table><thead><tr><th colspan="2">Head</th></tr></thead><tbody><tr><td>A</td><td>B</td></tr></tbody></table></body></html>`
+	out, err := merino.Render(context.Background(), []byte(src), merino.Options{Fetch: offline, CacheDir: t.TempDir(), PDFProfile: "PDF/A-3a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"/MarkInfo << /Marked true >>", "/Type /StructTreeRoot", "/S /Document",
+		"/S /H1", "/S /P", "/S /Link", "/Type /OBJR", "/StructParent ",
+		"/S /Figure", "/Alt (Logo)",
+		"/S /L ", "/S /LI", "/S /Lbl", "/S /LBody",
+		"/S /Table", "/S /THead", "/S /TR", "/S /TH", "/ColSpan 2", "/Scope /Column", "/S /TBody", "/S /TD",
+	} {
+		if !bytes.Contains(out, []byte(want)) {
+			t.Errorf("output lacks %s", want)
+		}
+	}
+	// A div's loose text gets a paragraph; nothing is left under the
+	// document element directly but elements.
+	doc := regexp.MustCompile(`/S /Document /P \d+ 0 R /K \[([^\]]*)\]`).FindSubmatch(out)
+	if doc == nil {
+		t.Fatal("no document element with kids")
+	}
+	if bad := regexp.MustCompile(`(^| )(\d+)( |$)`).ReplaceAllFunc(regexp.MustCompile(`\d+ 0 R`).ReplaceAll(doc[1], nil), nil); len(bytes.TrimSpace(bad)) > 0 || !bytes.Contains(doc[1], []byte(" 0 R")) {
+		t.Errorf("content directly under the document element: %s", doc[1])
+	}
+	if !regexp.MustCompile(`/S /Div /P \d+ 0 R /K \d+ 0 R`).Match(out) {
+		t.Error("the div does not hold one paragraph")
+	}
+}

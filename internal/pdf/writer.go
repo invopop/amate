@@ -68,6 +68,17 @@ type Document struct {
 	pos     int64
 	offsets []int64
 	err     error
+
+	// The structure tree of a tagged document (see struct.go): its
+	// objects, the elements not written yet, the stack of entered
+	// elements, and the parent tree's entries and next key.
+	root       *StructElem
+	structRoot int
+	ptreeObj   int
+	pending    map[*StructElem]struct{}
+	stack      []*StructElem
+	ptree      []string
+	nextKey    int
 }
 
 // New creates a document.
@@ -78,7 +89,7 @@ func New(o Options) *Document {
 	if o.CreationDate.IsZero() {
 		o.CreationDate = time.Now()
 	}
-	return &Document{opts: o, fonts: map[string]*fontRes{}}
+	return &Document{opts: o, fonts: map[string]*fontRes{}, pending: map[*StructElem]struct{}{}}
 }
 
 // StreamTo makes w the output: from now on objects are written as soon
@@ -171,7 +182,7 @@ func writeDict(buf *bytes.Buffer, dict map[string]string) {
 
 // AddPage appends a page of the given size in points.
 func (d *Document) AddPage(w, h float64) *Page {
-	p := &Page{doc: d, W: w, H: h, fonts: map[string]*fontRes{}, xobjs: map[string]*Image{}, alphas: map[string]string{}}
+	p := &Page{doc: d, W: w, H: h, obj: d.alloc(), fonts: map[string]*fontRes{}, xobjs: map[string]*Image{}, alphas: map[string]string{}}
 	fmt.Fprintf(&p.buf, "1 0 0 -1 0 %s cm\n", num(h))
 	d.pages = append(d.pages, p)
 	return p
@@ -209,10 +220,9 @@ func (d *Document) Finish() error {
 		}
 	}
 	// Pages.
-	tags := d.newStructTree()
 	var kids []string
 	for _, p := range d.pages {
-		num := d.alloc()
+		num := p.obj
 		kids = append(kids, fmt.Sprintf("%d 0 R", num))
 		// The body stream written when the painter finished the page,
 		// followed by what came after it (margin boxes, marks); a page
@@ -254,14 +264,12 @@ func (d *Document) Finish() error {
 		var annots string
 		if len(p.annots) > 0 {
 			var refs []string
-			for _, a := range p.annots {
-				an := d.alloc()
-				d.set(an, []byte(a))
+			for _, an := range p.annots {
 				refs = append(refs, fmt.Sprintf("%d 0 R", an))
 			}
 			annots = " /Annots [" + strings.Join(refs, " ") + "]"
 		}
-		annots += tags.addPage(p, num)
+		annots += d.structParents(p)
 		boxes := ""
 		if p.TrimBox != nil {
 			boxes += fmt.Sprintf(" /TrimBox [%s %s %s %s]", num2(p.TrimBox[0]), num2(p.TrimBox[1]), num2(p.TrimBox[2]), num2(p.TrimBox[3]))
@@ -295,7 +303,7 @@ func (d *Document) Finish() error {
 	if x := d.writeExtras(md); x != "" {
 		extra = " " + x
 	}
-	if x := tags.write(); x != "" {
+	if x := d.writeStructTree(); x != "" {
 		extra += " " + x
 	}
 	cat := fmt.Sprintf("<< /Type /Catalog /Pages %d 0 R", pagesObj)
@@ -325,6 +333,9 @@ func (d *Document) Finish() error {
 		len(d.objs)+1, catalog, info, id, id, xref)))
 	return d.err
 }
+
+// TextString encodes a PDF text string (UTF-16BE with BOM when needed).
+func TextString(s string) string { return textString(s) }
 
 // textString encodes a PDF text string (UTF-16BE with BOM when needed).
 func textString(s string) string {

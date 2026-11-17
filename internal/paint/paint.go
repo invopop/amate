@@ -28,6 +28,12 @@ type Painter struct {
 	skipPinned     bool // body pass: page floats are painted in their own pass
 	// shaper gives SVG <text> its glyphs from the document's fonts.
 	shaper svg.TextShaper
+	// Structure tagging (structure.go): whether the document is tagged,
+	// the entries of the boxes whose elements are open, and the element
+	// the content being painted belongs to.
+	tagged bool
+	elems  map[*layout.Box]*structEntry
+	cur    *pdf.StructElem
 }
 
 // SetFonts lets SVG images draw their <text> with the document's fonts.
@@ -77,7 +83,8 @@ type imageKey struct {
 
 // New creates a painter for a document.
 func New(doc *pdf.Document) *Painter {
-	return &Painter{doc: doc, images: map[imageKey]*pdf.Image{}, svgs: map[*layout.Image]*svg.Image{}}
+	return &Painter{doc: doc, images: map[imageKey]*pdf.Image{}, svgs: map[*layout.Image]*svg.Image{},
+		tagged: doc.Tagged(), elems: map[*layout.Box]*structEntry{}}
 }
 
 // Render draws every page of the layout result. Pages streamed during
@@ -132,7 +139,9 @@ func (pt *Painter) Body(pg *layout.Page, pinned []*layout.Fragment) *pdf.Page {
 		p.Transform(1, 0, 0, 1, extraX, extraY)
 	}
 	// The page context's background paints the whole page box (and
-	// the bleed around it).
+	// the bleed around it); it and the page border are decoration.
+	pt.cur = nil
+	p.BeginArtifact("")
 	if pg.Style != nil && (pg.Style.Background.Visible() || pg.BgImage != nil) {
 		pt.offX, pt.offY = 0, 0
 		pt.visTop, pt.visBot = -1e9, 1e9
@@ -156,6 +165,7 @@ func (pt *Painter) Body(pg *layout.Page, pinned []*layout.Fragment) *pdf.Page {
 			p.FillRect(bx+bw-w, by, w, bh, col(ps.BorderColor[css.Right]))
 		}
 	}
+	p.EndArtifact()
 	// Body content: clip to the page area's height (what spills over a
 	// page break paints on the next page) but not its width, as the
 	// reference lets boxes with negative outside margins reach into the
@@ -193,6 +203,11 @@ func (pt *Painter) Body(pg *layout.Page, pinned []*layout.Fragment) *pdf.Page {
 // Extras paints the page's margin boxes, overlays and printer's marks.
 func (pt *Painter) Extras(p *pdf.Page, pg *layout.Page) {
 	pt.page = p
+	// Margin boxes, overlays and marks are pagination artifacts: not
+	// part of the document's logical structure.
+	pt.cur = nil
+	p.BeginArtifact("Pagination")
+	defer p.EndArtifact()
 	extraX, extraY, bleed := marksExtra(pg)
 	if extraX > 0 {
 		p.Save()
@@ -326,9 +341,18 @@ func (pt *Painter) fragment(f *layout.Fragment) {
 	}
 	if f.Text != nil {
 		if pt.visible(f) {
-			pt.text(f)
+			if m := markerOf(f.Box); m != nil && pt.tagged {
+				leave := pt.enterLabel(m, f)
+				pt.text(f)
+				leave()
+			} else {
+				pt.text(f)
+			}
 		}
 		return
+	}
+	if leave := pt.enter(f); leave != nil {
+		defer leave()
 	}
 	if f.Image != nil && f.Box != nil && f.Box.Image != nil {
 		if pt.visible(f) {
@@ -336,9 +360,9 @@ func (pt *Painter) fragment(f *layout.Fragment) {
 				pt.page.Save()
 				pt.applyTransform(f.Box.Style.Transform, f, f.Box.Style.TransformOrigin)
 			}
-			pt.background(f)
+			pt.decoration(f, true)
 			pt.image(f)
-			pt.borders(f)
+			pt.decoration(f, false)
 			pt.link(f)
 			if len(f.Box.Style.Transform) > 0 {
 				pt.page.Restore()
@@ -369,8 +393,8 @@ func (pt *Painter) fragment(f *layout.Fragment) {
 		pt.applyTransform(f.Box.Style.Transform, f, f.Box.Style.TransformOrigin)
 	}
 	if pt.visible(f) {
-		pt.background(f)
-		pt.borders(f)
+		pt.decoration(f, true)
+		pt.decoration(f, false)
 	}
 	clip := false
 	if f.Box != nil && f.Box.Style.Overflow != css.OverflowVisible && f.Box.Kind != layout.InlineBox {
@@ -389,6 +413,18 @@ func (pt *Painter) fragment(f *layout.Fragment) {
 	if pt.visible(f) {
 		pt.link(f)
 	}
+}
+
+// decoration paints the background (bg) or the borders of a box, as an
+// artifact of a tagged document.
+func (pt *Painter) decoration(f *layout.Fragment, bg bool) {
+	pt.page.BeginArtifact("")
+	if bg {
+		pt.background(f)
+	} else {
+		pt.borders(f)
+	}
+	pt.page.EndArtifact()
 }
 
 func (pt *Painter) background(f *layout.Fragment) {
@@ -634,6 +670,8 @@ func (pt *Painter) text(f *layout.Fragment) {
 		pt.page.Glyphs(g.Face, tf.Size, col(tf.Color), placed, skew)
 	}
 	if tf.Decoration != 0 && tf.Face != nil {
+		pt.page.BeginArtifact("")
+		defer pt.page.EndArtifact()
 		m := tf.Face.Metrics(tf.Size)
 		c := col(tf.Color)
 		if tf.Decoration&css.DecorationUnderline != 0 {
@@ -679,6 +717,8 @@ func (pt *Painter) image(f *layout.Fragment) {
 			w, h = nw, nh
 		}
 	}
+	pt.page.BeginContent()
+	defer pt.page.EndContent()
 	if img.SVG {
 		// SVG is drawn as vector paths; the bitmap is the fallback for
 		// documents that do not parse.

@@ -41,11 +41,12 @@ origin top-left. The pdf package flips to PDF space.
 - `paint.List`: ordered drawing ops; one list per page.
 - `pdf.Document`: `AddPage(w, h) *Page`, page ops in top-left points
   (`FillRect`, `Path`/`DrawPath`, `Glyphs`, `Image`, `Link`, clips and
-  transforms), `AddImage`, `Write(io.Writer)`. Fonts are embedded as
-  TrueType subsets synthesised from `text.Face` outlines at the variation
-  instance; PDF/A-3 (B, U, or A with a minimal structure tree) adds the
-  sRGB output intent, merged XMP (Factur-X extension schema kept) and
-  associated files.
+  transforms), `AddImage`, `StreamTo(io.Writer)` + `Finish()` (or
+  `Write(io.Writer)` for both at once). Fonts are embedded as TrueType
+  subsets synthesised from `text.Face` outlines at the variation
+  instance; PDF/A-3 (B, U, or A with the structure tree described under
+  "Tagging") adds the sRGB output intent, merged XMP (Factur-X extension
+  schema kept) and associated files.
 - `svg.Image`: parsed SVG painted as vector paths into a page, its
   `<text>` and `<tspan>` shaped with the document's fonts through
   `Image.Shaper` (x/y, dx/dy, text-anchor, font properties, fill);
@@ -92,6 +93,29 @@ the subset is built in that order, so nothing in a written stream needs
 rewriting once the fonts are known; only fonts, page dictionaries,
 metadata and the cross-reference table wait for `Finish`. The file
 identifier is a digest of the bytes written.
+
+## Tagging
+
+A PDF/A-3a document carries a structure tree, which the painter builds
+from the HTML elements behind the boxes as it draws (`paint/structure.go`,
+`pdf/struct.go`): headings become `H1`–`H6`, `p` and `pre` `P`, lists `L`
+with an `LI` per item holding the marker as `Lbl` and the rest as
+`LBody` (`dt` is an `LI` whose content is its `Lbl`, `dd` one whose
+content is its `LBody`), tables `Table`/`THead`/`TBody`/`TFoot`/`TR`/
+`TD`/`TH` with `ColSpan`, `RowSpan` and the header's `Scope`, images
+`Figure` with the `alt` text, links `Link` owning their annotation,
+`section` `Sect`, `article` `Art`, the other sectioning elements `Div`,
+`blockquote` `BlockQuote`, `code` `Code`, footnote bodies `Note`. Inline
+styling elements are transparent. Text in a grouping element (the
+document, a `div`, a list body, a cell with blocks) goes into a `P` of
+its own, which mirrors the anonymous block that holds it; a `P` that
+ends up with nothing drawn is dropped. Every text run, image and vector
+drawing is a marked-content sequence of the element it belongs to;
+backgrounds, borders, text decoration, page margin boxes, overlays and
+printer's marks are artifacts. An element is written as soon as its box
+has been painted to its bottom, so a streamed document keeps only the
+open ones; a box that continues on later pages (a table body) collects
+marked-content references to those pages.
 
 Measured on a 30,000-row, six-column table (613 pages): peak memory
 1.8 GB before sharing computed styles, 1.2 GB after, 1.0 GB with the

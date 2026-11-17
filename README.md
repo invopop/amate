@@ -117,8 +117,9 @@ every behaviour of the production renderer that was measured with a
 probe and mirrored. In short: `internal/css` parses and cascades the
 stylesheets, `internal/text` matches fonts and shapes text,
 `internal/layout` builds the box tree and lays the pages out,
-`internal/paint` turns fragments into drawing operations, `internal/pdf`
-writes the file as pages finish, with TrueType subsets and PDF/A-3 metadata,
+`internal/paint` turns fragments into drawing operations and describes
+their logical structure, `internal/pdf` writes the file as pages finish,
+with TrueType subsets, PDF/A-3 metadata and the structure tree,
 `internal/svg` draws SVG images and `internal/script` runs document
 scripts.
 

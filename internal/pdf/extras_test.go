@@ -268,8 +268,13 @@ func TestFontObjects(t *testing.T) {
 			glyphs = append(glyphs, PlacedGlyph{GID: uint32(gid), X: x, Y: 100, Text: string(r)})
 			x += glyphAdvance(face, uint32(gid)) * 10 / face.Upem()
 		}
+		para := d.NewStruct(nil, "P", "")
+		p.Enter(para)
 		p.Glyphs(face, 10, Color{A: 1}, glyphs, 0)
+		p.Enter(d.NewStruct(para, "Link", ""))
 		p.Link(50, 90, 40, 12, "https://example.com")
+		p.Leave()
+		p.Leave()
 	})
 
 	// ToUnicode: code → text.
@@ -326,7 +331,8 @@ func TestFontObjects(t *testing.T) {
 	}
 
 	for _, want := range []string{"/CIDToGIDMap /Identity", "/FontFile2", "+LiberationSans-Regular", "/Subtype /Link /F 4",
-		"/MarkInfo << /Marked true >>", "/P <</MCID 0>> BDC", "/StructParents 0", "/Lang (en)"} {
+		"/MarkInfo << /Marked true >>", "/P <</MCID 0>> BDC", "/StructParent 0", "/StructParents 1",
+		"/Type /OBJR", "/S /Document", "/S /P", "/S /Link", "/Lang (en)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %s", want)
 		}
