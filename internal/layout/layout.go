@@ -130,6 +130,9 @@ type Page struct {
 	BgImage *Image
 	// PageStyle is the @page style the page was made from (marks, bleed).
 	PageStyle *css.PageStyle
+	// Streamed marks a page whose body went to the sink during layout;
+	// the result's fragment tree no longer holds its content.
+	Streamed bool
 }
 
 // Doc carries the state of one layout run.
@@ -177,6 +180,16 @@ type Doc struct {
 	ctx context.Context
 	// seq is the page sequence of the current pass (nil while measuring).
 	seq *pageSeq
+	// Streaming (stream.go): the sink for finished pages (nil: off), the
+	// open containers, how many pages went out, and what the passes after
+	// layout need from the fragments dropped since.
+	stream       Sink
+	frames       []*frame
+	flushed      int
+	pruned       map[*Fragment]prunedInfo
+	prunedTops   map[*Box]float64
+	prunedBottom float64
+	images       ImageLoader
 	// forcedTo is where content last started after a forced page break
 	// (-1 before any): a box whose first content sits there moved for
 	// that break, so its ancestors' top edges repeat above it.

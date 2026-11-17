@@ -614,6 +614,14 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 
 	by := y
 	resolved := false
+	// Streaming: this container is an open frame while it is filled.
+	fr := d.pushFrame(b, !hasInlineChildren(b))
+	defer d.popFrame(fr)
+	if fr != nil {
+		fr.frag = frag
+		fr.y = func() (float64, bool) { return by, resolved }
+		fr.restartPending = pg != nil && !o.noTopMargin && hasTopBP
+	}
 	if !collapsibleTop {
 		by = y + P.value()
 		P.reset()
@@ -719,6 +727,11 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 			}
 			mark := cfl.save()
 			saved := *childP
+			if fr != nil && !framed(c) {
+				// A child without a frame of its own holds its content
+				// back until it is attached below.
+				fr.busy++
+			}
 			cf := d.layoutBlockBox(c, contentX, curY, cw, fh, innerKnown, cfl, pg, childP, layoutOpts{forceW: -1, forceH: -1})
 			if pg != nil && needsAtomic(c) {
 				// Floats placed inside the block count towards the height
@@ -766,6 +779,19 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 			if pg != nil && pg.cols == nil {
 				// Page flow only: column strips have their own coordinates.
 				d.boxMax = maxf(d.boxMax, cf.Y)
+			}
+			if fr != nil {
+				if !framed(c) {
+					fr.busy--
+				}
+				if fr.restartPending {
+					// Once the first content sits on this box's own page,
+					// the box will not start again on the next one.
+					if fc := d.firstContent(frag); fc >= 0 && pg.pageOf(fc) == pg.pageOf(by) {
+						fr.restartPending = false
+					}
+				}
+				d.safePoint(pg, cf.Y+cf.H)
 			}
 			if cf.H == 0 && cf.selfCollapsing {
 				continue
@@ -821,7 +847,7 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 	// A box whose first content moved to the next page starts there too
 	// (the reference keeps the top edge, padding and border with the content).
 	if pg != nil && !o.noTopMargin && hasTopBP && len(frag.Children) > 0 {
-		if first := firstContentY(frag); first >= 0 && pg.pageOf(first) == pg.pageOf(by)+1 {
+		if first := d.firstContent(frag); first >= 0 && pg.pageOf(first) == pg.pageOf(by)+1 {
 			ny := pg.nextTop(by)
 			if math.Abs(first-d.forcedTo) < 0.01 {
 				// Moved by a forced break: the ancestors' top edges repeat
@@ -866,6 +892,12 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 		P.add(e.margin[css.Bottom])
 	}
 	return frag
+}
+
+// framed reports a child that opens a streaming frame of its own while it
+// is laid out (block containers in block flow, and tables).
+func framed(b *Box) bool {
+	return b.Kind == TableBox || (b.Kind == BlockBox && !isMulticol(b))
 }
 
 // firstContentY returns the top of the first line, text or replaced

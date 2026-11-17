@@ -14,9 +14,12 @@ import (
 
 // Painter renders pages.
 type Painter struct {
-	doc    *pdf.Document
-	images map[imageKey]*pdf.Image
-	svgs   map[*layout.Image]*svg.Image // parsed SVGs; nil when parsing failed
+	doc *pdf.Document
+	// streamed holds the PDF pages whose body was painted during layout,
+	// by page index, until Render finishes them.
+	streamed map[int]*pdf.Page
+	images   map[imageKey]*pdf.Image
+	svgs     map[*layout.Image]*svg.Image // parsed SVGs; nil when parsing failed
 	// Current page context.
 	page           *pdf.Page
 	offX, offY     float64 // flow → page translation
@@ -77,94 +80,135 @@ func New(doc *pdf.Document) *Painter {
 	return &Painter{doc: doc, images: map[imageKey]*pdf.Image{}, svgs: map[*layout.Image]*svg.Image{}}
 }
 
-// Render draws every page of the layout result.
+// Render draws every page of the layout result. Pages streamed during
+// layout (Page.Streamed) had their body painted by Body already and get
+// their margin boxes, overlays and marks here.
 func (pt *Painter) Render(res *layout.Result) {
 	for _, pg := range res.Pages {
-		// Pages can differ in size and margins (:first, :left/:right,
-		// named pages); the flow keeps the default page's width.
-		ml, mt := pg.Margins[css.Left], pg.Margins[css.Top]
-		ch := pg.H - mt - pg.Margins[css.Bottom]
-		// Printer's marks: the media box grows by the bleed plus a fixed
-		// 48pt left and right and 57pt top and bottom (measured), the page
-		// box sitting in the middle as the trim box.
-		extraX, extraY, bleed := 0.0, 0.0, 0.0
-		if ps := pg.PageStyle; ps != nil && ps.PrintMarks() {
-			bleed = ps.BleedWidth()
-			extraX, extraY = bleed+48, bleed+57
+		p := pt.streamed[pg.Index]
+		if p == nil {
+			p = pt.Body(pg, res.PinnedOn(pg.Index))
 		}
-		p := pt.doc.AddPage(pg.W+2*extraX, pg.H+2*extraY)
-		pt.page = p
-		if extraX > 0 {
-			mh := pg.H + 2*extraY
-			p.TrimBox = &[4]float64{extraX, mh - extraY - pg.H, extraX + pg.W, mh - extraY}
-			p.BleedBox = &[4]float64{extraX - bleed, mh - extraY - pg.H - bleed, extraX + pg.W + bleed, mh - extraY + bleed}
-			p.Save()
-			p.Transform(1, 0, 0, 1, extraX, extraY)
+		pt.Extras(p, pg)
+	}
+}
+
+// marksExtra is how far the media box grows beyond the page box on each
+// side when the page carries printer's marks: the bleed plus a fixed 48pt
+// left and right and 57pt top and bottom (measured), the page box sitting
+// in the middle as the trim box.
+func marksExtra(pg *layout.Page) (extraX, extraY, bleed float64) {
+	if ps := pg.PageStyle; ps != nil && ps.PrintMarks() {
+		bleed = ps.BleedWidth()
+		return bleed + 48, bleed + 57, bleed
+	}
+	return 0, 0, 0
+}
+
+// Body adds the page to the document and paints its background, border,
+// body content and the fragments pinned to it. The page's margin boxes
+// come later with Extras, so a page can be painted while the layout goes
+// on (streaming) and finished once running strings and the page count
+// are known.
+func (pt *Painter) Body(pg *layout.Page, pinned []*layout.Fragment) *pdf.Page {
+	// Pages can differ in size and margins (:first, :left/:right,
+	// named pages); the flow keeps the default page's width.
+	ml, mt := pg.Margins[css.Left], pg.Margins[css.Top]
+	ch := pg.H - mt - pg.Margins[css.Bottom]
+	extraX, extraY, bleed := marksExtra(pg)
+	p := pt.doc.AddPage(pg.W+2*extraX, pg.H+2*extraY)
+	pt.page = p
+	if pg.Streamed {
+		if pt.streamed == nil {
+			pt.streamed = map[int]*pdf.Page{}
 		}
-		// The page context's background paints the whole page box (and
-		// the bleed around it).
-		if pg.Style != nil && (pg.Style.Background.Visible() || pg.BgImage != nil) {
-			pt.offX, pt.offY = 0, 0
-			pt.visTop, pt.visBot = -1e9, 1e9
-			pt.clipToVisible = false
-			pt.background(&layout.Fragment{X: -bleed, Y: -bleed, W: pg.W + 2*bleed, H: pg.H + 2*bleed, Box: &layout.Box{Style: pg.Style, BgImage: pg.BgImage}})
-		}
-		if ps := pg.PageStyle; ps != nil {
-			// The page box's border sits inside its margins.
-			bx, by := ps.Margin[css.Left], ps.Margin[css.Top]
-			bw, bh := pg.W-ps.Margin[css.Left]-ps.Margin[css.Right], pg.H-ps.Margin[css.Top]-ps.Margin[css.Bottom]
-			if w := ps.BorderWidth[css.Top]; w > 0 {
-				p.FillRect(bx, by, bw, w, col(ps.BorderColor[css.Top]))
-			}
-			if w := ps.BorderWidth[css.Bottom]; w > 0 {
-				p.FillRect(bx, by+bh-w, bw, w, col(ps.BorderColor[css.Bottom]))
-			}
-			if w := ps.BorderWidth[css.Left]; w > 0 {
-				p.FillRect(bx, by, w, bh, col(ps.BorderColor[css.Left]))
-			}
-			if w := ps.BorderWidth[css.Right]; w > 0 {
-				p.FillRect(bx+bw-w, by, w, bh, col(ps.BorderColor[css.Right]))
-			}
-		}
-		// Body content: clip to the page area's height (what spills over a
-		// page break paints on the next page) but not its width, as the
-		// reference lets boxes with negative outside margins reach into the
-		// side margins.
+		pt.streamed[pg.Index] = p
+	}
+	if extraX > 0 {
+		mh := pg.H + 2*extraY
+		p.TrimBox = &[4]float64{extraX, mh - extraY - pg.H, extraX + pg.W, mh - extraY}
+		p.BleedBox = &[4]float64{extraX - bleed, mh - extraY - pg.H - bleed, extraX + pg.W + bleed, mh - extraY + bleed}
 		p.Save()
-		p.ClipRect(0, mt, pg.W, ch)
-		pt.offX, pt.offY = ml, mt-pg.OffsetY
-		pt.visTop, pt.visBot = pg.OffsetY, pg.OffsetY+ch
-		pt.clipToVisible = true
-		p.Transform(1, 0, 0, 1, pt.offX, pt.offY)
-		pt.skipPinned = true
-		for _, f := range pg.Content {
-			pt.fragment(f)
-		}
-		p.Restore()
-		// Page floats pinned to this page: unclipped, so they may hang into
-		// the margin as the reference lets them.
-		pt.skipPinned = false
-		pt.clipToVisible = false
-		p.Save()
-		p.Transform(1, 0, 0, 1, pt.offX, pt.offY)
-		for _, f := range res.PinnedOn(pg.Index) {
-			pt.fragment(f)
-		}
-		p.Restore()
-		// Margin boxes and overlays are in page coordinates.
+		p.Transform(1, 0, 0, 1, extraX, extraY)
+	}
+	// The page context's background paints the whole page box (and
+	// the bleed around it).
+	if pg.Style != nil && (pg.Style.Background.Visible() || pg.BgImage != nil) {
 		pt.offX, pt.offY = 0, 0
 		pt.visTop, pt.visBot = -1e9, 1e9
 		pt.clipToVisible = false
-		for _, f := range pg.MarginBox {
-			pt.fragment(f)
+		pt.background(&layout.Fragment{X: -bleed, Y: -bleed, W: pg.W + 2*bleed, H: pg.H + 2*bleed, Box: &layout.Box{Style: pg.Style, BgImage: pg.BgImage}})
+	}
+	if ps := pg.PageStyle; ps != nil {
+		// The page box's border sits inside its margins.
+		bx, by := ps.Margin[css.Left], ps.Margin[css.Top]
+		bw, bh := pg.W-ps.Margin[css.Left]-ps.Margin[css.Right], pg.H-ps.Margin[css.Top]-ps.Margin[css.Bottom]
+		if w := ps.BorderWidth[css.Top]; w > 0 {
+			p.FillRect(bx, by, bw, w, col(ps.BorderColor[css.Top]))
 		}
-		for _, f := range pg.Overlay {
-			pt.overlay(f)
+		if w := ps.BorderWidth[css.Bottom]; w > 0 {
+			p.FillRect(bx, by+bh-w, bw, w, col(ps.BorderColor[css.Bottom]))
 		}
-		if extraX > 0 {
-			pt.marks(pg, bleed)
-			p.Restore()
+		if w := ps.BorderWidth[css.Left]; w > 0 {
+			p.FillRect(bx, by, w, bh, col(ps.BorderColor[css.Left]))
 		}
+		if w := ps.BorderWidth[css.Right]; w > 0 {
+			p.FillRect(bx+bw-w, by, w, bh, col(ps.BorderColor[css.Right]))
+		}
+	}
+	// Body content: clip to the page area's height (what spills over a
+	// page break paints on the next page) but not its width, as the
+	// reference lets boxes with negative outside margins reach into the
+	// side margins.
+	p.Save()
+	p.ClipRect(0, mt, pg.W, ch)
+	pt.offX, pt.offY = ml, mt-pg.OffsetY
+	pt.visTop, pt.visBot = pg.OffsetY, pg.OffsetY+ch
+	pt.clipToVisible = true
+	p.Transform(1, 0, 0, 1, pt.offX, pt.offY)
+	pt.skipPinned = true
+	for _, f := range pg.Content {
+		pt.fragment(f)
+	}
+	p.Restore()
+	// Page floats pinned to this page: unclipped, so they may hang into
+	// the margin as the reference lets them.
+	pt.skipPinned = false
+	pt.clipToVisible = false
+	p.Save()
+	p.Transform(1, 0, 0, 1, pt.offX, pt.offY)
+	for _, f := range pinned {
+		pt.fragment(f)
+	}
+	p.Restore()
+	if extraX > 0 {
+		p.Restore()
+	}
+	return p
+}
+
+// Extras paints the page's margin boxes, overlays and printer's marks.
+func (pt *Painter) Extras(p *pdf.Page, pg *layout.Page) {
+	pt.page = p
+	extraX, extraY, bleed := marksExtra(pg)
+	if extraX > 0 {
+		p.Save()
+		p.Transform(1, 0, 0, 1, extraX, extraY)
+	}
+	// Margin boxes and overlays are in page coordinates.
+	pt.offX, pt.offY = 0, 0
+	pt.visTop, pt.visBot = -1e9, 1e9
+	pt.clipToVisible = false
+	pt.skipPinned = false
+	for _, f := range pg.MarginBox {
+		pt.fragment(f)
+	}
+	for _, f := range pg.Overlay {
+		pt.overlay(f)
+	}
+	if extraX > 0 {
+		pt.marks(pg, bleed)
+		p.Restore()
 	}
 }
 

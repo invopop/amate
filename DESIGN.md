@@ -29,7 +29,7 @@ origin top-left. The pdf package flips to PDF space.
 - `text.Fonts`: `Match(families, weight, style) *Face`, per-rune
   fallback, `Shape(run) []Glyph` (advances in points at the run's size,
   cluster → rune index), `Breaks(text) []Break` (UAX#14 opportunities).
-- `layout.Document`: `Layout(ctx, dom, resolver, fonts, page) → []Page, error` (the context ends the layout early, checked per page and per table row)
+- `layout.Document`: `Layout(ctx, dom, resolver, fonts, page) → []Page, error` (the context ends the layout early, checked per page and per table row); `Streaming` adds a sink that receives each page as it becomes final
   where a Page holds positioned fragments.
 - `paint.List`: ordered drawing ops; one list per page.
 - `pdf.Document`: `AddPage(w, h) *Page`, page ops in top-left points
@@ -43,6 +43,42 @@ origin top-left. The pdf package flips to PDF space.
   `<text>` and `<tspan>` shaped with the document's fonts through
   `Image.Shaper` (x/y, dx/dy, text-anchor, font properties, fill);
   `Rasterize` is the fallback.
+
+## Streaming
+
+A long document need not keep its whole fragment tree until the end.
+`layout.Streaming` lays the document out like `Layout` but hands each
+page to a sink as soon as its body is final, and drops the fragments
+that end on it; `Render` uses it whenever scripting is off, painting the
+page body at once (`paint.Body`) and finishing every page with its
+margin boxes, overlays and marks after layout (`paint.Extras`), when the
+page count and the running strings are known.
+
+While laying out, the containers being filled form a stack of frames
+(block containers and tables; `stream.go`). At a safe point, after a
+block child or a table row has been attached, everything laid out so far
+hangs off those frames, so a page the flow has left behind by one page
+(a block may still move to the next page) is final. The sink sees a view
+of the open containers extended past the page, then the fragments ending
+on the page are pruned; what later passes need from them is kept apart
+(the lowest bottom for the page count, and the tops of boxes that set
+strings or counters). A frame is busy, and nothing is flushed, while a
+child without a frame of its own (flex, grid, a replaced box, a
+multi-column container) is laid out, while a container has inline
+content, and while a box with a top edge may still restart on the next
+page.
+
+`streamable` turns streaming off for the whole document when anything
+could change a page the flow has left: top and bottom page floats,
+footnotes, columns, cross-references to page numbers, absolutely or
+relatively positioned boxes, and side floats outside table cells, flex
+and grid items and inline blocks. Such documents lay out as before.
+
+Measured on a 30,000-row table: peak memory 1.8 GB before sharing
+computed styles, 1.2 GB after, 730 MB with streaming (live heap at the
+end 74 MB; the rest is the garbage collector's headroom, which
+`GOGC=25` brings to 450 MB at a 20% time cost). The PDF writer still
+holds every page's content stream until it writes the file.
 
 ## Paged-media extensions we reproduce
 

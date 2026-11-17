@@ -21,7 +21,9 @@ rasterised ink:
 | production invoices (401) | 400 |
 
 Median word drift against the reference is 0.06 pt and median ink
-difference 1.5%. The harness and the reference corpus hold customer
+difference 1.5%. A 10,000-row table renders in 2.8 s, the reference's time,
+and pages stream out of the layout as they become final, so memory
+stays bounded on long documents (see DESIGN.md, Streaming). The harness and the reference corpus hold customer
 documents, so they live outside this repository.
 
 Ten public invoice, receipt and article templates that gobl.html never

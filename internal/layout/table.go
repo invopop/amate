@@ -449,6 +449,14 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 	frag := &Fragment{Box: t, X: bx, Y: by, W: W + e.bpHorizontal()}
 	groupFrags := map[*Box]*Fragment{}
 	var groupOrder []*Fragment
+	// Streaming: the table is an open frame; its rows attach to row
+	// group fragments that join the table at its end.
+	fr := d.pushFrame(t, true)
+	defer d.popFrame(fr)
+	if fr != nil {
+		fr.frag = frag
+		fr.groups = func() []*Fragment { return groupOrder }
+	}
 	groupFrag := func(grp *Box) *Fragment {
 		if f, ok := groupFrags[grp]; ok {
 			return f
@@ -607,6 +615,9 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 			headerRows = append(headerRows, rr)
 		}
 		curY += rr.height + vs
+		if fr != nil {
+			d.safePoint(pg, curY)
+		}
 	}
 	_ = headerRows
 	// Group fragment extents.

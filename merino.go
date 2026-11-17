@@ -171,12 +171,34 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 		return img
 	}
 
-	lay, err := layout.Layout(ctx, doc, res, fonts, images, lang)
-	if err != nil {
-		return nil, err
+	if o.Title == "" {
+		o.Title = title
 	}
+	if o.Creator == "" {
+		o.Creator = "merino"
+	}
+	pdoc := pdf.New(pdfOptions(o, lang))
+	painter := paint.New(pdoc)
+	painter.SetFonts(fonts)
+
+	var lay *layout.Result
 	if o.Scripting {
+		// Scripts see the whole layout and may ask for another one.
+		lay, err = layout.Layout(ctx, doc, res, fonts, images, lang)
+		if err != nil {
+			return nil, err
+		}
 		if lay, err = runScripts(ctx, doc, sheets, fonts, images, lang, load, o.Debug, lay); err != nil {
+			return nil, err
+		}
+	} else {
+		// Pages whose body is final are painted while the layout goes
+		// on and their fragments dropped, so a long document does not
+		// hold its whole fragment tree (layout.Streaming).
+		lay, err = layout.Streaming(ctx, doc, res, fonts, images, lang, func(p *layout.Page, pinned []*layout.Fragment) {
+			painter.Body(p, pinned)
+		})
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -193,33 +215,6 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 		return nil, err
 	}
 
-	if o.Title == "" {
-		o.Title = title
-	}
-	if o.Creator == "" {
-		o.Creator = "merino"
-	}
-	popts := pdf.Options{Title: o.Title, Creator: o.Creator, Producer: "merino " + Version, Lang: lang, Compress: true}
-	switch strings.ToUpper(strings.TrimPrefix(o.PDFProfile, "PDF/A-")) {
-	case "3A":
-		popts.PDFA = "3A"
-	case "3B":
-		popts.PDFA = "3B"
-	case "3U":
-		popts.PDFA = "3U"
-	}
-	popts.XMP = o.XMP
-	for _, a := range o.Attachments {
-		mime := a.MIME
-		if mime == "" {
-			mime = mimeFor(a.Filename)
-		}
-		popts.Attachments = append(popts.Attachments, pdf.Attachment{Name: a.Filename, Description: a.Description,
-			MIME: mime, Relationship: a.Relationship, Data: a.Data})
-	}
-	pdoc := pdf.New(popts)
-	painter := paint.New(pdoc)
-	painter.SetFonts(fonts)
 	painter.Render(lay)
 	var buf bytes.Buffer
 	if err := pdoc.Write(&buf); err != nil {
@@ -523,4 +518,27 @@ func loadImage(src string, load func(string) ([]byte, error)) *layout.Image {
 	}
 	img.W, img.H = float64(cfg.Width)*0.75, float64(cfg.Height)*0.75
 	return img
+}
+
+// pdfOptions turns the render options into the PDF writer's.
+func pdfOptions(o Options, lang string) pdf.Options {
+	popts := pdf.Options{Title: o.Title, Creator: o.Creator, Producer: "merino " + Version, Lang: lang, Compress: true}
+	switch strings.ToUpper(strings.TrimPrefix(o.PDFProfile, "PDF/A-")) {
+	case "3A":
+		popts.PDFA = "3A"
+	case "3B":
+		popts.PDFA = "3B"
+	case "3U":
+		popts.PDFA = "3U"
+	}
+	popts.XMP = o.XMP
+	for _, a := range o.Attachments {
+		mime := a.MIME
+		if mime == "" {
+			mime = mimeFor(a.Filename)
+		}
+		popts.Attachments = append(popts.Attachments, pdf.Attachment{Name: a.Filename, Description: a.Description,
+			MIME: mime, Relationship: a.Relationship, Data: a.Data})
+	}
+	return popts
 }

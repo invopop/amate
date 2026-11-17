@@ -33,7 +33,7 @@ func Layout(ctx context.Context, doc *html.Node, res *css.Resolver, fonts *text.
 			out, err = nil, c.err
 		}
 	}()
-	return layoutDoc(ctx, doc, res, fonts, images, lang), nil
+	return layoutDocStream(ctx, doc, res, fonts, images, lang, nil), nil
 }
 
 // cancelled unwinds the layout when its context ends.
@@ -48,7 +48,7 @@ func (d *Doc) checkCtx() {
 	}
 }
 
-func layoutDoc(ctx context.Context, doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLoader, lang string) *Result {
+func layoutDocStream(ctx context.Context, doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLoader, lang string, sink Sink) *Result {
 	ps := res.Page()
 	targets := map[string]string{}
 	var (
@@ -68,6 +68,12 @@ func layoutDoc(ctx context.Context, doc *html.Node, res *css.Resolver, fonts *te
 		d = &Doc{ctx: ctx, fonts: fonts, res: res, page: ps, root: root, running: running, lang: lang,
 			counters: map[string]int{}, fnPage: map[int][]*Fragment{}, floats: plan, boxMax: -1, forcedTo: -1,
 			lineHeight12: res.Quirk("line-height-12")}
+		d.images = images
+		if sink != nil && pass == 0 && streamable(root) {
+			d.stream = sink
+			d.pruned = map[*Fragment]prunedInfo{}
+			d.prunedTops = map[*Box]float64{}
+		}
 		seq = newPageSeq(d)
 		d.seq = seq
 		// The flow keeps the width of the first page's content box (left
@@ -86,11 +92,11 @@ func layoutDoc(ctx context.Context, doc *html.Node, res *css.Resolver, fonts *te
 		// and body are not BFC roots of their own) are painted with the root.
 		rootFrag.Children = append(rootFrag.Children, fl.frags...)
 		rootFrag.Children = append(rootFrag.Children, d.pinned...)
-		bottom = maxf(bottom, deepestBottom(rootFrag))
+		bottom = maxf(maxf(bottom, deepestBottom(rootFrag)), d.prunedBottom)
 		// A point of overhang does not make a page.
 		pages = seq.pageOf(maxf(bottom-1, 0)) + 1
 		d.pages = pages
-		tops := fragmentTops(rootFrag)
+		tops := d.allTops(rootFrag)
 		d.pageNumbers = pageNumbers(root, tops, seq, pages)
 		d.strings = stringAssignments(doc, res, root, tops, seq)
 		again := resolveTargetPages(root, ids, tops, seq, d.pageNumbers, targets)
@@ -100,13 +106,15 @@ func layoutDoc(ctx context.Context, doc *html.Node, res *css.Resolver, fonts *te
 			plan.changed = false
 			again = true
 		}
-		if !again {
+		if !again || d.flushed > 0 {
+			// A streamed document takes one pass (streamable rules out
+			// what would ask for another).
 			break
 		}
 	}
 	d.counters["pages"] = pages
 	relativeOffsets(rootFrag, d.cw, d.ch, true)
-	d.counterPages = counterAssignments(d.root, fragmentTops(rootFrag), seq)
+	d.counterPages = counterAssignments(d.root, d.allTops(rootFrag), seq)
 	extents(rootFrag)
 
 	out := &Result{PageStyle: ps, Root: rootFrag}
@@ -114,6 +122,7 @@ func layoutDoc(ctx context.Context, doc *html.Node, res *css.Resolver, fonts *te
 		st := seq.styles[n]
 		p := &Page{Index: n, W: st.Width, H: st.Height, Margins: st.Insets(), OffsetY: seq.tops[n]}
 		p.Content = []*Fragment{rootFrag}
+		p.Streamed = n < d.flushed
 		p.Style = st.Style
 		p.PageStyle = st
 		if st.Style != nil && st.Style.BackgroundImage != "" && images != nil {
