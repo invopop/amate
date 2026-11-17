@@ -29,7 +29,7 @@ origin top-left. The pdf package flips to PDF space.
 - `text.Fonts`: `Match(families, weight, style) *Face`, per-rune
   fallback, `Shape(run) []Glyph` (advances in points at the run's size,
   cluster → rune index), `Breaks(text) []Break` (UAX#14 opportunities).
-- `layout.Document`: `Layout(dom, resolver, fonts, page) → []Page`
+- `layout.Document`: `Layout(ctx, dom, resolver, fonts, page) → []Page, error` (the context ends the layout early, checked per page and per table row)
   where a Page holds positioned fragments.
 - `paint.List`: ordered drawing ops; one list per page.
 - `pdf.Document`: `AddPage(w, h) *Page`, page ops in top-left points

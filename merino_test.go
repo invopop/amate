@@ -6,7 +6,9 @@ import (
 	"errors"
 	"os"
 	"regexp"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/invopop/merino"
 )
@@ -106,5 +108,27 @@ func TestRenderBackgroundImage(t *testing.T) {
 	}
 	if !bytes.Contains(out, []byte("/Subtype /Image")) && !bytes.Contains(out, []byte("/Subtype/Image")) {
 		t.Error("no image object in the output: the background image was not painted")
+	}
+}
+
+// TestRenderCancelledMidway checks that a context ending during layout
+// stops it: a 5,000-row table takes over a second, the deadline is far
+// shorter, and the error comes back well before the table would finish.
+func TestRenderCancelledMidway(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString("<table>")
+	for i := 0; i < 5000; i++ {
+		sb.WriteString("<tr><td>row</td><td>with some text in it</td></tr>")
+	}
+	sb.WriteString("</table>")
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := merino.Render(ctx, []byte(sb.String()), merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("render took %s after the deadline passed, want well under a second", took)
 	}
 }

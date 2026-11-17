@@ -2,6 +2,7 @@ package layout
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"image"
 	"image/png"
@@ -34,7 +35,11 @@ func layoutHTML(t *testing.T, src string) *Result {
 		}
 	}
 	res := css.NewResolver(doc, sheets...)
-	return Layout(doc, res, text.NewFonts(text.Options{}), testImages, "")
+	r, err := Layout(context.Background(), doc, res, text.NewFonts(text.Options{}), testImages, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
 }
 
 // testImages decodes base64 data: URLs, enough for tests that need an

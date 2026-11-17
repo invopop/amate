@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"context"
 	"image"
 	"math"
 
@@ -172,6 +173,8 @@ type Doc struct {
 	// counterPages lists each element counter's assignments by page once
 	// layout is done, for page margin boxes (nil during layout).
 	counterPages map[string][]counterAssign
+	// ctx ends the layout early: checked once per page and per table row.
+	ctx context.Context
 	// forcedTo is where content last started after a forced page break
 	// (-1 before any): a box whose first content sits there moved for
 	// that break, so its ancestors' top edges repeat above it.

@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"context"
 	"sort"
 	"strings"
 
@@ -22,7 +23,32 @@ type Result struct {
 // numbers (target-counter) need the layout they refer to, so a document
 // using them is laid out twice, the second time with the numbers filled
 // in.
-func Layout(doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLoader, lang string) *Result {
+func Layout(ctx context.Context, doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLoader, lang string) (out *Result, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			c, ok := r.(cancelled)
+			if !ok {
+				panic(r)
+			}
+			out, err = nil, c.err
+		}
+	}()
+	return layoutDoc(ctx, doc, res, fonts, images, lang), nil
+}
+
+// cancelled unwinds the layout when its context ends.
+type cancelled struct{ err error }
+
+// checkCtx stops the layout when its context has ended.
+func (d *Doc) checkCtx() {
+	if d.ctx != nil {
+		if err := d.ctx.Err(); err != nil {
+			panic(cancelled{err})
+		}
+	}
+}
+
+func layoutDoc(ctx context.Context, doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLoader, lang string) *Result {
 	ps := res.Page()
 	targets := map[string]string{}
 	var (
@@ -39,7 +65,7 @@ func Layout(doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLo
 		for _, rb := range running {
 			assignCounters(rb)
 		}
-		d = &Doc{fonts: fonts, res: res, page: ps, root: root, running: running, lang: lang,
+		d = &Doc{ctx: ctx, fonts: fonts, res: res, page: ps, root: root, running: running, lang: lang,
 			counters: map[string]int{}, fnPage: map[int][]*Fragment{}, floats: plan, boxMax: -1, forcedTo: -1,
 			lineHeight12: res.Quirk("line-height-12")}
 		seq = newPageSeq(d)
@@ -393,6 +419,7 @@ func newPageSeq(d *Doc) *pageSeq {
 }
 
 func (s *pageSeq) materialise() {
+	s.d.checkCtx()
 	n := len(s.styles)
 	sel := css.PageSelector{Name: s.curName, First: s.nextFirst, Blank: s.nextBlank, Left: n%2 == 1, Right: n%2 == 0}
 	ps := s.d.res.PageFor(sel)

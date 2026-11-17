@@ -534,6 +534,7 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 		rowCells[gc.row] = append(rowCells[gc.row], gc)
 	}
 	layoutRow := func(ri int, rowY float64) rowResult {
+		d.checkCtx()
 		r := g.rows[ri]
 		rf := &Fragment{Box: r, X: contentX, Y: rowY, W: W}
 		rowH := 0.0

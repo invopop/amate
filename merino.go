@@ -172,9 +172,14 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 		return img
 	}
 
-	lay := layout.Layout(doc, res, fonts, images, lang)
+	lay, err := layout.Layout(ctx, doc, res, fonts, images, lang)
+	if err != nil {
+		return nil, err
+	}
 	if o.Scripting {
-		lay = runScripts(doc, sheets, fonts, images, lang, load, o.Debug, lay)
+		if lay, err = runScripts(ctx, doc, sheets, fonts, images, lang, load, o.Debug, lay); err != nil {
+			return nil, err
+		}
 	}
 	if o.Debug != nil {
 		dbg("pages: %d\n", len(lay.Pages))
@@ -524,7 +529,7 @@ func loadImage(src string, load func(string) ([]byte, error)) *layout.Image {
 // runScripts executes the document's scripts and their post-layout
 // functions, laying the document out again after each round that changed
 // it or registered more work, and returns the final layout.
-func runScripts(doc *html.Node, sheets []*css.Stylesheet, fonts *text.Fonts, images layout.ImageLoader, lang string, load func(string) ([]byte, error), debug io.Writer, lay *layout.Result) *layout.Result {
+func runScripts(ctx context.Context, doc *html.Node, sheets []*css.Stylesheet, fonts *text.Fonts, images layout.ImageLoader, lang string, load func(string) ([]byte, error), debug io.Writer, lay *layout.Result) (*layout.Result, error) {
 	var srcs []string
 	var walk func(n *html.Node)
 	walk = func(n *html.Node) {
@@ -550,7 +555,7 @@ func runScripts(doc *html.Node, sheets []*css.Stylesheet, fonts *text.Fonts, ima
 	}
 	walk(doc)
 	if len(srcs) == 0 {
-		return lay
+		return lay, nil
 	}
 	eng := script.New(doc, debug)
 	for _, src := range srcs {
@@ -569,9 +574,12 @@ func runScripts(doc *html.Node, sheets []*css.Stylesheet, fonts *text.Fonts, ima
 			break
 		}
 		res := css.NewResolver(doc, sheets...)
-		lay = layout.Layout(doc, res, fonts, images, lang)
+		var err error
+		if lay, err = layout.Layout(ctx, doc, res, fonts, images, lang); err != nil {
+			return nil, err
+		}
 	}
-	return lay
+	return lay, nil
 }
 
 // elementBoxes maps every element to the page-relative boxes of its
