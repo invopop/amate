@@ -38,7 +38,7 @@ func (d *Document) AddImage(data []byte) (*Image, error) {
 		if gray || cfg.ColorModel == color.YCbCrModel {
 			if _, err := jpeg.Decode(bytes.NewReader(data)); err == nil {
 				im.jpeg, im.gray = data, gray
-				d.images = append(d.images, im)
+				d.addImage(im)
 				return im, nil
 			}
 		}
@@ -48,7 +48,7 @@ func (d *Document) AddImage(data []byte) (*Image, error) {
 		return nil, err
 	}
 	d.fromImage(im, img)
-	d.images = append(d.images, im)
+	d.addImage(im)
 	return im, nil
 }
 
@@ -57,8 +57,18 @@ func (d *Document) AddGoImage(img image.Image) *Image {
 	b := img.Bounds()
 	im := &Image{index: len(d.images) + 1, W: b.Dx(), H: b.Dy()}
 	d.fromImage(im, img)
-	d.images = append(d.images, im)
+	d.addImage(im)
 	return im
+}
+
+// addImage registers the image and, when the document is streaming,
+// writes it out at once so its samples can be dropped.
+func (d *Document) addImage(im *Image) {
+	d.images = append(d.images, im)
+	if d.out != nil {
+		d.writeImage(im)
+		im.jpeg, im.rgb, im.alpha = nil, nil, nil
+	}
 }
 
 func (d *Document) fromImage(im *Image, img image.Image) {

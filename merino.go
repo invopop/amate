@@ -194,6 +194,8 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 		o.Creator = "merino"
 	}
 	pdoc := pdf.New(pdfOptions(o, lang))
+	var buf bytes.Buffer
+	pdoc.StreamTo(&buf)
 	painter := paint.New(pdoc)
 	painter.SetFonts(fonts)
 
@@ -232,8 +234,7 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 	}
 
 	painter.Render(lay)
-	var buf bytes.Buffer
-	if err := pdoc.Write(&buf); err != nil {
+	if err := pdoc.Finish(); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

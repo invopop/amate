@@ -12,9 +12,9 @@ import (
 
 // writeFont emits the Type0 font, its CIDFont, descriptor, program and
 // ToUnicode map for one face. The program is a TrueType subset synthesised
-// from the outlines of the glyphs used, at the face's variation instance;
-// CIDs are the subset's glyph IDs (Identity CIDToGIDMap), and the glyph
-// codes already written to the content streams are patched to match.
+// from the outlines of the glyphs used, at the face's variation instance,
+// in the order the content streams first drew them, so that the codes
+// they hold are the subset's glyph IDs (Identity CIDToGIDMap).
 func (d *Document) writeFont(f *fontRes) error {
 	face := f.face
 	f.obj = d.alloc()
@@ -89,22 +89,6 @@ func subsetTag(face *text.Face, sub *subset) string {
 		tag[i] = 'A' + sum[i]%26
 	}
 	return string(tag)
-}
-
-// patchGlyphs rewrites the glyph codes of the page content from the
-// face's glyph IDs to the subsets' IDs. Codes are fixed-width hex, so
-// this happens in place.
-func (p *Page) patchGlyphs() {
-	buf := p.buf.Bytes()
-	const hex = "0123456789ABCDEF"
-	for _, pt := range p.patches {
-		g := pt.font.sub.GID[pt.gid]
-		buf[pt.off] = hex[g>>12]
-		buf[pt.off+1] = hex[g>>8&15]
-		buf[pt.off+2] = hex[g>>4&15]
-		buf[pt.off+3] = hex[g&15]
-	}
-	p.patches = nil
 }
 
 func toUnicodeCMap(f *fontRes) []byte {

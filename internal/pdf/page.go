@@ -22,9 +22,9 @@ type Page struct {
 	xobjs             map[string]*Image
 	alphas            map[string]string
 	annots            []string
-	// patches locate the glyph codes in buf, rewritten to subset glyph
-	// IDs once the fonts are built.
-	patches []glyphPatch
+	// bodyObj is the content stream EndBody wrote; buf then collects
+	// what is drawn afterwards, as a second stream.
+	bodyObj int
 	// marks are the marked-content sequences of a tagged document.
 	marks []mark
 	elems int     // structure elements opened so far
@@ -45,10 +45,17 @@ type PlacedGlyph struct {
 	Text string // the characters this glyph represents, for text extraction
 }
 
-type glyphPatch struct {
-	off  int
-	font *fontRes
-	gid  uint32
+// EndBody writes the page's content so far as its first content stream
+// (compressed, and out to the document's output when it is streaming).
+// Drawing may go on: it lands in a second stream that follows the first,
+// with the graphics state carried over. Calling it again does nothing.
+func (p *Page) EndBody() {
+	if p.bodyObj != 0 {
+		return
+	}
+	p.bodyObj = p.doc.alloc()
+	p.doc.set(p.bodyObj, p.doc.stream(map[string]string{}, p.buf.Bytes(), true))
+	p.buf = bytes.Buffer{}
 }
 
 // PathOp is one path construction step.
@@ -311,8 +318,7 @@ func (p *Page) Glyphs(face *text.Face, size float64, c Color, glyphs []PlacedGly
 			if len(pending) > 0 {
 				p.buf.WriteByte('<')
 				for _, gid := range pending {
-					p.patches = append(p.patches, glyphPatch{off: p.buf.Len(), font: f, gid: gid})
-					p.buf.WriteString("0000")
+					fmt.Fprintf(&p.buf, "%04X", f.code(gid))
 				}
 				p.buf.WriteByte('>')
 				pending = pending[:0]
@@ -326,7 +332,6 @@ func (p *Page) Glyphs(face *text.Face, size float64, c Color, glyphs []PlacedGly
 				fmt.Fprintf(&p.buf, "%s", num(-gap*1000/size))
 			}
 			pending = append(pending, g.GID)
-			f.used[g.GID] = struct{}{}
 			if g.Text != "" {
 				if _, ok := f.runes[g.GID]; !ok {
 					f.runes[g.GID] = g.Text

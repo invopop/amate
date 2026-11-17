@@ -25,19 +25,20 @@ func bundledFace(t *testing.T, family string, weight int) *text.Face {
 	return face
 }
 
-// usedGlyphs maps the sample's characters through the face's cmap.
-func usedGlyphs(t *testing.T, face *text.Face, s string) (map[uint32]struct{}, map[uint32]string) {
+// usedGlyphs maps the sample's characters through the face's cmap, in
+// the order they are first used.
+func usedGlyphs(t *testing.T, face *text.Face, s string) ([]uint32, map[uint32]string) {
 	t.Helper()
-	used, runes := map[uint32]struct{}{}, map[uint32]string{}
+	var used []uint32
+	seen, runes := map[uint32]bool{}, map[uint32]string{}
 	for _, r := range s {
 		gid, ok := face.GoFace().NominalGlyph(r)
-		if !ok {
+		if !ok || seen[uint32(gid)] {
 			continue
 		}
-		used[uint32(gid)] = struct{}{}
-		if _, ok := runes[uint32(gid)]; !ok {
-			runes[uint32(gid)] = string(r)
-		}
+		seen[uint32(gid)] = true
+		used = append(used, uint32(gid))
+		runes[uint32(gid)] = string(r)
 	}
 	if len(used) < 10 {
 		t.Fatalf("only %d glyphs found", len(used))
@@ -164,7 +165,7 @@ func goOutline(f *font.Face, gid uint16) []text.Segment {
 // checkRoundTrip parses the synthesised program and compares it with the
 // source face glyph by glyph. tol is the allowed outline distance in font
 // units (rounding to the grid moves points by up to 0.5 on each axis).
-func checkRoundTrip(t *testing.T, face *text.Face, used map[uint32]struct{}, runes map[uint32]string, tol float64) *subset {
+func checkRoundTrip(t *testing.T, face *text.Face, used []uint32, runes map[uint32]string, tol float64) *subset {
 	t.Helper()
 	sub := buildSubset(face, used, runes)
 	parsed := parseProgram(t, sub.Program)
@@ -174,7 +175,7 @@ func checkRoundTrip(t *testing.T, face *text.Face, used map[uint32]struct{}, run
 	if len(sub.Order) != len(used)+1 || sub.Order[0] != 0 {
 		t.Fatalf("order has %d glyphs for %d used", len(sub.Order), len(used))
 	}
-	for g := range used {
+	for _, g := range used {
 		id, ok := sub.GID[g]
 		if !ok || sub.Order[id] != g {
 			t.Fatalf("glyph %d not mapped consistently", g)
@@ -227,7 +228,7 @@ func TestSubsetDeterministic(t *testing.T) {
 
 func TestSubsetEmpty(t *testing.T) {
 	face := bundledFace(t, "Liberation Sans", 400)
-	sub := buildSubset(face, map[uint32]struct{}{}, nil)
+	sub := buildSubset(face, nil, nil)
 	parseProgram(t, sub.Program)
 	if len(sub.Order) != 1 {
 		t.Errorf("want only .notdef, got %d glyphs", len(sub.Order))

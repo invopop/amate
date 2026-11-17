@@ -184,6 +184,9 @@ func (pt *Painter) Body(pg *layout.Page, pinned []*layout.Fragment) *pdf.Page {
 	if extraX > 0 {
 		p.Restore()
 	}
+	// The body is final: out it goes, so a long document holds one
+	// page's drawing at a time.
+	p.EndBody()
 	return p
 }
 

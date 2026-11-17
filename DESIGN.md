@@ -81,11 +81,24 @@ footnotes, columns, cross-references to page numbers, absolutely or
 relatively positioned boxes, and side floats outside table cells, flex
 and grid items and inline blocks. Such documents lay out as before.
 
-Measured on a 30,000-row table: peak memory 1.8 GB before sharing
-computed styles, 1.2 GB after, 730 MB with streaming (live heap at the
-end 74 MB; the rest is the garbage collector's headroom, which
-`GOGC=25` brings to 450 MB at a 20% time cost). The PDF writer still
-holds every page's content stream until it writes the file.
+The PDF writer streams too (`pdf.Document.StreamTo`): every object is
+written to the output the moment it is final. The painter ends each
+page's body with `Page.EndBody`, which compresses the content so far and
+writes it as the page's first content stream; the margin boxes painted
+after layout go into a second stream (`/Contents [body extras]`, the
+graphics state carrying over). Images go out when they are added. Glyph
+codes are assigned in the order the content first draws each glyph and
+the subset is built in that order, so nothing in a written stream needs
+rewriting once the fonts are known; only fonts, page dictionaries,
+metadata and the cross-reference table wait for `Finish`. The file
+identifier is a digest of the bytes written.
+
+Measured on a 30,000-row, six-column table (613 pages): peak memory
+1.8 GB before sharing computed styles, 1.2 GB after, 1.0 GB with the
+streaming layout and 650 MB with the streaming writer (peak live heap
+385 MB to 286 MB). What remains is mostly the DOM and the box tree,
+which are built whole before the layout starts, plus the garbage
+collector's headroom.
 
 ## Paged-media extensions we reproduce
 

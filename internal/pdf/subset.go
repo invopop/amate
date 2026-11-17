@@ -47,44 +47,29 @@ func glyphAdvance(face *text.Face, gid uint32) float64 {
 	return a
 }
 
-// buildSubset synthesises the font program for the used glyphs. runes
-// gives the text each glyph stands for; single BMP characters go into the
-// program's cmap and decide the glyph order, so that common text ends up
-// in a few contiguous ranges.
-func buildSubset(face *text.Face, used map[uint32]struct{}, runes map[uint32]string) *subset {
-	cmapRune := map[uint32]rune{}
-	taken := map[rune]bool{}
-	gids := make([]uint32, 0, len(used))
-	for g := range used {
-		if g != 0 {
-			gids = append(gids, g)
-		}
-	}
-	sort.Slice(gids, func(i, j int) bool { return gids[i] < gids[j] })
-	for _, g := range gids {
-		rs := []rune(runes[g])
-		if len(rs) == 1 && rs[0] > 0 && rs[0] < 0xFFFF && !taken[rs[0]] {
-			cmapRune[g] = rs[0]
-			taken[rs[0]] = true
-		}
-	}
-	sort.SliceStable(gids, func(i, j int) bool {
-		ri, iok := cmapRune[gids[i]]
-		rj, jok := cmapRune[gids[j]]
-		switch {
-		case iok && jok:
-			return ri < rj
-		case iok != jok:
-			return iok
-		}
-		return gids[i] < gids[j]
-	})
+// buildSubset synthesises the font program for the used glyphs. used
+// lists the face's glyph IDs in the order the content streams first
+// referred to them (glyph 0 excluded), which becomes the program's glyph
+// order, so the codes already written need no rewriting. runes gives the
+// text each glyph stands for; single BMP characters go into the program's
+// cmap.
+func buildSubset(face *text.Face, used []uint32, runes map[uint32]string) *subset {
+	gids := used
 	if len(gids) > 0xFFFE {
 		gids = gids[:0xFFFE]
 	}
 	s := &subset{GID: map[uint32]uint16{0: 0}, Order: append([]uint32{0}, gids...)}
 	for i, g := range s.Order {
 		s.GID[g] = uint16(i)
+	}
+	cmapRune := map[uint32]rune{}
+	taken := map[rune]bool{}
+	for _, g := range gids {
+		rs := []rune(runes[g])
+		if len(rs) == 1 && rs[0] > 0 && rs[0] < 0xFFFF && !taken[rs[0]] {
+			cmapRune[g] = rs[0]
+			taken[rs[0]] = true
+		}
 	}
 
 	n := len(s.Order)
@@ -218,33 +203,67 @@ func buildSubset(face *text.Face, used map[uint32]struct{}, runes map[uint32]str
 	be.PutUint16(post[8:], uint16(clamp16(-m.UnderlinePos)))
 	be.PutUint16(post[10:], uint16(clamp16(m.UnderlineThick)))
 
-	// cmap (3,1) format 4 from the single-character glyphs, which are in
-	// character order from new ID 1.
-	type seg struct{ start, end, delta uint16 }
+	// cmap (3,1) format 4 from the single-character glyphs: one segment
+	// per run of consecutive characters, encoded with a delta when their
+	// glyph IDs are consecutive too and through the glyph array otherwise.
+	type pair struct {
+		r   uint16
+		gid uint16
+	}
+	pairs := make([]pair, 0, len(cmapRune))
+	for g, r := range cmapRune {
+		pairs = append(pairs, pair{uint16(r), s.GID[g]})
+	}
+	sort.Slice(pairs, func(i, j int) bool { return pairs[i].r < pairs[j].r })
+	type seg struct {
+		start, end uint16
+		gids       []uint16
+	}
 	var segs []seg
-	for i := 1; i < n; i++ {
-		r, ok := cmapRune[s.Order[i]]
-		if !ok {
-			break
-		}
-		c := uint16(r)
-		delta := uint16(i) - c
-		if k := len(segs) - 1; k >= 0 && segs[k].end+1 == c && segs[k].delta == delta {
-			segs[k].end = c
+	for _, p := range pairs {
+		if k := len(segs) - 1; k >= 0 && segs[k].end+1 == p.r {
+			segs[k].end = p.r
+			segs[k].gids = append(segs[k].gids, p.gid)
 			continue
 		}
-		segs = append(segs, seg{c, c, delta})
+		segs = append(segs, seg{p.r, p.r, []uint16{p.gid}})
 	}
-	segs = append(segs, seg{0xFFFF, 0xFFFF, 1})
+	segs = append(segs, seg{0xFFFF, 0xFFFF, nil})
 	sc := len(segs)
-	cmap := make([]byte, 0, 12+16+8*sc)
+	deltas := make([]uint16, sc)
+	rangeOffsets := make([]uint16, sc)
+	var glyphArray []uint16
+	for i, sg := range segs {
+		if sg.gids == nil {
+			deltas[i] = 1
+			continue
+		}
+		delta := sg.gids[0] - sg.start
+		consecutive := true
+		for j, g := range sg.gids {
+			if g != sg.start+uint16(j)+delta {
+				consecutive = false
+				break
+			}
+		}
+		if consecutive {
+			deltas[i] = delta
+			continue
+		}
+		// The glyph lives at idRangeOffset[i] + 2·(c − start) bytes from
+		// idRangeOffset[i] itself.
+		rangeOffsets[i] = uint16(2*(sc-i) + 2*len(glyphArray))
+		glyphArray = append(glyphArray, sg.gids...)
+	}
+	length := 16 + 8*sc + 2*len(glyphArray)
+	cmap := make([]byte, 0, 12+length)
 	cmap = be.AppendUint16(cmap, 0)
 	cmap = be.AppendUint16(cmap, 1)
 	cmap = be.AppendUint16(cmap, 3)
 	cmap = be.AppendUint16(cmap, 1)
 	cmap = be.AppendUint32(cmap, 12)
 	cmap = be.AppendUint16(cmap, 4)
-	cmap = be.AppendUint16(cmap, uint16(16+8*sc))
+	cmap = be.AppendUint16(cmap, uint16(length))
 	cmap = be.AppendUint16(cmap, 0)
 	cmap = be.AppendUint16(cmap, uint16(2*sc))
 	sel := 0
@@ -261,11 +280,14 @@ func buildSubset(face *text.Face, used map[uint32]struct{}, runes map[uint32]str
 	for _, sg := range segs {
 		cmap = be.AppendUint16(cmap, sg.start)
 	}
-	for _, sg := range segs {
-		cmap = be.AppendUint16(cmap, sg.delta)
+	for _, d := range deltas {
+		cmap = be.AppendUint16(cmap, d)
 	}
-	for range segs {
-		cmap = be.AppendUint16(cmap, 0)
+	for _, o := range rangeOffsets {
+		cmap = be.AppendUint16(cmap, o)
+	}
+	for _, g := range glyphArray {
+		cmap = be.AppendUint16(cmap, g)
 	}
 
 	s.Program = assembleSFNT([]sfntTable{

@@ -546,6 +546,9 @@ func TestPaintPDF(t *testing.T) {
 	if err := im.Paint(page, 50, 50, 100, 100); err != nil {
 		t.Fatal(err)
 	}
+	// Whatever is drawn next must find the page opaque again: the
+	// half-transparent fill must not leak past the image.
+	page.FillRect(0, 0, 1, 1, pdf.Color{A: 1})
 	var buf bytes.Buffer
 	if err := doc.Write(&buf); err != nil {
 		t.Fatal(err)
@@ -582,14 +585,6 @@ func TestPaintPDF(t *testing.T) {
 	if q != Q || q != 4 {
 		t.Errorf("q/Q: %d vs %d, want 4 each", q, Q)
 	}
-	// The half-transparent fill must not leak past the image: the page
-	// goes back to opaque for whatever is drawn next.
-	page.FillRect(0, 0, 1, 1, pdf.Color{A: 1})
-	buf.Reset()
-	if err := doc.Write(&buf); err != nil {
-		t.Fatal(err)
-	}
-	out = buf.String()
 	if !strings.Contains(out[strings.LastIndex(out, "/GS50 gs"):], "/GS100 gs") {
 		t.Error("alpha not reset after a translucent fill")
 	}

@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"compress/zlib"
 	"crypto/md5"
+	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"sort"
 	"strings"
@@ -43,14 +45,29 @@ type Options struct {
 	Compress bool
 }
 
-// Document accumulates pages and resources.
+// Document accumulates pages and resources. Objects that are final are
+// written to the output as soon as it has one (StreamTo), so a long
+// document holds little more than the page being drawn: each page's
+// body goes out compressed when the painter finishes it (Page.EndBody),
+// images when they are added, and only the fonts, page dictionaries and
+// the catalogue wait for Finish.
 type Document struct {
 	opts   Options
-	objs   [][]byte
+	objs   [][]byte // bodies of the objects not written yet, by number
 	pages  []*Page
 	fonts  map[string]*fontRes
 	forder []*fontRes
 	images []*Image
+
+	// out is the output, once StreamTo set it; everything written goes
+	// through hash too, for the file identifier. offsets records where
+	// each written object starts (0: not written yet). err is the first
+	// output error, returned by Finish.
+	out     io.Writer
+	hash    hash.Hash
+	pos     int64
+	offsets []int64
+	err     error
 }
 
 // New creates a document.
@@ -64,13 +81,59 @@ func New(o Options) *Document {
 	return &Document{opts: o, fonts: map[string]*fontRes{}}
 }
 
+// StreamTo makes w the output: from now on objects are written as soon
+// as they are final, and Finish completes the file. Objects set before
+// the call go out with Finish. A document is streamed once.
+func (d *Document) StreamTo(w io.Writer) {
+	if d.out != nil {
+		return
+	}
+	d.hash = md5.New()
+	d.out = io.MultiWriter(w, d.hash)
+	d.write([]byte("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n"))
+}
+
+// write sends bytes to the output, keeping the position and the first
+// error.
+func (d *Document) write(b []byte) {
+	if d.err != nil {
+		return
+	}
+	n, err := d.out.Write(b)
+	d.pos += int64(n)
+	if err != nil {
+		d.err = err
+	}
+}
+
 // alloc reserves an object number.
 func (d *Document) alloc() int {
 	d.objs = append(d.objs, nil)
+	d.offsets = append(d.offsets, 0)
 	return len(d.objs)
 }
 
-func (d *Document) set(num int, body []byte) { d.objs[num-1] = body }
+// set gives an object its body: written out at once when the document
+// is streaming, kept until then otherwise.
+func (d *Document) set(num int, body []byte) {
+	if d.out != nil {
+		d.emit(num, body)
+		return
+	}
+	d.objs[num-1] = body
+}
+
+// emit writes one object.
+func (d *Document) emit(num int, body []byte) {
+	d.offsets[num-1] = d.pos
+	d.write([]byte(fmt.Sprintf("%d 0 obj\n", num)))
+	if body == nil {
+		body = []byte("null")
+	}
+	d.write(body)
+	d.write([]byte("\nendobj\n"))
+	d.objs[num-1] = nil
+}
 
 // stream builds a stream object body from a dictionary and data.
 func (d *Document) stream(dict map[string]string, data []byte, compress bool) []byte {
@@ -114,8 +177,20 @@ func (d *Document) AddPage(w, h float64) *Page {
 	return p
 }
 
-// Write serialises the document.
+// Write serialises the whole document to w. It is StreamTo followed by
+// Finish; after StreamTo it only finishes, whatever w is.
 func (d *Document) Write(w io.Writer) error {
+	d.StreamTo(w)
+	return d.Finish()
+}
+
+// Finish writes what the output still lacks (fonts, page dictionaries,
+// metadata, the catalogue and the cross-reference table) and ends the
+// file. StreamTo must have been called.
+func (d *Document) Finish() error {
+	if d.out == nil {
+		return errors.New("pdf: Finish before StreamTo")
+	}
 	// Fixed object numbers first.
 	catalog := d.alloc()
 	pagesObj := d.alloc()
@@ -127,9 +202,11 @@ func (d *Document) Write(w io.Writer) error {
 			return err
 		}
 	}
-	// Images.
+	// Images not written when they were added.
 	for _, im := range d.images {
-		d.writeImage(im)
+		if im.obj == 0 {
+			d.writeImage(im)
+		}
 	}
 	// Pages.
 	tags := d.newStructTree()
@@ -137,9 +214,19 @@ func (d *Document) Write(w io.Writer) error {
 	for _, p := range d.pages {
 		num := d.alloc()
 		kids = append(kids, fmt.Sprintf("%d 0 R", num))
-		content := d.alloc()
-		p.patchGlyphs()
-		d.set(content, d.stream(map[string]string{}, p.buf.Bytes(), true))
+		// The body stream written when the painter finished the page,
+		// followed by what came after it (margin boxes, marks); a page
+		// never ended has the one stream.
+		contents := ""
+		if p.bodyObj == 0 {
+			p.EndBody()
+		}
+		contents = fmt.Sprintf("%d 0 R", p.bodyObj)
+		if p.buf.Len() > 0 {
+			extras := d.alloc()
+			d.set(extras, d.stream(map[string]string{}, p.buf.Bytes(), true))
+			contents = fmt.Sprintf("[%d 0 R %d 0 R]", p.bodyObj, extras)
+		}
 		var res bytes.Buffer
 		res.WriteString("<< /ProcSet [/PDF /Text /ImageB /ImageC /ImageI] ")
 		if len(p.fonts) > 0 {
@@ -182,8 +269,8 @@ func (d *Document) Write(w io.Writer) error {
 		if p.BleedBox != nil {
 			boxes += fmt.Sprintf(" /BleedBox [%s %s %s %s]", num2(p.BleedBox[0]), num2(p.BleedBox[1]), num2(p.BleedBox[2]), num2(p.BleedBox[3]))
 		}
-		d.set(num, []byte(fmt.Sprintf("<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %s %s]%s /Contents %d 0 R /Resources %s%s >>",
-			pagesObj, num2(p.W), num2(p.H), boxes, content, res.String(), annots)))
+		d.set(num, []byte(fmt.Sprintf("<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %s %s]%s /Contents %s /Resources %s%s >>",
+			pagesObj, num2(p.W), num2(p.H), boxes, contents, res.String(), annots)))
 	}
 	d.set(pagesObj, []byte(fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.Join(kids, " "), len(kids))))
 
@@ -218,29 +305,25 @@ func (d *Document) Write(w io.Writer) error {
 	cat += extra + " >>"
 	d.set(catalog, []byte(cat))
 
-	// Serialise.
-	var out bytes.Buffer
-	out.WriteString("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n")
-	offsets := make([]int, len(d.objs))
-	for i, body := range d.objs {
-		offsets[i] = out.Len()
-		fmt.Fprintf(&out, "%d 0 obj\n", i+1)
-		if body == nil {
-			body = []byte("null")
+	// Whatever was set before the output existed, then the objects
+	// allocated but never set (null), the cross-reference table and the
+	// trailer. The identifier digests the file up to the trailer.
+	for i := range d.objs {
+		if d.offsets[i] == 0 {
+			d.emit(i+1, d.objs[i])
 		}
-		out.Write(body)
-		out.WriteString("\nendobj\n")
 	}
-	xref := out.Len()
-	fmt.Fprintf(&out, "xref\n0 %d\n0000000000 65535 f \n", len(d.objs)+1)
-	for _, off := range offsets {
-		fmt.Fprintf(&out, "%010d 00000 n \n", off)
+	xref := d.pos
+	var tail bytes.Buffer
+	fmt.Fprintf(&tail, "xref\n0 %d\n0000000000 65535 f \n", len(d.objs)+1)
+	for _, off := range d.offsets {
+		fmt.Fprintf(&tail, "%010d 00000 n \n", off)
 	}
-	id := md5.Sum(out.Bytes())
-	fmt.Fprintf(&out, "trailer\n<< /Size %d /Root %d 0 R /Info %d 0 R /ID [<%x> <%x>] >>\nstartxref\n%d\n%%%%EOF\n",
-		len(d.objs)+1, catalog, info, id, id, xref)
-	_, err = w.Write(out.Bytes())
-	return err
+	d.write(tail.Bytes())
+	id := d.hash.Sum(nil)
+	d.write([]byte(fmt.Sprintf("trailer\n<< /Size %d /Root %d 0 R /Info %d 0 R /ID [<%x> <%x>] >>\nstartxref\n%d\n%%%%EOF\n",
+		len(d.objs)+1, catalog, info, id, id, xref)))
+	return d.err
 }
 
 // textString encodes a PDF text string (UTF-16BE with BOM when needed).
@@ -299,11 +382,15 @@ type Color struct{ R, G, B, A float64 }
 
 // fontRes is a font resource shared by pages.
 type fontRes struct {
-	face  *text.Face
-	name  string
-	obj   int
-	sub   *subset
-	used  map[uint32]struct{}
+	face *text.Face
+	name string
+	obj  int
+	sub  *subset
+	// used lists the face's glyphs in the order the content first drew
+	// them; a glyph's code is its index plus one, so the subset built at
+	// the end (in this order) needs no rewriting of the streams.
+	used  []uint32
+	codes map[uint32]uint16
 	runes map[uint32]string
 }
 
@@ -311,10 +398,29 @@ func (d *Document) font(face *text.Face) *fontRes {
 	if f, ok := d.fonts[face.Key()]; ok {
 		return f
 	}
-	f := &fontRes{face: face, name: fmt.Sprintf("F%d", len(d.fonts)+1), used: map[uint32]struct{}{}, runes: map[uint32]string{}}
+	f := &fontRes{face: face, name: fmt.Sprintf("F%d", len(d.fonts)+1), codes: map[uint32]uint16{}, runes: map[uint32]string{}}
 	d.fonts[face.Key()] = f
 	d.forder = append(d.forder, f)
 	return f
+}
+
+// code returns the glyph code of a face glyph, assigning the next one on
+// first use. Glyph 0 and anything past the 65,534 a subset can hold draw
+// .notdef.
+func (f *fontRes) code(gid uint32) uint16 {
+	if gid == 0 {
+		return 0
+	}
+	if c, ok := f.codes[gid]; ok {
+		return c
+	}
+	if len(f.used) >= 0xFFFE {
+		return 0
+	}
+	f.used = append(f.used, gid)
+	c := uint16(len(f.used))
+	f.codes[gid] = c
+	return c
 }
 
 func sortedKeys[V any](m map[string]V) []string {

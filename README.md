@@ -28,8 +28,8 @@ rasterised ink:
 
 The remaining document differs only in how the text extractor splits an
 Arabic amount. The median word drift is 0.06 pt. A 10,000-row table
-renders in 2.8 s, and long documents stream pages out of the layout as
-they become final, so memory stays bounded. The harness and its corpus
+renders in 2.8 s, and long documents stream pages out of the layout and
+into the file as they become final, so memory stays bounded. The harness and its corpus
 hold customer documents and live outside this repository.
 
 Beyond invoices, the production renderer's public sample gallery (a
@@ -118,7 +118,7 @@ probe and mirrored. In short: `internal/css` parses and cascades the
 stylesheets, `internal/text` matches fonts and shapes text,
 `internal/layout` builds the box tree and lays the pages out,
 `internal/paint` turns fragments into drawing operations, `internal/pdf`
-writes the file with TrueType subsets and PDF/A-3 metadata,
+writes the file as pages finish, with TrueType subsets and PDF/A-3 metadata,
 `internal/svg` draws SVG images and `internal/script` runs document
 scripts.
 
