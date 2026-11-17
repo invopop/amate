@@ -388,3 +388,25 @@ func TestRenderLinksAndBookmarks(t *testing.T) {
 		t.Error("expected two small pages")
 	}
 }
+
+// TestRenderInlineSVG checks that an svg element in the document is
+// drawn as vector graphics, inline and as a block, sized by its
+// attributes.
+func TestRenderInlineSVG(t *testing.T) {
+	src := `<p>Before <svg width="24" height="24" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#ff0000"/></svg> after.</p>
+<div><svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" fill="#0000ff"/><text x="10" y="26" fill="#fff" font-size="16">Logo</text></svg></div>`
+	out, err := merino.Render(context.Background(), []byte(src), merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := contentOf(out)
+	if !strings.Contains(content, "1 0 0 rg") || !regexp.MustCompile(`(?m) c$`).MatchString(content) {
+		t.Error("the inline circle was not drawn as a red curve")
+	}
+	if !strings.Contains(content, "0 0 1 rg") || !regexp.MustCompile(`(?m)^\d[\d.]* \d[\d.]* 90 30 re$`).MatchString(content) {
+		t.Errorf("the block svg's 120x40 px rectangle (90x30 pt) was not drawn")
+	}
+	if bytes.Contains(out, []byte("/Subtype /Image")) {
+		t.Error("an inline svg must not be rasterised")
+	}
+}

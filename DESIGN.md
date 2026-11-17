@@ -52,7 +52,10 @@ origin top-left. The pdf package flips to PDF space.
 - `svg.Image`: parsed SVG painted as vector paths into a page, its
   `<text>` and `<tspan>` shaped with the document's fonts through
   `Image.Shaper` (x/y, dx/dy, text-anchor, font properties, fill);
-  `Rasterize` is the fallback.
+  `Rasterize` is the fallback. An `<svg>` element inline in the
+  document is serialised back to markup and drawn the same way
+  (`layout.inlineSVG`), sized by its width, height and viewBox like an
+  `<img>` of an SVG file (probe `inlinesvg.html` matches).
 
 ## Streaming
 

@@ -2,8 +2,11 @@
 package layout
 
 import (
+	"bytes"
 	"strconv"
 	"strings"
+
+	"github.com/invopop/merino/internal/svg"
 
 	"golang.org/x/net/html"
 
@@ -202,12 +205,19 @@ func (b *builder) element(n *html.Node) *Box {
 	case "br":
 		box.Kind = LineBreakBox
 		return box
-	case "img":
+	case "img", "svg":
+		if n.Data == "svg" && n.Namespace != "svg" {
+			break
+		}
 		box.Kind = ReplacedBox
 		if st.IsInlineLevel() {
 			box.Kind = AtomicInlineBox
 		}
-		if b.images != nil {
+		if n.Data == "svg" {
+			// An inline SVG element: serialised back to markup and drawn
+			// like an image of it, its children never becoming boxes.
+			box.Image = inlineSVG(n)
+		} else if b.images != nil {
 			box.Image = b.images(attr(n, "src"))
 		}
 		if box.Image == nil {
@@ -929,4 +939,18 @@ func (b *builder) footnotePseudo(n *html.Node, st *css.Style, name string) *Box 
 	box := &Box{Kind: InlineBox, Style: ps, Node: n, Pseudo: name}
 	b.generated(box, content, ps)
 	return box
+}
+
+// inlineSVG turns an svg element of the document into an image: the
+// parser keeps its subtree as SVG-namespace nodes, which serialise back
+// to the markup the SVG renderer reads. The size comes from the width,
+// height and viewBox attributes, as for an SVG file.
+func inlineSVG(n *html.Node) *Image {
+	var buf bytes.Buffer
+	if err := html.Render(&buf, n); err != nil {
+		return &Image{Missing: true}
+	}
+	img := &Image{Data: buf.Bytes(), MIME: "image/svg+xml", SVG: true}
+	img.W, img.H, _ = svg.Size(img.Data)
+	return img
 }

@@ -23,7 +23,7 @@ blockquote { margin: 1.12em 22.5pt; }
 p { margin-top: 1.12em; margin-bottom: 1.12em; }
 pre { margin-top: 1.12em; margin-bottom: 1.12em; font-family: monospace; white-space: pre; }
 hr { border: 1pt inset black; }
-img, embed, object, video { display: inline-block; }
+img, svg, embed, object, video { display: inline-block; }
 dt { font-weight: bold; break-after: avoid; }
 dd { margin-left: 22.5pt; margin-bottom: 1em; }
 ol { margin-top: 1.12em; margin-bottom: 1.12em; padding-left: 40pt; list-style-type: decimal; counter-reset: list-item; }
