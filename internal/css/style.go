@@ -81,6 +81,9 @@ type Style struct {
 	// FontVariantCaps is `font-variant: small-caps`, synthesised from
 	// capitals at 80% of the size (measured against the reference).
 	FontVariantCaps bool
+	// FontFeatures are the OpenType features to apply when shaping,
+	// inherited; the slice is shared with the parent until changed.
+	FontFeatures []FontFeature
 	// LineHeightNone is the reference's `line-height: none`: the inline box
 	// contributes nothing to the height of its line (footnote calls).
 	LineHeightNone bool
@@ -220,6 +223,7 @@ func inheritFrom(parent *Style) *Style {
 	st.LineHeight = parent.LineHeight
 	st.LineHeightNone = parent.LineHeightNone
 	st.FontVariantCaps = parent.FontVariantCaps
+	st.FontFeatures = parent.FontFeatures
 	st.Hyphens = parent.Hyphens
 	st.ImageResolution = parent.ImageResolution
 	st.TextReplace = parent.TextReplace

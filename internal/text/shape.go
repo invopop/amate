@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 
+	ot "github.com/go-text/typesetting/font/opentype"
+
 	"github.com/go-text/typesetting/di"
 	"github.com/go-text/typesetting/language"
 	"github.com/go-text/typesetting/segmenter"
@@ -51,6 +53,8 @@ type Item struct {
 	// whole paragraph (so neutrals at item edges take their real
 	// direction). Nil resolves the item on its own.
 	Bidi []BidiSpan
+	// Features are the OpenType feature settings to shape with.
+	Features []css.FontFeature
 	// Breaks, when set, lists the break opportunities inside Text (rune
 	// positions after which a line may break, ascending, excluding 0 and
 	// the end) the caller already found, so shaping need not find them
@@ -131,11 +135,11 @@ func (f *Fonts) memoiseLocked(key shapeKey, runs []Run) {
 // memoised (memo false): they are shaped once per pass and would crowd
 // out the rest.
 type shapeKey struct {
-	text, families, lang, bidi string
-	weight                     int
-	style                      css.FontStyle
-	size                       float64
-	rtl, override              bool
+	text, families, lang, bidi, features string
+	weight                               int
+	style                                css.FontStyle
+	size                                 float64
+	rtl, override                        bool
 }
 
 // shapedGeneration is the size of one memo generation: enough for the
@@ -156,6 +160,13 @@ func (f *Fonts) shapeKey(it Item) (shapeKey, bool) {
 		}
 		k.bidi = sb.String()
 	}
+	if len(it.Features) > 0 {
+		var sb strings.Builder
+		for _, f := range it.Features {
+			fmt.Fprintf(&sb, "%s=%d;", f.Tag, f.Value)
+		}
+		k.features = sb.String()
+	}
 	return k, true
 }
 
@@ -175,6 +186,12 @@ func (f *Fonts) shape(it Item) []Run {
 	}
 	lang := language.NewLanguage(langOr(it.Lang))
 	famKey := familyKey(it.Families)
+	var feats []shaping.FontFeature
+	for _, f := range it.Features {
+		if len(f.Tag) == 4 {
+			feats = append(feats, shaping.FontFeature{Tag: ot.MustNewTag(f.Tag), Value: f.Value})
+		}
+	}
 	var runs []Run
 	spans := bidiRuns(it.Text, it.RTL, it.Override)
 	if it.Bidi != nil && !it.Override {
@@ -218,10 +235,10 @@ func (f *Fonts) shape(it Item) []Run {
 					if p >= sr.end {
 						break
 					}
-					runs = append(runs, f.shapeRun(it, s, p, fr.face, br.rtl, lang))
+					runs = append(runs, f.shapeRun(it, s, p, fr.face, br.rtl, lang, feats))
 					s = p
 				}
-				runs = append(runs, f.shapeRun(it, s, sr.end, fr.face, br.rtl, lang))
+				runs = append(runs, f.shapeRun(it, s, sr.end, fr.face, br.rtl, lang, feats))
 			}
 		}
 	}
@@ -379,7 +396,7 @@ func scriptRuns(text []rune, start, end int) []span {
 	return out
 }
 
-func (f *Fonts) shapeRun(it Item, start, end int, face *Face, rtl bool, lang language.Language) Run {
+func (f *Fonts) shapeRun(it Item, start, end int, face *Face, rtl bool, lang language.Language, feats []shaping.FontFeature) Run {
 	slot := face.shaper()
 	defer face.putShaper(slot)
 	// go-text rounds the requested size up to whole points before scaling
@@ -393,6 +410,7 @@ func (f *Fonts) shapeRun(it Item, start, end int, face *Face, rtl bool, lang lan
 		Size:     fixed.I(int(upem)),
 		Language: lang,
 	}
+	in.FontFeatures = feats
 	in.Direction = di.DirectionLTR
 	if rtl {
 		in.Direction = di.DirectionRTL

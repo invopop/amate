@@ -792,6 +792,58 @@ func (c *ctx) applyFont(st *Style, name string, v []Token, t Token, word string)
 		}
 	case "font-variant", "font-variant-caps":
 		st.FontVariantCaps = word == "small-caps" || word == "all-small-caps"
+		if name == "font-variant" {
+			// The shorthand also carries numeric and ligature keywords.
+			for _, tk := range v {
+				if tk.Type == TokIdent {
+					applyVariantKeyword(st, strings.ToLower(tk.Text))
+				}
+			}
+		}
+	case "font-variant-numeric":
+		clearFeatures(st, "lnum", "onum", "pnum", "tnum", "frac", "afrc", "ordn", "zero")
+		for _, tk := range v {
+			if tk.Type == TokIdent {
+				applyVariantKeyword(st, strings.ToLower(tk.Text))
+			}
+		}
+	case "font-variant-ligatures":
+		clearFeatures(st, "liga", "clig", "dlig", "hlig", "calt")
+		if word == "none" {
+			for _, tag := range []string{"liga", "clig", "dlig", "hlig", "calt"} {
+				setFeature(st, tag, 0)
+			}
+		}
+		for _, tk := range v {
+			if tk.Type == TokIdent {
+				applyVariantKeyword(st, strings.ToLower(tk.Text))
+			}
+		}
+	case "font-kerning":
+		clearFeatures(st, "kern")
+		if word == "none" {
+			setFeature(st, "kern", 0)
+		}
+	case "font-feature-settings":
+		st.FontFeatures = nil
+		if word == "normal" {
+			return true
+		}
+		for _, grp := range splitArgs(v) {
+			if len(grp) == 0 || grp[0].Type != TokString || len(grp[0].Text) != 4 {
+				continue
+			}
+			value := uint32(1)
+			if len(grp) > 1 {
+				switch {
+				case grp[1].Type == TokNumber:
+					value = uint32(grp[1].Num)
+				case grp[1].Is("off"):
+					value = 0
+				}
+			}
+			setFeature(st, grp[0].Text, value)
+		}
 	case "line-height":
 		st.LineHeightNone = word == "none"
 		switch {
@@ -2014,6 +2066,9 @@ func lighter(w int) int {
 // isInherited lists inherited properties for unset.
 func isInherited(name string) bool {
 	switch name {
+	case "font-variant", "font-variant-caps", "font-variant-numeric", "font-variant-ligatures",
+		"font-feature-settings", "font-kerning":
+		return true
 	case "color", "font-family", "font-size", "font-weight", "font-style", "font", "line-height",
 		"text-align", "text-transform", "white-space", "word-break", "overflow-wrap", "word-wrap",
 		"text-wrap", "text-indent", "letter-spacing", "word-spacing", "direction", "visibility",
@@ -2030,6 +2085,10 @@ func copyProp(dst, src *Style, name string) {
 		src = initial()
 	}
 	switch name {
+	case "font-variant", "font-variant-caps":
+		dst.FontVariantCaps, dst.FontFeatures = src.FontVariantCaps, src.FontFeatures
+	case "font-variant-numeric", "font-variant-ligatures", "font-feature-settings", "font-kerning":
+		dst.FontFeatures = src.FontFeatures
 	case "display":
 		dst.Display = src.Display
 	case "color":
@@ -2219,4 +2278,58 @@ func splitArgs(args []Token) [][]Token {
 		cur = append(cur, a)
 	}
 	return append(out, cur)
+}
+
+// variantFeatures maps font-variant keywords to the feature they turn on
+// (value 1) or off (0).
+var variantFeatures = map[string]struct {
+	tags  []string
+	value uint32
+}{
+	"lining-nums": {[]string{"lnum"}, 1}, "oldstyle-nums": {[]string{"onum"}, 1},
+	"proportional-nums": {[]string{"pnum"}, 1}, "tabular-nums": {[]string{"tnum"}, 1},
+	"diagonal-fractions": {[]string{"frac"}, 1}, "stacked-fractions": {[]string{"afrc"}, 1},
+	"ordinal": {[]string{"ordn"}, 1}, "slashed-zero": {[]string{"zero"}, 1},
+	"common-ligatures": {[]string{"liga", "clig"}, 1}, "no-common-ligatures": {[]string{"liga", "clig"}, 0},
+	"discretionary-ligatures": {[]string{"dlig"}, 1}, "no-discretionary-ligatures": {[]string{"dlig"}, 0},
+	"historical-ligatures": {[]string{"hlig"}, 1}, "no-historical-ligatures": {[]string{"hlig"}, 0},
+	"contextual": {[]string{"calt"}, 1}, "no-contextual": {[]string{"calt"}, 0},
+}
+
+func applyVariantKeyword(st *Style, word string) {
+	if vf, ok := variantFeatures[word]; ok {
+		for _, tag := range vf.tags {
+			setFeature(st, tag, vf.value)
+		}
+	}
+}
+
+// setFeature records a feature setting, replacing an earlier one for
+// the tag. The slice is copied first: it is shared with the parent.
+func setFeature(st *Style, tag string, value uint32) {
+	out := make([]FontFeature, 0, len(st.FontFeatures)+1)
+	for _, f := range st.FontFeatures {
+		if f.Tag != tag {
+			out = append(out, f)
+		}
+	}
+	st.FontFeatures = append(out, FontFeature{Tag: tag, Value: value})
+}
+
+// clearFeatures drops the settings for the given tags.
+func clearFeatures(st *Style, tags ...string) {
+	var out []FontFeature
+	for _, f := range st.FontFeatures {
+		keep := true
+		for _, t := range tags {
+			if f.Tag == t {
+				keep = false
+				break
+			}
+		}
+		if keep {
+			out = append(out, f)
+		}
+	}
+	st.FontFeatures = out
 }

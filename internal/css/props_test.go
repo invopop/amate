@@ -226,3 +226,35 @@ func TestVendorPrefix(t *testing.T) {
 		t.Errorf("another vendor's prefix changed: %q", got)
 	}
 }
+
+func TestFontFeatureParsing(t *testing.T) {
+	st := styleOfTag(t, `div { font-variant-numeric: tabular-nums slashed-zero; font-feature-settings: "liga" 0, "kern" off, "ss01" 2 }`,
+		`<div><p>x</p></div>`, "p")
+	got := map[string]uint32{}
+	for _, f := range st.FontFeatures {
+		got[f.Tag] = f.Value
+	}
+	// font-feature-settings came last and replaced the variant settings.
+	want := map[string]uint32{"liga": 0, "kern": 0, "ss01": 2}
+	if len(got) != len(want) {
+		t.Errorf("features %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %d, want %d", k, got[k], v)
+		}
+	}
+	st = styleOf(t, `p { font-variant: small-caps tabular-nums; font-kerning: none; font-variant-ligatures: none }`, "<p>x</p>")
+	got = map[string]uint32{}
+	for _, f := range st.FontFeatures {
+		got[f.Tag] = f.Value
+	}
+	if !st.FontVariantCaps || got["tnum"] != 1 || got["kern"] != 0 || got["liga"] != 0 || got["calt"] != 0 {
+		t.Errorf("shorthand and keywords: caps=%v features=%v", st.FontVariantCaps, got)
+	}
+	// The child's own setting does not leak back into the parent.
+	parent := styleOfTag(t, `div { font-variant-numeric: tabular-nums } p { font-kerning: none }`, `<div><p>x</p></div>`, "div")
+	if len(parent.FontFeatures) != 1 || parent.FontFeatures[0].Tag != "tnum" {
+		t.Errorf("parent features %v", parent.FontFeatures)
+	}
+}

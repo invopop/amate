@@ -232,6 +232,14 @@ type Border struct {
 	Color Color
 }
 
+// FontFeature is an OpenType feature setting: font-feature-settings,
+// font-variant-numeric, font-variant-ligatures and font-kerning all
+// come down to tags turned on (1), off (0) or set to an alternate.
+type FontFeature struct {
+	Tag   string // four ASCII characters
+	Value uint32
+}
+
 // FontStyle values.
 type FontStyle uint8
 

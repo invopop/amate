@@ -13,9 +13,6 @@ import (
 	_ "image/jpeg" // decoders for <img> sources
 	_ "image/png"  // decoders for <img> sources
 
-	_ "golang.org/x/image/bmp"  // decoders for <img> sources
-	_ "golang.org/x/image/tiff" // decoders for <img> sources
-	_ "golang.org/x/image/webp" // decoders for <img> sources
 	"io"
 	"math"
 	"net"
@@ -28,6 +25,10 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	_ "golang.org/x/image/bmp"  // decoders for <img> sources
+	_ "golang.org/x/image/tiff" // decoders for <img> sources
+	_ "golang.org/x/image/webp" // decoders for <img> sources
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/charset"

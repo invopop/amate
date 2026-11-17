@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/invopop/merino/internal/css"
 )
 
 // TestShapeKerning pins the kerning that go-text v0.3.5 silently dropped
@@ -128,5 +130,22 @@ func TestShapeConcurrent(t *testing.T) {
 	close(errs)
 	for e := range errs {
 		t.Error(e)
+	}
+}
+
+// TestShapeFeatures checks that feature settings reach the shaper:
+// kerning off widens a kerned pair.
+func TestShapeFeatures(t *testing.T) {
+	f := NewFonts(Options{})
+	width := func(feats []css.FontFeature) float64 {
+		total := 0.0
+		for _, r := range f.Shape(Item{Text: []rune("AV"), Families: []string{"Liberation Sans"}, Weight: 400, Size: 10, Features: feats}) {
+			total += r.Advance
+		}
+		return total
+	}
+	kerned := width(nil)
+	if plain := width([]css.FontFeature{{Tag: "kern", Value: 0}}); plain <= kerned+0.2 {
+		t.Errorf("kerning off gives %.3f pt, kerned %.3f", plain, kerned)
 	}
 }
