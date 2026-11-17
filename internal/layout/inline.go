@@ -454,12 +454,31 @@ func (d *Doc) layoutInline(b *Box, x, y, width, cbH float64, cbHKnown bool, fl *
 		forceLine = false
 		// Pagination: a line is atomic.
 		if pg != nil {
-			ny := pg.fit(frag.Y, frag.H)
+			fitH := frag.H
+			tall := pg.seq != nil && lineHasImage(frag) && frag.H > pg.usable(frag.Y)+0.01
+			if tall {
+				// Taller than a page because of an image: it still moves
+				// off a page that holds content before it.
+				fitH = pg.usable(frag.Y)
+			}
+			ny := pg.fit(frag.Y, fitH)
 			if fns := lineFootnotes(ln); len(fns) > 0 {
 				ny = d.placeFootnotes(pg, ny, frag.H, fns)
 			}
 			if ny != frag.Y {
 				shiftFragment(frag, 0, ny-frag.Y)
+			}
+			if tall {
+				// Monolithic: the page shows what fits of the image down
+				// to its edge, the rest is dropped and the flow resumes on
+				// the next page (measured).
+				for _, c := range frag.Children {
+					if c.Image != nil {
+						c.FullH = c.H
+						c.Pinned, c.Page = true, pg.pageOf(frag.Y)
+					}
+				}
+				frag.H = maxf(pg.limit(frag.Y)-frag.Y, 0)
 			}
 		}
 		frags = append(frags, frag)
@@ -1107,6 +1126,16 @@ func clusterTexts(run text.Run, runes []rune) []string {
 		}
 	}
 	return out
+}
+
+// lineHasImage reports whether a line holds an inline image.
+func lineHasImage(ln *Fragment) bool {
+	for _, c := range ln.Children {
+		if c.Image != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // shiftFragment moves a fragment tree.

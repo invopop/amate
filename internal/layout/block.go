@@ -727,6 +727,15 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 					}
 				}
 			}
+			if c.Kind == ReplacedBox && pg != nil && pg.seq != nil && cf.H > pg.usable(cf.Y)+0.01 {
+				// An image taller than its page is monolithic: the page
+				// shows what fits down to its edge, the rest is dropped and
+				// the flow resumes on the next page (measured). Pinned to
+				// its page, it paints unclipped by the page area.
+				cf.FullH = cf.H
+				cf.H = maxf(pg.limit(cf.Y)-cf.Y, 0)
+				cf.Pinned, cf.Page = true, pg.pageOf(cf.Y)
+			}
 			frag.Children = append(frag.Children, cf)
 			if pg != nil && pg.cols == nil {
 				// Page flow only: column strips have their own coordinates.

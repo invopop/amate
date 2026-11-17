@@ -97,3 +97,22 @@ p { margin: 0 }
 		t.Errorf("line-height none: shift %.3f line %.2f, want 4.525 and 30", s, h)
 	}
 }
+
+// TestTallInlineImageClipped pins the measured rule for an inline image
+// taller than its page: its line shows what fits of the image down to
+// the page edge and the flow resumes at the top of the next page.
+func TestTallInlineImageClipped(t *testing.T) {
+	src := pngDataURL(100, 50)
+	r := layoutHTML(t, `<style>@page { size: 300pt 300pt; margin: 20pt } body { margin: 0; font-family: "Liberation Sans"; font-size: 11pt; line-height: 13pt } p { margin: 0 }</style>`+
+		`<div><img id="i" src="`+src+`" style="width:200pt;height:400pt"></div><p id="a">after</p>`)
+	if len(r.Pages) != 2 {
+		t.Fatalf("%d pages, want 2", len(r.Pages))
+	}
+	i := byID(t, r, "i")
+	if !near(i.Y, 0) || !near(i.FullH, 400) || !i.Pinned || i.Page != 0 {
+		t.Errorf("image at y=%.1f full=%.1f pinned=%v page=%d, want the first page top, 400, pinned to page index 0", i.Y, i.FullH, i.Pinned, i.Page)
+	}
+	if a := textOf(byID(t, r, "a")); !near(a.Y, r.Pages[1].OffsetY) {
+		t.Errorf("text after the image at y=%.1f, want page 2 top (%.1f)", a.Y, r.Pages[1].OffsetY)
+	}
+}

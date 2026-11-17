@@ -45,6 +45,10 @@ type Fragment struct {
 	Page   int
 	// selfCollapsing marks empty blocks whose margins passed through.
 	selfCollapsing bool
+	// FullH is the painted height of a replaced box taller than its
+	// page: the fragment is clipped to the page (H) and the rest of the
+	// image is dropped, the flow resuming on the next page (measured).
+	FullH float64
 }
 
 // TextFrag holds the glyphs of a text piece.

@@ -240,6 +240,13 @@ reference PDF:
   starts afresh on the new page under its ancestors' edges, so its own
   edge is not a repeated one, and the layout state of its first attempt
   is dropped (`layoutSnap`) so the break is not taken twice.
+- **An image taller than its page is monolithic**: block-level or on a
+  line, it moves off a page that holds content before it, the page shows
+  what fits of it down to the page edge (not just the page area), the
+  rest is dropped and the flow resumes at the top of the next page
+  (measured with 400pt and 600pt images on a 260pt page area;
+  `Fragment.FullH`, pinned to its page so the page area clip does not
+  cut it). The Wind in the Willows cover depends on it.
 - **A margin box without area draws nothing**: a page with `margin: 0`
   shows no running header even when `@top-left` has content (measured;
   the cover of the CSS book sample and the blank page after it).

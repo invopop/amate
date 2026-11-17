@@ -592,6 +592,11 @@ func (pt *Painter) image(f *layout.Fragment) {
 	y := f.Y + st.BorderWidth(css.Top) + st.Padding[css.Top].Resolve(0, 0)
 	w := f.W - st.BorderWidth(css.Left) - st.BorderWidth(css.Right) - st.Padding[css.Left].Resolve(0, 0) - st.Padding[css.Right].Resolve(0, 0)
 	h := f.H - st.BorderWidth(css.Top) - st.BorderWidth(css.Bottom) - st.Padding[css.Top].Resolve(0, 0) - st.Padding[css.Bottom].Resolve(0, 0)
+	if f.FullH > 0 {
+		// Taller than its page: the image keeps its size and the page
+		// edge cuts it (the fragment is pinned, so no page area clip).
+		h = f.FullH - st.BorderWidth(css.Top) - st.BorderWidth(css.Bottom) - st.Padding[css.Top].Resolve(0, 0) - st.Padding[css.Bottom].Resolve(0, 0)
+	}
 	if w <= 0 || h <= 0 {
 		return
 	}

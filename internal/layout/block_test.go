@@ -248,3 +248,22 @@ func TestSplitBoxEdgesRepeat(t *testing.T) {
 		t.Errorf("next page after that: starts at %.2f, want 50 (only the body's edge repeats)", got)
 	}
 }
+
+// TestTallImageClipped pins the measured rule for an image taller than
+// its page: it moves to a page of its own, shows what fits there, and the
+// flow resumes at the top of the next page without the rest of it.
+func TestTallImageClipped(t *testing.T) {
+	src := pngDataURL(100, 50)
+	r := layoutHTML(t, `<style>@page { size: 300pt 300pt; margin: 20pt } body { margin: 0; font-family: "Liberation Sans"; font-size: 11pt; line-height: 13pt } p { margin: 0 }</style>`+
+		`<p>before</p><img id="i" src="`+src+`" style="display:block;width:200pt;height:400pt"><p id="a">after</p>`)
+	if len(r.Pages) != 3 {
+		t.Fatalf("%d pages, want 3", len(r.Pages))
+	}
+	i := byID(t, r, "i")
+	if !near(i.Y, r.Pages[1].OffsetY) || !near(i.H, 260) || !near(i.FullH, 400) || !i.Pinned || i.Page != 1 {
+		t.Errorf("image at y=%.1f h=%.1f full=%.1f pinned=%v page=%d, want page 2 top (%.1f), 260, 400, pinned to page index 1", i.Y, i.H, i.FullH, i.Pinned, i.Page, r.Pages[1].OffsetY)
+	}
+	if a := textOf(byID(t, r, "a")); !near(a.Y, r.Pages[2].OffsetY) {
+		t.Errorf("text after the image at y=%.1f, want page 3 top (%.1f)", a.Y, r.Pages[2].OffsetY)
+	}
+}
