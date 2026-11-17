@@ -239,3 +239,23 @@ body { margin: 0; font-family: "Liberation Sans"; font-size: 11pt }</style><p>bo
 		t.Errorf("the left box should wrap its last word onto a second line (y %.1f vs %.1f)", long.Y, left.Y)
 	}
 }
+
+// TestAbsoluteBoxPageArea checks that an absolutely positioned box
+// whose containing block is the initial one is placed against the page
+// area of the page it lands on: a cover page with margin 0 and a later
+// page with margins give different areas (measured on the CSS book's cover).
+func TestAbsoluteBoxPageArea(t *testing.T) {
+	r := layoutHTML(t, `<style>@page { size: 300pt 300pt; margin: 54pt } @page cover { margin: 0 } body { margin: 0; font-family: "Liberation Sans"; font-size: 10pt; line-height: 12pt }
+.c { page: cover } .d { page-break-before: always } .abs { position: absolute; left: 0; bottom: 0; margin: 0; height: 20pt; width: 50pt }</style>
+<section class="c"><p>cover</p><div id="a" class="abs">a</div></section><section class="d"><p>two</p><div id="b" class="abs">b</div></section>`)
+	if len(r.Pages) != 2 {
+		t.Fatalf("%d pages, want 2", len(r.Pages))
+	}
+	a, b := byID(t, r, "a"), byID(t, r, "b")
+	if !near(a.Y, 300-20) || !near(a.X, 0) {
+		t.Errorf("cover box at (%.1f, %.1f), want (0, 280): the cover page's area is the whole page", a.X, a.Y)
+	}
+	if want := r.Pages[1].OffsetY + 192 - 20; !near(b.Y, want) {
+		t.Errorf("second page's box at y=%.1f, want %.1f (its page area is 192pt tall)", b.Y, want)
+	}
+}

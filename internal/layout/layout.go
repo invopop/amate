@@ -175,6 +175,8 @@ type Doc struct {
 	counterPages map[string][]counterAssign
 	// ctx ends the layout early: checked once per page and per table row.
 	ctx context.Context
+	// seq is the page sequence of the current pass (nil while measuring).
+	seq *pageSeq
 	// forcedTo is where content last started after a forced page break
 	// (-1 before any): a box whose first content sits there moved for
 	// that break, so its ancestors' top edges repeat above it.

@@ -131,9 +131,12 @@ type builder struct {
 	// oofPending is set once an out-of-flow box has been registered since
 	// the last in-flow sibling (see Box.AfterOutOfFlow).
 	oofPending bool
-	res        *css.Resolver
-	images     ImageLoader
-	running    map[string]*Box
+	// parents is the stack of boxes whose children are being built, so an
+	// out-of-flow box can keep its parent (it is not among the children).
+	parents []*Box
+	res     *css.Resolver
+	images  ImageLoader
+	running map[string]*Box
 	// targets holds resolved target-counter(…, page) texts from an
 	// earlier layout pass, keyed "page:<style>:<id>".
 	targets map[string]string
@@ -309,7 +312,11 @@ func (b *builder) children(n *html.Node, box *Box) {
 	}
 	savedOOF := b.oofPending
 	b.oofPending = false
-	defer func() { b.oofPending = savedOOF }()
+	b.parents = append(b.parents, box)
+	defer func() {
+		b.oofPending = savedOOF
+		b.parents = b.parents[:len(b.parents)-1]
+	}()
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		switch c.Type {
 		case html.ElementNode:
@@ -626,6 +633,11 @@ func (b *builder) outOfFlow(box *Box, st *css.Style) {
 	box.Fixed = st.Position == css.PositionFixed
 	cb.Abs = append(cb.Abs, box)
 	b.oofPending = true
+	if n := len(b.parents); n > 0 && box.Parent == nil {
+		// Not among its parent's children, but it still belongs there (the
+		// page it lands on is its parent's).
+		box.Parent = b.parents[n-1]
+	}
 }
 
 // anonymousStyle inherits from the parent with box properties reset.

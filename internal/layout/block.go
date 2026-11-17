@@ -423,15 +423,38 @@ func (d *Doc) layoutAbs(cb *Box, cbFrag *Fragment) {
 	e := resolveEdges(cb.Style, cbFrag.W)
 	x, y := cbFrag.X+e.border[css.Left], cbFrag.Y+e.border[css.Top]
 	w, h := cbFrag.W-e.border[css.Left]-e.border[css.Right], cbFrag.H-e.border[css.Top]-e.border[css.Bottom]
+	var tops map[*Box]float64
 	if cb == d.root {
 		x, y, w, h = 0, 0, d.cw, d.ch
+		tops = fragmentTops(cbFrag)
 	}
 	for _, ab := range cb.Abs {
 		if ab.Fixed {
 			continue
 		}
+		if cb == d.root && d.seq != nil {
+			// The initial containing block is the page area of the page
+			// the box would have appeared on (measured: a cover page with
+			// margin 0 places `left: 2cm; bottom: 1.5cm` boxes against the
+			// whole page while the other pages keep their margins).
+			if n, ok := d.pageOfAnchor(ab, tops); ok {
+				st := d.seq.styles[n]
+				x, y, w, h = 0, d.seq.tops[n], st.AreaWidth(), st.AreaHeight()
+			}
+		}
 		cbFrag.Children = append(cbFrag.Children, d.placeAbs(ab, x, y, w, h))
 	}
+}
+
+// pageOfAnchor finds the page holding the nearest laid-out ancestor of
+// an absolutely positioned box, where the box would have appeared.
+func (d *Doc) pageOfAnchor(ab *Box, tops map[*Box]float64) (int, bool) {
+	for a := ab.Parent; a != nil; a = a.Parent {
+		if y, ok := tops[a]; ok {
+			return d.seq.pageOf(y), true
+		}
+	}
+	return 0, false
 }
 
 // placeAbs lays out one absolutely positioned box inside the containing
@@ -1361,7 +1384,9 @@ func (d *Doc) pageBreakBefore(c *Box, pg *pager, y float64) (float64, bool) {
 	forced := brk == css.BreakPage || brk == css.BreakLeft || brk == css.BreakRight
 	newName := false
 	if pg.seq != nil {
-		newName = st.PageName != "" && st.PageName != pg.seq.nameAt(y)
+		// page is inherited, so an empty name is the default page: leaving
+		// a named page for it is a change too.
+		newName = st.PageName != pg.seq.nameAt(y)
 	}
 	group := st.PageGroupStart && pg.seq != nil
 	if !forced && !newName && !group {

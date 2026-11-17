@@ -548,7 +548,10 @@ func (d *Doc) layoutInline(b *Box, x, y, width, cbH float64, cbHKnown bool, fl *
 					break
 				}
 			}
-			flushLine(false)
+			// The line it ends is aligned like a last line, not justified
+			// (CSS Text §7.2; measured: an address block of <br> lines
+			// keeps its words together).
+			flushLine(true)
 		case itemAtomic:
 			w := it.w
 			if lineWidth()+w > room()+0.01 && len(ln.pieces) > 0 && hasContent(ln) {
@@ -648,13 +651,15 @@ func (d *Doc) layoutInline(b *Box, x, y, width, cbH float64, cbHKnown bool, fl *
 				}
 				pos = segEnd
 				if mandatory && segEnd > 0 && it.runes[segEnd-1] == '\n' {
-					// Remove the newline rune from the piece.
+					// Remove the newline rune from the piece. A line ended
+					// by a forced break is aligned like a last line, not
+					// justified (CSS Text §7.2; measured).
 					pc := &ln.pieces[len(ln.pieces)-1]
 					pc.to--
 					pc.w = it.width(pc.from, pc.to)
-					flushLine(false)
+					flushLine(true)
 				} else if mandatory {
-					flushLine(false)
+					flushLine(true)
 				}
 			}
 		}

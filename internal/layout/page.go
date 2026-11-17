@@ -69,6 +69,7 @@ func layoutDoc(ctx context.Context, doc *html.Node, res *css.Resolver, fonts *te
 			counters: map[string]int{}, fnPage: map[int][]*Fragment{}, floats: plan, boxMax: -1, forcedTo: -1,
 			lineHeight12: res.Quirk("line-height-12")}
 		seq = newPageSeq(d)
+		d.seq = seq
 		// The flow keeps the width of the first page's content box (left
 		// and right pages mirror their margins; the width stays).
 		first := seq.styles[0]
@@ -468,12 +469,10 @@ func (s *pageSeq) truncate(i int) {
 
 // restart continues the sequence from page i with a named page and, when
 // first is set, as the start of a page group (its first page matches
-// :first). An empty name keeps the current one.
+// :first). An empty name is the default page.
 func (s *pageSeq) restart(i int, name string, first bool) {
 	s.truncate(i)
-	if name != "" {
-		s.curName = name
-	}
+	s.curName = name
 	// The document's first page always matches :first.
 	s.nextFirst = first || i == 0
 	s.materialise()
