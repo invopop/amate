@@ -90,3 +90,43 @@ func TestBreakRectoVerso(t *testing.T) {
 		t.Errorf("recto/verso parsed as %v/%v, want right/left", st.BreakBefore, st.BreakAfter)
 	}
 }
+
+// TestStyleSharing checks that elements which compute the same style
+// share it, and that a differing attribute or parent keeps them apart.
+func TestStyleSharing(t *testing.T) {
+	doc, err := html.Parse(strings.NewReader(`<style>td{padding:2pt}</style><table><tr><td id="a">1</td><td id="b">2</td><td id="c" align="right">3</td></tr></table><p><b id="d">x</b></p>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh, err := Parse([]byte(`td{padding:2pt}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewResolver(doc, sh)
+	find := func(id string) *html.Node {
+		var out *html.Node
+		var walk func(n *html.Node)
+		walk = func(n *html.Node) {
+			for _, a := range n.Attr {
+				if a.Key == "id" && a.Val == id {
+					out = n
+				}
+			}
+			for c := n.FirstChild; c != nil; c = c.NextSibling {
+				walk(c)
+			}
+		}
+		walk(doc)
+		return out
+	}
+	a, b, c, d := r.Style(find("a")), r.Style(find("b")), r.Style(find("c")), r.Style(find("d"))
+	if a != b {
+		t.Error("two plain cells should share their style")
+	}
+	if a == c || c.TextAlign != AlignRight {
+		t.Error("a cell with align=right must not share the plain cells' style")
+	}
+	if d == a {
+		t.Error("elements under different parents must not share")
+	}
+}

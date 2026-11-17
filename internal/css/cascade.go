@@ -1,6 +1,7 @@
 package css
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 
@@ -59,12 +60,16 @@ type pseudoKey struct {
 
 // Resolver computes styles for the elements of one document.
 type Resolver struct {
-	root      *html.Node
-	rules     []matchRule
-	pages     []PageRule
-	faces     []FontFace
-	cache     map[*html.Node]*Style
-	pcache    map[pseudoKey]*Style
+	root   *html.Node
+	rules  []matchRule
+	pages  []PageRule
+	faces  []FontFace
+	cache  map[*html.Node]*Style
+	pcache map[pseudoKey]*Style
+	// shared maps a sharing key (parent style, tag, attributes, matched
+	// declarations) to the style computed for it, so elements that would
+	// compute the same style share one (a long table's cells).
+	shared    map[string]*Style
 	pageCache map[PageSelector]*PageStyle
 	order     int
 	quirks    map[string]bool
@@ -77,7 +82,7 @@ func (r *Resolver) Quirk(name string) bool { return r.quirks[name] }
 // NewResolver builds a resolver over the user agent stylesheet followed by
 // the given author sheets, in cascade order.
 func NewResolver(root *html.Node, sheets ...*Stylesheet) *Resolver {
-	r := &Resolver{root: root, cache: map[*html.Node]*Style{}, pcache: map[pseudoKey]*Style{}}
+	r := &Resolver{root: root, cache: map[*html.Node]*Style{}, pcache: map[pseudoKey]*Style{}, shared: map[string]*Style{}}
 	ua, _ := Parse([]byte(UserAgent), nil)
 	r.add(ua, originUA)
 	for _, sh := range sheets {
@@ -167,9 +172,47 @@ func (r *Resolver) Style(n *html.Node) *Style {
 		parent = r.Style(p)
 	}
 	decls := r.matching(n, "")
+	key := ""
+	if parent != nil {
+		key = shareKey(parent, n, decls)
+		if st, ok := r.shared[key]; ok {
+			r.cache[n] = st
+			return st
+		}
+	}
 	st := r.compute(parent, decls, n, parent == nil)
 	r.cache[n] = st
+	if key != "" {
+		r.shared[key] = st
+	}
 	return st
+}
+
+// shareKey identifies what an element's computed style depends on: its
+// parent's style, its tag, its attributes other than id and class (they
+// only matter through matching, and presentational hints read the rest)
+// and the declarations that matched it. Styles are never written after
+// they are computed (layout clones before changing one), so elements
+// with the same key can share one.
+func shareKey(parent *Style, n *html.Node, decls []declRef) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%p|%s|", parent, n.Data)
+	for _, a := range n.Attr {
+		if a.Namespace == "" && (a.Key == "id" || a.Key == "class") {
+			continue
+		}
+		b.WriteString(a.Namespace)
+		b.WriteByte(':')
+		b.WriteString(a.Key)
+		b.WriteByte('=')
+		b.WriteString(a.Val)
+		b.WriteByte(0)
+	}
+	b.WriteByte('|')
+	for _, d := range decls {
+		fmt.Fprintf(&b, "%p,%d,%t;", d.d, d.origin, d.inline)
+	}
+	return b.String()
 }
 
 // Pseudo returns the style of a ::before/::after pseudo-element, or nil
