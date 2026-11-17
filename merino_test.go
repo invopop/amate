@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/invopop/merino"
+	"github.com/invopop/merino/internal/text"
 )
 
 // offline refuses every fetch, so the renders below use the bundled fonts
@@ -275,8 +276,12 @@ func TestRenderResourcePolicy(t *testing.T) {
 	}
 	// Fonts follow the same policy: a face outside Base is not loaded
 	// and the text falls back to the bundled family.
-	mono, err := filepath.Abs("internal/text/fonts/LiberationMono-Regular.ttf")
+	ttf, err := text.BundledFont("LiberationMono-Regular.ttf")
 	if err != nil {
+		t.Fatal(err)
+	}
+	mono := filepath.Join(t.TempDir(), "mono.ttf") // outside Base
+	if err := os.WriteFile(mono, ttf, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, src := range []string{"file://" + mono, mono} {
@@ -285,21 +290,12 @@ func TestRenderResourcePolicy(t *testing.T) {
 			t.Errorf("a font outside Base was embedded for %s", src)
 		}
 	}
-	if err := os.WriteFile(dir+"/in.ttf", mustRead(t, mono), 0o644); err != nil {
+	if err := os.WriteFile(dir+"/in.ttf", ttf, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if out := render(`<style>@font-face { font-family: Allowed; src: url(in.ttf) } p { font-family: Allowed }</style><p>mono</p>`); !bytes.Contains(out, []byte("LiberationMono")) {
 		t.Error("a font under Base was not embedded")
 	}
-}
-
-func mustRead(t *testing.T, path string) []byte {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
 }
 
 // contentOf inflates the output's streams and joins them, for checks

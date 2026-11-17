@@ -11,9 +11,10 @@ import (
 	"github.com/magefile/mage/sh"
 )
 
-// Build compiles the CLI into bin/merino.
+// Build compiles the CLI into bin/merino without the symbol tables and
+// DWARF data (a third of the file); `go build ./cmd/merino` keeps them.
 func Build() error {
-	return sh.RunV("go", "build", "-o", "bin/merino", "./cmd/merino")
+	return sh.RunV("go", "build", "-trimpath", "-ldflags=-s -w", "-o", "bin/merino", "./cmd/merino")
 }
 
 // Wasm builds the WebAssembly module for browsers and Node into

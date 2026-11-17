@@ -30,7 +30,7 @@ func TestSystemFallback(t *testing.T) {
 // they declare, so a document can ask for them by family.
 func TestAddFontDir(t *testing.T) {
 	dir := t.TempDir()
-	data, err := bundledFS.ReadFile("fonts/LiberationMono-Bold.ttf")
+	data, err := BundledFont("LiberationMono-Bold.ttf")
 	if err != nil {
 		t.Fatal(err)
 	}

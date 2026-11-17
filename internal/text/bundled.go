@@ -1,12 +1,16 @@
 package text
 
 import (
+	"archive/tar"
 	"bytes"
-	"embed"
+	_ "embed" // the bundled fonts
+	"fmt"
+	"io"
 	"path"
 	"strings"
 	"sync"
 
+	"github.com/andybalholm/brotli"
 	"github.com/go-text/typesetting/font"
 	ot "github.com/go-text/typesetting/font/opentype"
 
@@ -19,12 +23,19 @@ import (
 // not redistributable; a rune no font covers is drawn as the primary
 // face's .notdef instead.
 //
-//go:embed fonts/*.ttf
-var bundledFS embed.FS
+// The files are stored as one brotli-compressed tar (4.9 MB of TrueType
+// in 1.6 MB; one stream, since the faces share much), decoded on first
+// use. `brotli -dc fonts.tar.br | tar -t` lists them.
+//
+//go:embed fonts/fonts.tar.br
+var bundledTar []byte
 
 var (
 	bundledOnce  sync.Once
 	bundledFaces []*loadedFace
+	archiveOnce  sync.Once
+	archive      map[string][]byte
+	errArchive   error
 )
 
 // bundledSpec describes one embedded file.
@@ -69,10 +80,47 @@ var aliases = map[string]string{
 	"cursive":          "Liberation Serif", "fantasy": "Liberation Sans",
 }
 
+// BundledFont returns the TrueType bytes of a bundled file by its name
+// ("LiberationMono-Regular.ttf").
+func BundledFont(file string) ([]byte, error) {
+	archiveOnce.Do(func() {
+		archive = map[string][]byte{}
+		tr := tar.NewReader(brotli.NewReader(bytes.NewReader(bundledTar)))
+		for {
+			h, err := tr.Next()
+			if err == io.EOF {
+				return
+			}
+			if err == nil {
+				var data []byte
+				if data, err = io.ReadAll(tr); err == nil {
+					archive[path.Base(h.Name)] = data
+					continue
+				}
+			}
+			errArchive = fmt.Errorf("bundled fonts: %w", err)
+			return
+		}
+	})
+	if errArchive != nil {
+		return nil, errArchive
+	}
+	data, ok := archive[file]
+	if !ok {
+		return nil, fmt.Errorf("no bundled font %s", file)
+	}
+	return data, nil
+}
+
+// decompress inflates a brotli-compressed embedded file.
+func decompress(data []byte) ([]byte, error) {
+	return io.ReadAll(brotli.NewReader(bytes.NewReader(data)))
+}
+
 func loadBundled() []*loadedFace {
 	bundledOnce.Do(func() {
 		for _, sp := range bundledSpecs {
-			data, err := bundledFS.ReadFile(path.Join("fonts", sp.file))
+			data, err := BundledFont(sp.file)
 			if err != nil {
 				continue
 			}

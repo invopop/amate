@@ -31,7 +31,6 @@ import (
 	_ "golang.org/x/image/webp" // decoders for <img> sources
 
 	"golang.org/x/net/html"
-	"golang.org/x/net/html/charset"
 
 	"github.com/invopop/merino/internal/css"
 	"github.com/invopop/merino/internal/layout"
@@ -112,11 +111,7 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 	// when valid and windows-1252 otherwise, as HTML says) is decoded
 	// first. Without scripting, noscript content is parsed as elements
 	// and shown, as the reference shows it.
-	r, err := charset.NewReader(bytes.NewReader(src), "")
-	if err != nil {
-		return nil, fmt.Errorf("decode html: %w", err)
-	}
-	doc, err := html.ParseWithOptions(r, html.ParseOptionEnableScripting(o.Scripting))
+	doc, err := html.ParseWithOptions(bytes.NewReader(decodeHTML(src)), html.ParseOptionEnableScripting(o.Scripting))
 	if err != nil {
 		return nil, fmt.Errorf("parse html: %w", err)
 	}

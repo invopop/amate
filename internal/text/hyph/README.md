@@ -1,8 +1,9 @@
 # Hyphenation patterns
 
 TeX hyphenation patterns from the hyph-utf8 project
-(https://github.com/hyphenation/tex-hyphen), unmodified. Each file's
-header states its copyright and licence:
+(https://github.com/hyphenation/tex-hyphen), unmodified apart from
+being stored brotli-compressed (`brotli -d hyph-en-us.tex.br` restores
+the file). Each file's header states its copyright and licence:
 
 | file | language | licence |
 |---|---|---|

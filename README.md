@@ -52,6 +52,20 @@ mage check   # lint, then test
 mage wasm    # bin/wasm: the WebAssembly build and a demo page
 ```
 
+`mage build` strips the symbol tables (`-ldflags="-s -w"`), a quarter of
+the file; `go build ./cmd/merino` keeps them for `pprof`. A service that
+never enables `Scripting` can leave the JavaScript engine out with
+`-tags noscript`:
+
+| build | size |
+|---|---|
+| `go build ./cmd/merino` | 32 MB |
+| `mage build` | 23 MB |
+| `go build -tags noscript -ldflags="-s -w" ./cmd/merino` | 15 MB |
+
+The bundled fonts and hyphenation patterns are stored brotli-compressed
+(1.8 MB) and decoded on first use.
+
 ## Library
 
 ```go
@@ -63,8 +77,9 @@ pdf, err := merino.Render(ctx, htmlBytes, merino.Options{
 })
 ```
 
-`Render` takes the document bytes, decoded by their own charset, and
-returns the PDF. The context bounds resource fetches and ends the layout
+`Render` takes the document bytes, decoded by their own charset (a
+byte-order mark or meta charset: UTF-8, UTF-16 and the single-byte
+encodings, not the legacy multi-byte ones), and returns the PDF. The context bounds resource fetches and ends the layout
 early. The options that matter:
 
 - `Fetch` serves the http(s) URLs the document references (fonts,
@@ -97,8 +112,8 @@ harness uses. `-cpuprofile` and `-memprofile` write Go profiles.
 
 ## WebAssembly
 
-`mage wasm` builds `bin/wasm/merino.wasm` (44 MB, 7.5 MB with brotli) and
-`merino-noscript.wasm` without the JavaScript engine (26 MB, 5.4 MB),
+`mage wasm` builds `bin/wasm/merino.wasm` (41 MB, 8 MB with brotli) and
+`merino-noscript.wasm` without the JavaScript engine (23 MB, 5.7 MB),
 with Go's `wasm_exec.js` loader and a demo page to serve over HTTP. The
 module registers one global function:
 
@@ -127,7 +142,8 @@ scripts.
 ## Fonts
 
 `internal/text/fonts` bundles Liberation Sans, Serif and Mono and Noto
-Sans Arabic (SIL Open Font License, licence texts alongside). Document
+Sans Arabic (SIL Open Font License, licence texts alongside) as one
+brotli-compressed tar, decoded on first use. Document
 fonts come from `@font-face` rules, Google Fonts' woff2 subsets
 included; a family nobody provides falls back to the bundled face of its
 generic family.

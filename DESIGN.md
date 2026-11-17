@@ -16,7 +16,7 @@ scripting API names the multipage template calls live in
 
 ```
 HTML bytes
-  → charset    decoded by its BOM or meta charset (valid UTF-8 as is, windows-1252 otherwise)
+  → charset    decoded by its BOM or meta charset (valid UTF-8 as is, windows-1252 otherwise; single-byte encodings and UTF-16 only)
   → dom        golang.org/x/net/html tree
   → css        parse <style>, cascade, computed Style per element (+ ::before/::after, @page, @font-face)
   → text       fonts (woff2/ttf, variable instances, fallback), shaping, break opportunities
@@ -659,6 +659,28 @@ media evaluated), `@font-face` sources and images all go through the same
 memoised loader. References inside a linked or imported sheet (its own
 imports and font sources) resolve against that sheet's location, so a
 remote font stylesheet's relative font files are found.
+
+## Binary size
+
+The CLI went from 35 MB to 23 MB (`mage build`) in three steps, each
+measured on the stripped binary. `-ldflags="-s -w"` drops the symbol
+tables and DWARF data, 8 MB (`go build` keeps them for profiling). The
+bundled fonts are stored as one brotli-compressed tar instead of raw
+TrueType (4.9 MB → 1.6 MB; one stream, since the Liberation faces share
+most of their tables and compress 0.5 MB better together than one by
+one, which also keeps the brotli-served WebAssembly module at 8 MB) and
+the hyphenation patterns likewise (480 KB → 190 KB), both decoded on
+first use, 50 ms once per process. The document's charset is sniffed
+with HTML's own algorithm over `x/text/encoding/charmap` and UTF-16
+(`charset.go`) instead of `x/net/html/charset`, whose encoding index
+links every legacy multi-byte table (0.8 MB) for Shift_JIS, GBK, Big5
+and EUC-KR documents that gobl.html never produces; such a document now
+falls to the UTF-8/windows-1252 sniffing, which checks the whole
+document for valid UTF-8 rather than its first kilobyte, so an ASCII
+head followed by UTF-8 text no longer decodes as windows-1252. Without
+scripting (`-tags noscript`, 15 MB) the JavaScript engine and the
+collation tables it pulls in are gone too; what remains is the text
+shaper, the Go runtime and the standard library's HTTP and TLS stacks.
 
 ## Evaluation
 

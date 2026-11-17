@@ -10,9 +10,10 @@ import (
 )
 
 // Hyphenation patterns in the TeX format of the hyph-utf8 project; each
-// file carries its own licence in its header (see hyph/README.md).
+// file carries its own licence in its header (see hyph/README.md). They
+// are stored brotli-compressed, like the fonts.
 //
-//go:embed hyph/*.tex
+//go:embed hyph/*.tex.br
 var patternFiles embed.FS
 
 // Hyphenator finds the hyphenation points of words in one language with
@@ -65,7 +66,10 @@ func HyphenatorFor(lang string) *Hyphenator {
 	if h, ok := hyphCache[tag]; ok {
 		return h
 	}
-	data, err := patternFiles.ReadFile("hyph/" + file)
+	data, err := patternFiles.ReadFile("hyph/" + file + ".br")
+	if err == nil {
+		data, err = decompress(data)
+	}
 	if err != nil {
 		hyphCache[tag] = nil
 		return nil
