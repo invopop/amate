@@ -548,6 +548,13 @@ pages, column-flow auto-placement and subgrids.
 
 ## Text
 
+A character no font covers (an emoji, with the bundled and document
+fonts) is drawn with the primary face's `.notdef` glyph, under a glyph
+code of its own whose ToUnicode entry is the character, so the text
+survives extraction and search; the reference draws its own replacement
+glyph (U+2BD1) with a warning instead. Colour emoji fonts are not
+supported.
+
 `hyphens: auto` adds hyphenation points to the words of a text item
 (`text.Hyphenate`): Liang's algorithm over the TeX patterns bundled in
 `internal/text/hyph` (English, German, French, Spanish, Portuguese,

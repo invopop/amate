@@ -49,25 +49,31 @@ func glyphAdvance(face *text.Face, gid uint32) float64 {
 
 // buildSubset synthesises the font program for the used glyphs. used
 // lists the face's glyph IDs in the order the content streams first
-// referred to them (glyph 0 excluded), which becomes the program's glyph
-// order, so the codes already written need no rewriting. runes gives the
-// text each glyph stands for; single BMP characters go into the program's
-// cmap.
-func buildSubset(face *text.Face, used []uint32, runes map[uint32]string) *subset {
+// referred to them, which becomes the program's glyph order (from ID 1;
+// ID 0 is .notdef, and a used entry of 0 is a copy of it standing for a
+// character no font covers), so the codes already written need no
+// rewriting. runes gives the text each entry stands for; single BMP
+// characters of real glyphs go into the program's cmap.
+func buildSubset(face *text.Face, used []uint32, runes []string) *subset {
 	gids := used
 	if len(gids) > 0xFFFE {
 		gids = gids[:0xFFFE]
 	}
 	s := &subset{GID: map[uint32]uint16{0: 0}, Order: append([]uint32{0}, gids...)}
 	for i, g := range s.Order {
-		s.GID[g] = uint16(i)
+		if _, ok := s.GID[g]; !ok {
+			s.GID[g] = uint16(i)
+		}
 	}
-	cmapRune := map[uint32]rune{}
+	cmapRune := map[uint16]rune{} // by new ID
 	taken := map[rune]bool{}
-	for _, g := range gids {
-		rs := []rune(runes[g])
+	for i, g := range gids {
+		if g == 0 || i >= len(runes) {
+			continue
+		}
+		rs := []rune(runes[i])
 		if len(rs) == 1 && rs[0] > 0 && rs[0] < 0xFFFF && !taken[rs[0]] {
-			cmapRune[g] = rs[0]
+			cmapRune[uint16(i+1)] = rs[0]
 			taken[rs[0]] = true
 		}
 	}
@@ -211,8 +217,8 @@ func buildSubset(face *text.Face, used []uint32, runes map[uint32]string) *subse
 		gid uint16
 	}
 	pairs := make([]pair, 0, len(cmapRune))
-	for g, r := range cmapRune {
-		pairs = append(pairs, pair{uint16(r), s.GID[g]})
+	for id, r := range cmapRune {
+		pairs = append(pairs, pair{uint16(r), id})
 	}
 	sort.Slice(pairs, func(i, j int) bool { return pairs[i].r < pairs[j].r })
 	type seg struct {

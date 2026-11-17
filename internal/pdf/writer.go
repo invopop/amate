@@ -406,38 +406,55 @@ type fontRes struct {
 	sub  *subset
 	// used lists the face's glyphs in the order the content first drew
 	// them; a glyph's code is its index plus one, so the subset built at
-	// the end (in this order) needs no rewriting of the streams.
-	used  []uint32
-	codes map[uint32]uint16
-	runes map[uint32]string
+	// the end (in this order) needs no rewriting of the streams. runes
+	// is the text each code stands for. A character no font covers is
+	// drawn with glyph 0 (.notdef) under a code of its own, so that the
+	// text survives extraction: notdefs maps such text to its code.
+	used    []uint32
+	codes   map[uint32]uint16
+	runes   []string
+	notdefs map[string]uint16
 }
 
 func (d *Document) font(face *text.Face) *fontRes {
 	if f, ok := d.fonts[face.Key()]; ok {
 		return f
 	}
-	f := &fontRes{face: face, name: fmt.Sprintf("F%d", len(d.fonts)+1), codes: map[uint32]uint16{}, runes: map[uint32]string{}}
+	f := &fontRes{face: face, name: fmt.Sprintf("F%d", len(d.fonts)+1), codes: map[uint32]uint16{}, notdefs: map[string]uint16{}}
 	d.fonts[face.Key()] = f
 	d.forder = append(d.forder, f)
 	return f
 }
 
-// code returns the glyph code of a face glyph, assigning the next one on
-// first use. Glyph 0 and anything past the 65,534 a subset can hold draw
-// .notdef.
-func (f *fontRes) code(gid uint32) uint16 {
+// code returns the glyph code of a face glyph standing for text,
+// assigning the next one on first use. Glyph 0 (a character no font
+// covers) gets a code per text, so each keeps its characters; anything
+// past the 65,534 glyphs a subset can hold draws plain .notdef.
+func (f *fontRes) code(gid uint32, text string) uint16 {
 	if gid == 0 {
-		return 0
-	}
-	if c, ok := f.codes[gid]; ok {
+		if text == "" {
+			return 0
+		}
+		if c, ok := f.notdefs[text]; ok {
+			return c
+		}
+	} else if c, ok := f.codes[gid]; ok {
+		if f.runes[c-1] == "" {
+			f.runes[c-1] = text
+		}
 		return c
 	}
 	if len(f.used) >= 0xFFFE {
 		return 0
 	}
 	f.used = append(f.used, gid)
+	f.runes = append(f.runes, text)
 	c := uint16(len(f.used))
-	f.codes[gid] = c
+	if gid == 0 {
+		f.notdefs[text] = c
+	} else {
+		f.codes[gid] = c
+	}
 	return c
 }
 

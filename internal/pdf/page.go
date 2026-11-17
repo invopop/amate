@@ -319,12 +319,12 @@ func (p *Page) Glyphs(face *text.Face, size float64, c Color, glyphs []PlacedGly
 		x0 := glyphs[i].X
 		fmt.Fprintf(&p.buf, "1 0 %s -1 %s %s Tm [", num(skew), num(x0), num(y))
 		pen := x0
-		var pending []uint32
+		var pending []PlacedGlyph
 		flush := func() {
 			if len(pending) > 0 {
 				p.buf.WriteByte('<')
-				for _, gid := range pending {
-					fmt.Fprintf(&p.buf, "%04X", f.code(gid))
+				for _, pg := range pending {
+					fmt.Fprintf(&p.buf, "%04X", f.code(pg.GID, pg.Text))
 				}
 				p.buf.WriteByte('>')
 				pending = pending[:0]
@@ -337,12 +337,7 @@ func (p *Page) Glyphs(face *text.Face, size float64, c Color, glyphs []PlacedGly
 				flush()
 				fmt.Fprintf(&p.buf, "%s", num(-gap*1000/size))
 			}
-			pending = append(pending, g.GID)
-			if g.Text != "" {
-				if _, ok := f.runes[g.GID]; !ok {
-					f.runes[g.GID] = g.Text
-				}
-			}
+			pending = append(pending, g)
 			pen = g.X + glyphAdvance(face, g.GID)*scale
 			i++
 		}

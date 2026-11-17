@@ -27,10 +27,11 @@ func bundledFace(t *testing.T, family string, weight int) *text.Face {
 
 // usedGlyphs maps the sample's characters through the face's cmap, in
 // the order they are first used.
-func usedGlyphs(t *testing.T, face *text.Face, s string) ([]uint32, map[uint32]string) {
+func usedGlyphs(t *testing.T, face *text.Face, s string) ([]uint32, []string) {
 	t.Helper()
 	var used []uint32
-	seen, runes := map[uint32]bool{}, map[uint32]string{}
+	var runes []string
+	seen := map[uint32]bool{}
 	for _, r := range s {
 		gid, ok := face.GoFace().NominalGlyph(r)
 		if !ok || seen[uint32(gid)] {
@@ -38,7 +39,7 @@ func usedGlyphs(t *testing.T, face *text.Face, s string) ([]uint32, map[uint32]s
 		}
 		seen[uint32(gid)] = true
 		used = append(used, uint32(gid))
-		runes[uint32(gid)] = string(r)
+		runes = append(runes, string(r))
 	}
 	if len(used) < 10 {
 		t.Fatalf("only %d glyphs found", len(used))
@@ -165,7 +166,7 @@ func goOutline(f *font.Face, gid uint16) []text.Segment {
 // checkRoundTrip parses the synthesised program and compares it with the
 // source face glyph by glyph. tol is the allowed outline distance in font
 // units (rounding to the grid moves points by up to 0.5 on each axis).
-func checkRoundTrip(t *testing.T, face *text.Face, used []uint32, runes map[uint32]string, tol float64) *subset {
+func checkRoundTrip(t *testing.T, face *text.Face, used []uint32, runes []string, tol float64) *subset {
 	t.Helper()
 	sub := buildSubset(face, used, runes)
 	parsed := parseProgram(t, sub.Program)
@@ -175,22 +176,22 @@ func checkRoundTrip(t *testing.T, face *text.Face, used []uint32, runes map[uint
 	if len(sub.Order) != len(used)+1 || sub.Order[0] != 0 {
 		t.Fatalf("order has %d glyphs for %d used", len(sub.Order), len(used))
 	}
-	for _, g := range used {
-		id, ok := sub.GID[g]
-		if !ok || sub.Order[id] != g {
+	for i, g := range used {
+		id := uint16(i + 1)
+		if sub.Order[id] != g || sub.GID[g] != id {
 			t.Fatalf("glyph %d not mapped consistently", g)
 		}
 		want := math.Round(face.Advance(g))
 		if got := float64(parsed.HorizontalAdvance(font.GID(id))); got != want {
-			t.Errorf("glyph %d (%q): advance %v, want %v", g, runes[g], got, want)
+			t.Errorf("glyph %d (%q): advance %v, want %v", g, runes[i], got, want)
 		}
 		if float64(sub.Advances[id]) != want {
 			t.Errorf("glyph %d: subset advance %d, want %v", g, sub.Advances[id], want)
 		}
 		if d := outlineDistance(face.Outline(g), goOutline(parsed, id), 12); d > tol {
-			t.Errorf("glyph %d (%q): outline differs by %.2f units", g, runes[g], d)
+			t.Errorf("glyph %d (%q): outline differs by %.2f units", g, runes[i], d)
 		}
-		if r := []rune(runes[g]); len(r) == 1 {
+		if r := []rune(runes[i]); len(r) == 1 {
 			if got, ok := parsed.NominalGlyph(r[0]); !ok || uint16(got) != id {
 				t.Errorf("cmap %q → %d (%v), want %d", r[0], got, ok, id)
 			}

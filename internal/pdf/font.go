@@ -110,7 +110,7 @@ endcodespacerange
 		end := min(i+100, n)
 		fmt.Fprintf(&b, "%d beginbfchar\n", end-i)
 		for c := i; c < end; c++ {
-			fmt.Fprintf(&b, "<%04X> <%s>\n", c, utf16Hex(f.runes[f.sub.Order[c]]))
+			fmt.Fprintf(&b, "<%04X> <%s>\n", c, utf16Hex(f.runes[c-1]))
 		}
 		b.WriteString("endbfchar\n")
 	}
