@@ -82,6 +82,12 @@ func (f *Face) HasGlyph(r rune) bool {
 	return ok
 }
 
+// GID returns the glyph the font maps the rune to.
+func (f *Face) GID(r rune) (uint32, bool) {
+	g, ok := f.face.NominalGlyph(r)
+	return uint32(g), ok
+}
+
 // Advance returns the horizontal advance of a glyph in font units.
 func (f *Face) Advance(gid uint32) float64 {
 	f.mu.Lock()

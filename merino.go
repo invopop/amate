@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"golang.org/x/net/html"
+	"golang.org/x/net/html/charset"
 
 	"github.com/invopop/merino/internal/css"
 	"github.com/invopop/merino/internal/layout"
@@ -98,7 +99,15 @@ type Options struct {
 // fetches and ends the layout early (it is checked once per page and per
 // table row).
 func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
-	doc, err := html.Parse(bytes.NewReader(src))
+	// The document's own encoding (a BOM or a meta charset, else UTF-8
+	// when valid and windows-1252 otherwise, as HTML says) is decoded
+	// first. Without scripting, noscript content is parsed as elements
+	// and shown, as the reference shows it.
+	r, err := charset.NewReader(bytes.NewReader(src), "")
+	if err != nil {
+		return nil, fmt.Errorf("decode html: %w", err)
+	}
+	doc, err := html.ParseWithOptions(r, html.ParseOptionEnableScripting(o.Scripting))
 	if err != nil {
 		return nil, fmt.Errorf("parse html: %w", err)
 	}
@@ -120,10 +129,17 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 	// Media queries measure the page, which the stylesheets themselves
 	// set: evaluate them for A4 first and again when @page says otherwise.
 	sheets, title, lang := collectSheets(doc, load, css.PrintMedia, o.Base)
-	res := css.NewResolver(doc, sheets...)
+	newResolver := func() *css.Resolver {
+		res := css.NewResolver(doc, sheets...)
+		if !o.Scripting {
+			res.NoScript()
+		}
+		return res
+	}
+	res := newResolver()
 	if ps := res.Page(); ps != nil && (math.Abs(ps.Width-a4WidthPt) > 1 || math.Abs(ps.Height-a4HeightPt) > 1) {
 		sheets, _, _ = collectSheets(doc, load, css.MediaFor(ps.Width*96/72, ps.Height*96/72), o.Base)
-		res = css.NewResolver(doc, sheets...)
+		res = newResolver()
 	}
 
 	// Fonts: the document's faces, then the caller's, then the bundled ones

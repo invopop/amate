@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"context"
 	"os"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/invopop/merino/internal/css"
+	"github.com/invopop/merino/internal/text"
 )
 
 func dumpBoxes(b *Box, depth int, sb *strings.Builder) {
@@ -142,5 +144,87 @@ func TestAbsoluteImage(t *testing.T) {
 	}
 	if n := byID(t, r, "n"); !near(n.Y, 200) {
 		t.Errorf("block after the container at y=%.2f, want 200: the image must not take flow space", n.Y)
+	}
+}
+
+// TestFormControls checks the reference's rendering of form controls: a
+// text input is size characters wide (1ch, the advance of "0": 0.556em
+// in Liberation Sans) and one line high (1lh) showing its value, a submit button shows its value, a checked radio
+// button carries a dot, a drop-down shows the selected option and a list
+// box its rows aligned on the first.
+func TestFormControls(t *testing.T) {
+	r := layoutHTML(t, `<style>body{margin:0;font-family:"Liberation Sans";font-size:12pt;line-height:14pt} p{margin:0}</style>`+
+		`<p>A <input id="t" type="text" size="20" value="hello"> B <input id="s" type="submit"> C <input id="r" type="radio" checked> D</p>`+
+		`<p id="dl"><input id="c" type="checkbox"> E</p>`+
+		`<p><select id="dd"><option>One</option><option selected>Two</option></select> <select id="lb" size="2"><option>One</option><option>Two</option><option>Three</option></select> E</p>`)
+	tb := byID(t, r, "t")
+	if !near(tb.W, 20*0.556*12+2+1.5) || !near(tb.H, 14+1.5) {
+		t.Errorf("text input %.1fx%.1f, want 136.9x15.5 (20ch + 1pt padding + 1px border by 1lh + border)", tb.W, tb.H)
+	}
+	if v := textOf(tb); v == nil || strings.TrimSpace(string(v.Text.Runes)) != "hello" {
+		t.Error("text input does not show its value")
+	}
+	if v := textOf(byID(t, r, "s")); v == nil || strings.TrimSpace(string(v.Text.Runes)) != "Submit" {
+		t.Error("submit input without a value should read Submit")
+	}
+	rb := byID(t, r, "r")
+	dot := findFrag(r, func(f *Fragment) bool { return f.Box != nil && f.Box.Pseudo == "before" && f.Box.Node == rb.Box.Node })
+	if dot == nil || !near(dot.W, 12-4.8) || !near(dot.H, 12-4.8) {
+		t.Errorf("checked radio dot missing or mis-sized: %v", dot)
+	}
+	dd := byID(t, r, "dd")
+	v := textOf(dd)
+	if v == nil || string(v.Text.Runes) != "Two \u25bc" {
+		t.Fatal("drop-down should show the selected option followed by a space and U+25BC")
+	}
+	if !near(dd.W, v.W+1.5) {
+		t.Errorf("drop-down %.2f wide, want its text and arrow between the borders (%.2f), no padding", dd.W, v.W+1.5)
+	}
+	// An unchecked box holds a space that forms no line, so the box
+	// aligns on its bottom edge (measured); the checked one has a line.
+	cb := byID(t, r, "c")
+	if l := lines(cb); len(l) != 0 {
+		t.Errorf("unchecked check box has %d lines, want none", len(l))
+	}
+	if l := lines(byID(t, r, "dl"))[0]; !near(cb.Y+cb.H, l.Y+l.Baseline) {
+		t.Errorf("unchecked check box bottom at %.2f, want on the line's baseline %.2f", cb.Y+cb.H, l.Y+l.Baseline)
+	}
+	lb := byID(t, r, "lb")
+	if !lb.Box.BaselineFirst || !near(lb.H, 2*14+1.5) {
+		t.Errorf("list box: baseline-first=%v height %.1f, want true and 29.5 (two rows)", lb.Box.BaselineFirst, lb.H)
+	}
+}
+
+// TestNoScript checks that noscript content shows when the document is
+// laid out without scripting (parsed with scripting disabled and the
+// resolver told so), as the reference shows it, and stays hidden with
+// scripting.
+func TestNoScript(t *testing.T) {
+	const src = `<style>body{margin:0;font-family:"Liberation Sans";font-size:10pt}</style><noscript><p>needsjs</p></noscript><p>after</p>`
+	for _, scripting := range []bool{false, true} {
+		doc, err := html.ParseWithOptions(strings.NewReader(src), html.ParseOptionEnableScripting(scripting))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sheets []*css.Stylesheet
+		for _, n := range cascadia.QueryAll(doc, cascadia.MustCompile("style")) {
+			sh, err := css.Parse([]byte(n.FirstChild.Data), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sheets = append(sheets, sh)
+		}
+		res := css.NewResolver(doc, sheets...)
+		if !scripting {
+			res.NoScript()
+		}
+		r, err := Layout(context.Background(), doc, res, text.NewFonts(text.Options{}), testImages, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		shown := findFrag(r, func(f *Fragment) bool { return f.Text != nil && strings.Contains(string(f.Text.Runes), "needsjs") }) != nil
+		if shown == scripting {
+			t.Errorf("scripting=%v: noscript content shown=%v", scripting, shown)
+		}
 	}
 }

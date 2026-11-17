@@ -44,6 +44,9 @@ type Box struct {
 	Image     *Image
 	Pseudo    string
 	Anonymous bool
+	// BaselineFirst makes an inline-block align on its first line's
+	// baseline, as an inline table does (a list box).
+	BaselineFirst bool
 	// AfterOutOfFlow marks a box preceded by an absolutely positioned or
 	// fixed sibling, which counts as content on its page for forced
 	// breaks (measured).
@@ -137,6 +140,8 @@ type builder struct {
 	res     *css.Resolver
 	images  ImageLoader
 	running map[string]*Box
+	// units sizes form controls: 1ch and 1lh of a style (form.go).
+	units func(st *css.Style) (ch, lh float64)
 	// targets holds resolved target-counter(…, page) texts from an
 	// earlier layout pass, keyed "page:<style>:<id>".
 	targets map[string]string
@@ -151,11 +156,11 @@ type ImageLoader func(src string) *Image
 // BuildTree creates the box tree for the document body. Running elements
 // are removed from the flow and returned by name.
 func BuildTree(doc *html.Node, res *css.Resolver, images ImageLoader) (root *Box, running map[string]*Box) {
-	return buildTree(doc, res, images, nil)
+	return buildTree(doc, res, images, nil, nil)
 }
 
-func buildTree(doc *html.Node, res *css.Resolver, images ImageLoader, targets map[string]string) (root *Box, running map[string]*Box) {
-	b := &builder{res: res, images: images, running: map[string]*Box{}, targets: targets}
+func buildTree(doc *html.Node, res *css.Resolver, images ImageLoader, targets map[string]string, units func(*css.Style) (float64, float64)) (root *Box, running map[string]*Box) {
+	b := &builder{res: res, images: images, running: map[string]*Box{}, targets: targets, units: units}
 	var htmlEl *html.Node
 	for c := doc.FirstChild; c != nil; c = c.NextSibling {
 		if c.Type == html.ElementNode && c.Data == "html" {
@@ -210,6 +215,21 @@ func (b *builder) element(n *html.Node) *Box {
 			b.outOfFlow(box, st)
 			return nil
 		}
+		return box
+	case "input", "textarea", "select":
+		box.Kind = kindFor(st.Display)
+		if b.formControl(n, box) {
+			return box
+		}
+		if st.ContentSet && len(st.Content) > 0 {
+			// Content replaces the children; the pseudo-elements still
+			// apply (the radio button's dot is a ::before).
+			b.pseudo(n, box, "before")
+			b.generated(box, st.Content, st)
+			b.pseudo(n, box, "after")
+			return box
+		}
+		b.children(n, box)
 		return box
 	case "a":
 		box.Href = attr(n, "href")
@@ -298,11 +318,7 @@ func kindFor(d css.Display) BoxKind {
 
 // children appends the ::before box, child boxes and the ::after box.
 func (b *builder) children(n *html.Node, box *Box) {
-	if ps := b.res.Pseudo(n, "before"); ps != nil && ps.Display != css.DisplayNone {
-		pb := &Box{Node: n, Style: ps, Pseudo: "before", Kind: pseudoKind(ps.Display)}
-		b.generated(pb, ps.Content, ps)
-		box.add(pb)
-	}
+	b.pseudo(n, box, "before")
 	if box.Style.Display == css.DisplayListItem {
 		marker := &Box{Node: n, Style: markerStyle(box.Style), Kind: InlineBox, Marker: true, Pseudo: "marker"}
 		if txt := markerText(box.Style.ListStyleType); txt != "" {
@@ -338,11 +354,36 @@ func (b *builder) children(n *html.Node, box *Box) {
 			box.add(&Box{Kind: TextBox, Text: []rune(c.Data), Style: box.Style, Node: c})
 		}
 	}
-	if ps := b.res.Pseudo(n, "after"); ps != nil && ps.Display != css.DisplayNone {
-		pb := &Box{Node: n, Style: ps, Pseudo: "after", Kind: pseudoKind(ps.Display)}
+	b.pseudo(n, box, "after")
+}
+
+// pseudo builds the ::before or ::after box of n, when it generates one.
+func (b *builder) pseudo(n *html.Node, box *Box, which string) {
+	if ps := b.res.Pseudo(n, which); ps != nil && ps.Display != css.DisplayNone {
+		pb := &Box{Node: n, Style: ps, Pseudo: which, Kind: pseudoKind(ps.Display)}
 		b.generated(pb, ps.Content, ps)
-		box.add(pb)
+		b.addPseudo(box, pb, ps)
 	}
+}
+
+// addPseudo attaches a ::before/::after box: in flow, or out of it when
+// it is absolutely positioned (the element itself is on the containing
+// block stack while its children are built).
+func (b *builder) addPseudo(box, pb *Box, ps *css.Style) {
+	if ps.Position == css.PositionAbsolute || ps.Position == css.PositionFixed {
+		pb.Kind = BlockBox
+		pb.Parent = box
+		cb := b.cbs[0]
+		if ps.Position == css.PositionAbsolute && len(b.cbs) > 0 && b.cbs[len(b.cbs)-1] == box {
+			cb = box
+		} else if ps.Position == css.PositionAbsolute && len(b.cbs) > 1 {
+			cb = b.cbs[len(b.cbs)-1]
+		}
+		pb.Fixed = ps.Position == css.PositionFixed
+		cb.Abs = append(cb.Abs, pb)
+		return
+	}
+	box.add(pb)
 }
 
 // pseudoKind picks the box kind of generated content: inline stays

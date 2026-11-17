@@ -354,18 +354,43 @@ func (d *Doc) face(st *css.Style) *text.Face {
 
 // lineHeight resolves the used line-height of a style.
 func (d *Doc) lineHeight(st *css.Style) float64 {
+	return lineHeightOf(d.fonts, d.lineHeight12, st)
+}
+
+// lineHeightOf is the used line-height of a style with the given fonts;
+// lh12 is the line-height-12 quirk (normal is 1.2 times the font size).
+func lineHeightOf(fonts *text.Fonts, lh12 bool, st *css.Style) float64 {
 	if st.LineHeight.K != css.Auto {
 		return st.LineHeightPt(0)
 	}
-	if d.lineHeight12 {
+	if lh12 {
 		return st.FontSize * 1.2
 	}
-	f := d.face(st)
+	f := fonts.Match(st.FontFamily, st.FontWeight, st.FontStyle)
 	if f == nil {
 		return st.FontSize * 1.2
 	}
 	m := f.Metrics(st.FontSize)
 	return m.Ascent + m.Descent + m.LineGap
+}
+
+// fontUnits measures a style's font for the ch and ex units: the advance
+// of "0" and the x-height at the font size (both measured on the
+// reference: a 10ch box is 5.56em wide in Liberation Sans, 5em in
+// Liberation Serif and 6em in Liberation Mono; 10ex is 5.28em and 4.59em
+// in the first two).
+func fontUnits(fonts *text.Fonts) css.FontMetrics {
+	return func(st *css.Style) (ch, ex float64) {
+		f := fonts.Match(st.FontFamily, st.FontWeight, st.FontStyle)
+		if f == nil {
+			return 0, 0
+		}
+		ch = st.FontSize * 0.5
+		if gid, ok := f.GID('0'); ok {
+			ch = f.Advance(gid) / f.Upem() * st.FontSize
+		}
+		return ch, f.Metrics(st.FontSize).XHeight
+	}
 }
 
 // strut returns ascent and descent of the inline box of a style, with the

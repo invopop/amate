@@ -132,3 +132,23 @@ func TestRenderCancelledMidway(t *testing.T) {
 		t.Errorf("render took %s after the deadline passed, want well under a second", took)
 	}
 }
+
+// TestRenderCharset checks that a document is decoded by its own charset
+// before parsing: a latin-1 body with a meta charset keeps its accents
+// (the menu sample), and valid UTF-8 without one is read as UTF-8.
+func TestRenderCharset(t *testing.T) {
+	for _, c := range []struct{ name, src string }{
+		{"latin-1", "<meta http-equiv=\"Content-Type\" content=\"text/html; charset=iso-8859-1\"><p>Cr\xe8me br\xfbl\xe9e</p>"},
+		{"utf-8", "<p>Crème brûlée</p>"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var dump bytes.Buffer
+			if _, err := merino.Render(context.Background(), []byte(c.src), merino.Options{Fetch: offline, CacheDir: t.TempDir(), Debug: &dump}); err != nil {
+				t.Fatal(err)
+			}
+			if s := dump.String(); !strings.Contains(s, "text Crème ") || !strings.Contains(s, "text brûlée ") {
+				t.Errorf("the accents were not decoded; the fragment dump has no %q", "Crème brûlée")
+			}
+		})
+	}
+}

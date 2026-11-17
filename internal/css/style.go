@@ -12,6 +12,10 @@ type Style struct {
 	PageName       string
 	PageGroupStart bool
 	Float          Float
+	// Inline says the display was inline-level before blockification (a
+	// floated or positioned span, inline-block or image): the reference
+	// places such a float on the line it is met on when it fits there.
+	Inline bool
 	// MarginOutside and MarginInside (`margin-outside`, `margin-inside`)
 	// replace the right or left margin depending on the page side the box
 	// lands on; the Set flags say they were given.

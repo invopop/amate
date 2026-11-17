@@ -130,3 +130,53 @@ func TestStyleSharing(t *testing.T) {
 		t.Error("elements under different parents must not share")
 	}
 }
+
+// TestFontUnitsHook checks that ch and ex come from the resolver's font
+// metrics when set, measured on the element's own font even when the
+// family is declared after the length, and are half the font size
+// without them.
+func TestFontUnitsHook(t *testing.T) {
+	parse := func() (*html.Node, *Stylesheet) {
+		doc, err := html.Parse(strings.NewReader(`<p id="a">x</p>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sh, err := Parse([]byte(`p { width: 10ch; height: 10ex; font-size: 12pt; font-family: Wide }`), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return doc, sh
+	}
+	find := func(doc *html.Node) *html.Node {
+		var out *html.Node
+		var walk func(n *html.Node)
+		walk = func(n *html.Node) {
+			if n.Type == html.ElementNode && n.Data == "p" {
+				out = n
+			}
+			for c := n.FirstChild; c != nil; c = c.NextSibling {
+				walk(c)
+			}
+		}
+		walk(doc)
+		return out
+	}
+	doc, sh := parse()
+	r := NewResolver(doc, sh)
+	r.Metrics = func(st *Style) (float64, float64) {
+		if len(st.FontFamily) > 0 && st.FontFamily[0] == "Wide" {
+			return st.FontSize * 0.7, st.FontSize * 0.45
+		}
+		return st.FontSize * 0.5, st.FontSize * 0.5
+	}
+	st := r.Style(find(doc))
+	near := func(a, b float64) bool { return a-b < 0.01 && b-a < 0.01 }
+	if w, h := st.Width.Resolve(0, 0), st.Height.Resolve(0, 0); !near(w, 84) || !near(h, 54) {
+		t.Errorf("with metrics: width %.1f height %.1f, want 84 (10ch at 0.7em) and 54 (10ex at 0.45em)", w, h)
+	}
+	doc, sh = parse()
+	st = NewResolver(doc, sh).Style(find(doc))
+	if w, h := st.Width.Resolve(0, 0), st.Height.Resolve(0, 0); !near(w, 60) || !near(h, 60) {
+		t.Errorf("without metrics: width %.1f height %.1f, want 60 and 60", w, h)
+	}
+}

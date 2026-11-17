@@ -49,6 +49,8 @@ func (d *Doc) checkCtx() {
 }
 
 func layoutDocStream(ctx context.Context, doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLoader, lang string, sink Sink) *Result {
+	res.Metrics = fontUnits(fonts)
+	units := controlUnits(fonts, res)
 	ps := res.Page()
 	targets := map[string]string{}
 	var (
@@ -60,7 +62,7 @@ func layoutDocStream(ctx context.Context, doc *html.Node, res *css.Resolver, fon
 	plan := newFloatPlan()
 	for pass := 0; pass < 6; pass++ {
 		plan.frozen = pass == 5
-		root, running := buildTree(doc, res, images, targets)
+		root, running := buildTree(doc, res, images, targets, units)
 		ids := assignCounters(root)
 		for _, rb := range running {
 			assignCounters(rb)
@@ -700,7 +702,7 @@ func (d *Doc) marginBoxContent(mst *css.Style) *Box {
 		}
 	}
 	if len(box.Children) == 0 {
-		b := &builder{res: d.res, running: map[string]*Box{}}
+		b := &builder{res: d.res, running: map[string]*Box{}, units: controlUnits(d.fonts, d.res)}
 		b.generated(box, mst.Content, box.Style)
 		if len(box.Children) == 0 {
 			return nil

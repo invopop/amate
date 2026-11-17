@@ -32,8 +32,11 @@ type item struct {
 	runs   []text.Run
 	prefix []float64 // prefix[i] = advance of runes[:i]
 	nowrap bool
-	// edges for open/close (margin+border+padding on that side)
-	edge float64
+	// edges for open/close (margin+border+padding on that side), and the
+	// box's edges resolved against the containing block (percentages
+	// included) for placing it on the line
+	edge  float64
+	edges edges
 	// leader marks a leader(pattern) item: it takes the width left on
 	// its line, filled with the pattern.
 	leader bool
@@ -108,10 +111,10 @@ func (d *Doc) flatten(b *Box, cbW, cbH float64, cbHKnown bool) *paragraph {
 					continue
 				}
 				e := resolveEdges(c.Style, cbW)
-				p.items = append(p.items, &item{kind: itemOpen, box: c, style: c.Style,
+				p.items = append(p.items, &item{kind: itemOpen, box: c, style: c.Style, edges: e,
 					edge: e.margin[css.Left] + e.border[css.Left] + e.padding[css.Left]})
 				walk(c)
-				p.items = append(p.items, &item{kind: itemClose, box: c, style: c.Style,
+				p.items = append(p.items, &item{kind: itemClose, box: c, style: c.Style, edges: e,
 					edge: e.margin[css.Right] + e.border[css.Right] + e.padding[css.Right]})
 			case AtomicInlineBox:
 				if c.Style.Float != css.FloatNone {
@@ -314,6 +317,9 @@ type line struct {
 	// align is the line's text-align with inside/outside resolved for
 	// its page.
 	align css.TextAlign
+	// below holds the inline-level floats met on the line that did not
+	// fit beside its content: they go under the line once it ends.
+	below []*readyFloat
 }
 
 // piece is an item slice placed on a line.
@@ -452,6 +458,10 @@ func (d *Doc) layoutInline(b *Box, x, y, width, cbH float64, cbHKnown bool, fl *
 			// except for a forced break with content after it, which
 			// leaves an empty line of the strut's height ("<br><br>").
 			if !forceLine {
+				for _, rf := range ln.below {
+					fl.put(rf, curY, x, width)
+				}
+				ln.below = nil
 				return
 			}
 			frag = &Fragment{IsLine: true, X: x + ln.left, Y: curY, W: ln.width, H: strutA + strutD, Baseline: strutA}
@@ -491,6 +501,9 @@ func (d *Doc) layoutInline(b *Box, x, y, width, cbH float64, cbHKnown bool, fl *
 		frags = append(frags, frag)
 		curY = frag.Y + frag.H
 		lastBaseline = frag.Y + frag.Baseline
+		for _, rf := range ln.below {
+			fl.put(rf, curY, x, width)
+		}
 		newLine()
 		// Re-open boxes on the new line with no start edge.
 		for range open {
@@ -527,15 +540,30 @@ func (d *Doc) layoutInline(b *Box, x, y, width, cbH float64, cbHKnown bool, fl *
 			addPiece(piece{it: it, w: it.edge})
 		case itemFloat:
 			if fl != nil {
-				if hasContent(ln) {
-					// A float after content on the line ends that line: the
-					// float goes below it and the inline content that
-					// follows starts a new line beside the float, even when
-					// both would have fit on the current line (measured
-					// against the reference renderer).
+				rf := fl.prepare(d, it.box, curY, x, width, pg)
+				switch {
+				case !hasContent(ln):
+					// Before any content: the float sits at the line's
+					// top with the text beside it.
+				case !it.box.Style.Inline:
+					// A block-level float after content on the line ends
+					// that line: the float goes below it and the inline
+					// content that follows starts a new line beside the
+					// float, even when both would have fit (measured: a
+					// div floated after text).
 					flushLine(false)
+				case room()-lineWidth() >= rf.outerW-0.01:
+					// An inline-level float (a floated span, image or
+					// inline-block) stays on its line when it fits beside
+					// the content so far, which a left float shifts right
+					// (measured).
+				default:
+					// Otherwise it goes under the line, and the content
+					// after it carries on along the line (measured).
+					ln.below = append(ln.below, rf)
+					continue
 				}
-				fl.place(d, it.box, curY, x, width, pg)
+				fl.put(rf, curY, x, width)
 				l, r := fl.available(curY, maxf(ln.ascent+ln.descent, 1), x, width)
 				ln.left, ln.width = l, r-l
 			}
@@ -635,6 +663,13 @@ func (d *Doc) layoutInline(b *Box, x, y, width, cbH float64, cbHKnown bool, fl *
 						flushLine(false)
 						continue
 					}
+				}
+				if measEnd == pos && segEnd > pos && it.style.WhiteSpace.Collapses() && !hasContent(ln) {
+					// Collapsible spaces at the start of a line are removed
+					// (CSS Text §4.1.3): the space before text that a
+					// block-level float moved to the next line.
+					pos = segEnd
+					continue
 				}
 				// Emit the segment as one piece per bidi run so lines can be
 				// reordered visually.
@@ -790,12 +825,13 @@ func (d *Doc) buildLine(b *Box, ln *line, strutA, strutD float64, last bool) *Fr
 		x     float64
 		first bool
 		shift float64
+		e     edges
 	}
 	var opens []openBox
 	var boxFrags []*Fragment
 	closeBox := func(ob openBox, endX float64, lastEdge bool) {
 		bf := &Fragment{Box: ob.box, X: ob.x, W: endX - ob.x, First: ob.first, Last: lastEdge}
-		e := resolveEdges(ob.box.Style, 0)
+		e := ob.e
 		f := d.face(ob.box.Style)
 		var fa, fd float64
 		if f != nil {
@@ -816,11 +852,11 @@ func (d *Doc) buildLine(b *Box, ln *line, strutA, strutD float64, last bool) *Fr
 		it := pc.it
 		switch it.kind {
 		case itemOpen:
-			e := resolveEdges(it.box.Style, 0)
-			opens = append(opens, openBox{box: it.box, x: pen + e.margin[css.Left], first: true, shift: infos[idx].shift})
+			e := it.edges
+			opens = append(opens, openBox{box: it.box, x: pen + e.margin[css.Left], first: true, shift: infos[idx].shift, e: e})
 			pen += pc.w
 		case itemClose:
-			e := resolveEdges(it.box.Style, 0)
+			e := it.edges
 			// find matching open
 			for k := len(opens) - 1; k >= 0; k-- {
 				if opens[k].box == it.box {
@@ -843,9 +879,8 @@ func (d *Doc) buildLine(b *Box, ln *line, strutA, strutD float64, last bool) *Fr
 			default:
 				top = baseline - shift - infos[idx].a + it.marginTop
 			}
-			e := resolveEdges(it.style, 0)
 			if af != nil {
-				shiftFragment(af, pen+e.margin[css.Left]-af.X, ln.y+top-af.Y)
+				shiftFragment(af, pen+it.edges.margin[css.Left]-af.X, ln.y+top-af.Y)
 				frag.Children = append(frag.Children, af)
 			}
 			pen += pc.w

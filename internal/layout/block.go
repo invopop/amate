@@ -313,6 +313,20 @@ func (f *floatCtx) bottom() float64 {
 
 // place lays out a float and positions it at or below y.
 func (f *floatCtx) place(d *Doc, b *Box, y, cbX, cbW float64, pg *pager) {
+	f.put(f.prepare(d, b, y, cbX, cbW, pg), y, cbX, cbW)
+}
+
+// readyFloat is a float laid out and measured, waiting for its position.
+type readyFloat struct {
+	frag           *Fragment
+	e              edges
+	outerW, outerH float64
+	right          bool
+}
+
+// prepare lays a float out for a containing block, measuring its margin
+// box; y says which page it is on.
+func (f *floatCtx) prepare(d *Doc, b *Box, y, cbX, cbW float64, pg *pager) *readyFloat {
 	P := &margins{}
 	if pg.active() {
 		d.lastLeft = leftPageAt(pg, y)
@@ -320,14 +334,21 @@ func (f *floatCtx) place(d *Doc, b *Box, y, cbX, cbW float64, pg *pager) {
 	right := floatsRight(b.Style, d.lastLeft)
 	frag := d.layoutBlockBox(b, cbX, y, cbW, 0, false, nil, nil, P, layoutOpts{forceW: -1, forceH: -1, shrink: true, avail: cbW})
 	e := resolveEdges(sideStyle(b.Style, d.lastLeft), cbW)
-	outerW := frag.W + e.margin[css.Left] + e.margin[css.Right]
-	outerH := frag.H + e.margin[css.Top] + e.margin[css.Bottom]
+	return &readyFloat{frag: frag, e: e, right: right,
+		outerW: frag.W + e.margin[css.Left] + e.margin[css.Right],
+		outerH: frag.H + e.margin[css.Top] + e.margin[css.Bottom]}
+}
+
+// put positions a prepared float at the highest place from y where it
+// fits beside the floats before it.
+func (f *floatCtx) put(rf *readyFloat, y, cbX, cbW float64) {
+	frag, e, outerW, outerH := rf.frag, rf.e, rf.outerW, rf.outerH
 	fy := y
 	var fx float64
 	for i := 0; i < 50; i++ {
 		l, r := f.available(fy, maxf(outerH, 0.01), cbX, cbW)
 		if r-l >= outerW-0.01 || l == cbX && r == cbX+cbW {
-			if right {
+			if rf.right {
 				fx = r - outerW
 			} else {
 				fx = l
@@ -349,7 +370,7 @@ func (f *floatCtx) place(d *Doc, b *Box, y, cbX, cbW float64, pg *pager) {
 	}
 	shiftFragment(frag, fx+e.margin[css.Left]-frag.X, fy+e.margin[css.Top]-frag.Y)
 	frag.OutOfFlow = true
-	f.rects = append(f.rects, floatRect{x: fx, y: fy, w: outerW, h: outerH, left: !right})
+	f.rects = append(f.rects, floatRect{x: fx, y: fy, w: outerW, h: outerH, left: !rf.right})
 	f.frags = append(f.frags, frag)
 }
 
@@ -477,6 +498,10 @@ func (d *Doc) placeAbs(ab *Box, x, y, w, h float64) *Fragment {
 	if left && right && st.Width.IsAuto() {
 		opts.shrink = false
 		opts.forceW = maxf(w-st.Left.Resolve(w, 0)-st.Right.Resolve(w, 0)-ae.horizontal(), 0)
+	}
+	if !st.Top.IsAuto() && !st.Bottom.IsAuto() && st.Height.IsAuto() {
+		// Top and bottom both set: they decide the height (CSS 2.1 §10.6.4).
+		opts.forceH = maxf(h-st.Top.Resolve(h, 0)-st.Bottom.Resolve(h, 0)-ae.vertical(), 0)
 	}
 	frag := d.layoutBlockBox(ab, x, y, w, h, true, nil, nil, &margins{}, opts)
 	fx := x + ae.margin[css.Left]
@@ -1023,6 +1048,7 @@ func (d *Doc) replacedSize(b *Box, cbW float64, cbHKnown bool, cbH float64) (flo
 func (d *Doc) measureAtomic(it *item, cbW, cbH float64, cbHKnown bool) {
 	b := it.box
 	e := resolveEdges(b.Style, maxf(cbW, 0))
+	it.edges = e
 	it.marginTop, it.marginBottom = e.margin[css.Top], e.margin[css.Bottom]
 	if b.Image != nil {
 		w, h := d.replacedSize(b, cbW, cbHKnown, cbH)
@@ -1042,7 +1068,9 @@ func (d *Doc) measureAtomic(it *item, cbW, cbH float64, cbHKnown bool) {
 	it.frag = frag
 	it.w = frag.W + e.margin[css.Left] + e.margin[css.Right]
 	it.h = frag.H
-	if bl, ok := lastBaseline(frag); ok && b.Style.Overflow == css.OverflowVisible {
+	// The baseline is the last line's whatever the overflow (measured: the
+	// reference aligns an overflow: hidden inline-block on its last line).
+	if bl, ok := atomicBaseline(b, frag); ok {
 		it.base = bl
 	} else {
 		it.base = it.h + e.margin[css.Bottom]
@@ -1051,6 +1079,37 @@ func (d *Doc) measureAtomic(it *item, cbW, cbH float64, cbHKnown bool) {
 
 // lastBaseline finds the baseline of the last line in a fragment tree,
 // relative to the fragment's top.
+// atomicBaseline is an inline-block's baseline: its last line's, or its
+// first line's for a box that aligns like an inline table (a list box).
+func atomicBaseline(b *Box, f *Fragment) (float64, bool) {
+	if b.BaselineFirst {
+		return firstBaseline(f)
+	}
+	return lastBaseline(f)
+}
+
+// firstBaseline is the baseline of the first line box inside f.
+func firstBaseline(f *Fragment) (float64, bool) {
+	var found float64
+	ok := false
+	var walk func(fr *Fragment)
+	walk = func(fr *Fragment) {
+		if ok {
+			return
+		}
+		if fr.IsLine {
+			found = fr.Y + fr.Baseline - f.Y
+			ok = true
+			return
+		}
+		for _, c := range fr.Children {
+			walk(c)
+		}
+	}
+	walk(f)
+	return found, ok
+}
+
 func lastBaseline(f *Fragment) (float64, bool) {
 	var found float64
 	ok := false

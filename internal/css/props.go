@@ -14,6 +14,29 @@ type ctx struct {
 	// font and font-size again for their other longhands without moving
 	// the size that em lengths resolve against.
 	sizeFixed bool
+	// cur is the style being computed, with its font properties final,
+	// and metrics measures its font for the ch and ex units (cached in
+	// units once asked for).
+	cur     *Style
+	metrics FontMetrics
+	units   [2]float64
+	unitsOK bool
+}
+
+// fontUnit is the size of 1ch (i = 0) or 1ex (i = 1) in points: measured
+// on the element's font when the resolver has the fonts, else half the
+// font size.
+func (c *ctx) fontUnit(i int) float64 {
+	if !c.unitsOK {
+		c.unitsOK = true
+		c.units = [2]float64{c.fontSize * 0.5, c.fontSize * 0.5}
+		if c.metrics != nil && c.cur != nil {
+			if ch, ex := c.metrics(c.cur); ch > 0 && ex > 0 {
+				c.units = [2]float64{ch, ex}
+			}
+		}
+	}
+	return c.units[i]
 }
 
 // length converts one token to a Value. pct allows percentages; autoWords
@@ -36,9 +59,9 @@ func (c *ctx) length(t Token, pct bool, autoWords ...string) (Value, bool) {
 		case "rem":
 			return Pt(t.Num * c.rootFontSize), true
 		case "ex":
-			return Pt(t.Num * c.fontSize * 0.5), true
+			return Pt(t.Num * c.fontUnit(1)), true
 		case "ch":
-			return Pt(t.Num * c.fontSize * 0.5), true
+			return Pt(t.Num * c.fontUnit(0)), true
 		case "lh":
 			return Pt(t.Num * c.fontSize * 1.2), true
 		case "vw", "vh", "vmin", "vmax":

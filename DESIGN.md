@@ -10,6 +10,7 @@ PDF/A-3 with embedded files.
 
 ```
 HTML bytes
+  → charset    decoded by its BOM or meta charset (valid UTF-8 as is, windows-1252 otherwise)
   → dom        golang.org/x/net/html tree
   → css        parse <style>, cascade, computed Style per element (+ ::before/::after, @page, @font-face)
   → text       fonts (woff2/ttf, variable instances, fallback), shaping, break opportunities
@@ -131,12 +132,19 @@ production renderer image and is mirrored in the code noted.
 - The reference drops a `ul`'s top margin when its items are all empty
   (mirrored, see the list rule below; seen in a note generated from
   Markdown).
-- **A float after content on a line ends the line.** The float is placed
-  below the line and the inline content that follows starts a new line
-  beside it, even when both would have fit; a float before any content
+- **Where a float met after content on a line goes depends on what it
+  was.** A block-level float (a `div`) ends the line: it is placed below
+  it and the inline content that follows starts a new line beside it,
+  without the space before it, even when both would have fit. An
+  inline-level float (a floated `span`, inline-block or image) stays on
+  the line when it fits beside the content so far, which a left float
+  shifts right; when it does not fit it goes under the line and the
+  content after it carries on along the line. A float before any content
   sits at the line's top with the text beside it (`layoutInline`,
-  `itemFloat`). This is where the footer logo (`float: left;
-  margin-top: -7mm` after the "Powered by" text) gets its position.
+  `itemFloat`; `Style.Inline` remembers the display before
+  blockification). This is where the footer logo (a `div` with `float:
+  left; margin-top: -7mm` after the "Powered by" text) gets its position,
+  and where the menu sample's floated price inputs stay on their line.
 - **Floats do not extend a running element's auto height.** They overflow
   the page margin box instead (`layoutBlockContainer`, the
   `PositionRunning` exception); other formatting-context roots grow to
@@ -317,6 +325,41 @@ reference PDF:
   with one, two and whitespace-only items and with an explicit margin;
   an item with text keeps it; the bottom margin stays). One production
   invoice depends on it (`emptyList`).
+- **Form controls are drawn, not fillable**: the reference's own output
+  for its form samples carries no PDF fields; its user agent stylesheet
+  draws inputs, buttons, check boxes, radio buttons, text areas and
+  selects as styled inline-blocks whose content comes from attributes.
+  merino's stylesheet has the same rules, and `formControl` supplies what
+  the attributes decide: the value text, `size`/`cols`/`rows` as widths
+  and heights in `ch` and `lh`, the selected option of a drop-down, and
+  the rows of a list box, which aligns on its first row as the inline
+  table it is in the reference (measured: the probe's controls land on
+  the reference's positions to the point).
+- **`ch` and `ex` are measured on the element's font**: 1ch is the
+  advance of "0" (0.556em in Liberation Sans, 0.5em in Liberation Serif,
+  0.6em in Liberation Mono) and 1ex the x-height (0.528em and 0.459em in
+  the first two), so a `size="20"` input is wider in a sans face than in
+  a serif one, as measured. Layout gives the resolver the fonts
+  (`Resolver.Metrics`), and the cascade settles the font properties
+  before the other lengths so a family declared after a `ch` length
+  still counts.
+- **A drop-down is its text and an arrow between the borders**: the
+  shown option, a space and U+25BC in the element's font, with no
+  padding (measured: 1pt of padding or a different arrow moves the text
+  after it); a list box has no padding either. An unchecked check box
+  or radio button holds a space that forms no line, so it aligns on its
+  bottom edge (measured: the text after it sits on the box's bottom).
+- **Percentage margins on inline-level boxes resolve against the
+  containing block** (CSS 2.1 §8.3; measured on the menu sample, whose
+  heading inputs sit at `margin-left: 35%`).
+- **`noscript` content shows without scripting**, as in a browser with
+  scripts off (measured: the fruit stand form's "requires JavaScript"
+  line). The document is then parsed with scripting disabled, so the
+  content is elements, and `Resolver.NoScript` lets them display; with
+  scripting the content is text and stays hidden.
+- **An inline-block aligns on its last line's baseline whatever its
+  overflow** (measured; CSS 2.1 would use the bottom edge under
+  `overflow: hidden`), and on its bottom edge only when it has no line.
 - **A margin box without area draws nothing**: a page with `margin: 0`
   shows no running header even when `@top-left` has content (measured;
   the cover of the CSS book sample and the blank page after it).

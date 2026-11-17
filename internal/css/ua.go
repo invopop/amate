@@ -56,7 +56,19 @@ sub, sup { font-size: 0.83em; }
 br { display: inline; }
 a[href] { text-decoration: underline; }
 center { text-align: center; }
-input, textarea, select, button { display: inline-block; }
+form, fieldset { display: block; }
+input, select, textarea { background: white; }
+input:disabled, select:disabled, textarea:disabled { color: #6D6D6D; background: #F0F0F0; }
+input { display: inline-block; white-space: pre; overflow: hidden; padding: 0 1pt; border: 1px solid gray; }
+textarea { display: inline-block; border: 1px solid gray; white-space: pre-wrap; overflow: hidden; padding: 0 1pt; }
+select { display: inline-block; border: 1px solid gray; padding: 0; overflow: hidden; }
+button, input[type="button" i], input[type="reset" i], input[type="submit" i] { display: inline-block; padding: 0.2em 0.5em; min-height: 1.2em; color: black; background: #D8D8D8; border: 1px outset gray; white-space: pre; overflow: visible; }
+input[type="checkbox" i], input[type="radio" i] { content: " "; display: inline-block; text-align: center; min-width: 1em; height: 1em; padding: 0; border: 1px solid gray; overflow: visible; white-space: normal; }
+input[type="checkbox" i][checked] { content: "\2713"; }
+input[type="radio" i] { border-radius: 0.5em; position: relative; }
+input[type="radio" i][checked]::before { content: " "; border-radius: 0.5em; background: black; position: absolute; top: 0.2em; right: 0.2em; bottom: 0.2em; left: 0.2em; }
+input[type="image" i] { content: attr(src, url); display: inline-block; background: none; padding: 0; border: none; }
+input[type="hidden" i] { display: none; }
 [dir="rtl"] { direction: rtl; }
 [dir="ltr"] { direction: ltr; }
 bdi, [dir] { unicode-bidi: isolate; }

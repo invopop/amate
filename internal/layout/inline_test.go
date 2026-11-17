@@ -140,3 +140,52 @@ func TestNoBreakAtInlineBoundary(t *testing.T) {
 		t.Errorf("end at y=%.1f, want the next line (%.1f)", e.Y, a.Y+24)
 	}
 }
+
+// TestFloatOnLine pins where a float met after content on a line goes
+// (measured): an inline-level float (a floated span) stays on the line
+// when it fits beside the content so far, shifting it right; a
+// block-level float (a div) goes under the line and the content after it
+// starts the next line beside the float, without the space before it; an
+// inline-level float too wide for what is left of the line goes under it
+// while the content after it carries on along the line.
+func TestFloatOnLine(t *testing.T) {
+	r := layoutHTML(t, `<style>body{margin:0;width:300pt;font-family:"Liberation Sans";font-size:10pt;line-height:12pt} div{margin:0}</style>`+
+		`<div>textA <span id="fa" style="float:left;width:30pt">f</span> afterA</div>`+
+		`<div style="margin-top:20pt">textB <div id="fb" style="float:left;width:30pt;height:12pt">f</div> afterB</div>`+
+		`<div style="margin-top:40pt">textC <span id="fc" style="float:right;width:280pt">f</span> afterC</div>`)
+	word := func(w string) *Fragment {
+		f := findFrag(r, func(f *Fragment) bool { return f.Text != nil && strings.TrimSpace(string(f.Text.Runes)) == w })
+		if f == nil {
+			t.Fatalf("no text for %q", w)
+		}
+		return f
+	}
+	fa, ta, aa := byID(t, r, "fa"), word("textA"), word("afterA")
+	if !near(fa.X, 0) || !near(fa.Y, 0) || !near(ta.X, 30) || !near(aa.Y, 0) {
+		t.Errorf("inline-level float at (%.1f, %.1f), textA at x=%.1f, afterA at y=%.1f; want the float at (0, 0) on the line, the text shifted to 30 and afterA on the line", fa.X, fa.Y, ta.X, aa.Y)
+	}
+	fb, tb, ab := byID(t, r, "fb"), word("textB"), word("afterB")
+	if !near(tb.X, 0) || !near(fb.Y, tb.Y+12) || !near(fb.X, 0) || !near(ab.Y, tb.Y+12) || !near(ab.X, 30) {
+		t.Errorf("block-level float at (%.1f, %.1f), textB at (%.1f, %.1f), afterB at (%.1f, %.1f); want the float under the line at (0, %.1f) and afterB beside it at (30, %.1f)", fb.X, fb.Y, tb.X, tb.Y, ab.X, ab.Y, tb.Y+12, tb.Y+12)
+	}
+	fc, tc, ac := byID(t, r, "fc"), word("textC"), word("afterC")
+	if !near(fc.Y, tc.Y+12) || !near(fc.X, 20) || !near(ac.Y, tc.Y) || !near(ac.X, 26.12) {
+		t.Errorf("wide inline-level float at (%.1f, %.1f), afterC at (%.1f, %.1f); want the float under the line at (20, %.1f) and afterC on the line after textC", fc.X, fc.Y, ac.X, ac.Y, tc.Y+12)
+	}
+}
+
+// TestInlinePercentMargins checks that percentage margins on inline-level
+// boxes resolve against the containing block: an inline-block with
+// margin-left: 35% in a 400pt block starts at 140pt, and an inline box
+// with margin-left: 10% at 40pt (measured: the menu sample's inputs).
+func TestInlinePercentMargins(t *testing.T) {
+	r := layoutHTML(t, `<style>body{margin:0;font-family:"Liberation Sans";font-size:10pt} div{width:400pt}</style>`+
+		`<div><span id="i" style="display:inline-block;margin-left:35%">x</span></div>`+
+		`<div><span id="j" style="margin-left:10%">y</span></div>`)
+	if i := byID(t, r, "i"); !near(i.X, 140) {
+		t.Errorf("inline-block with margin-left: 35%% at x=%.1f, want 140", i.X)
+	}
+	if j := byID(t, r, "j"); !near(j.X, 40) {
+		t.Errorf("inline box with margin-left: 10%% at x=%.1f, want 40", j.X)
+	}
+}

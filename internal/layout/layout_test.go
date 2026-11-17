@@ -184,3 +184,22 @@ func pngDataURL(w, h int) string {
 	}
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
 }
+
+// TestFontUnits pins the ch and ex units to the font (measured on the
+// reference): 1ch is the advance of "0" (0.556em in Liberation Sans,
+// 0.5em in Liberation Serif, 0.6em in Liberation Mono) and 1ex the
+// x-height (0.528em in Liberation Sans, 0.459em in Liberation Serif).
+func TestFontUnits(t *testing.T) {
+	r := layoutHTML(t, `<style>body{margin:0;font-size:10pt} div{height:1pt}</style>`+
+		`<div id="cs" style="width:10ch;font-family:'Liberation Sans'"></div>`+
+		`<div id="cf" style="width:10ch;font-family:'Liberation Serif'"></div>`+
+		`<div id="cm" style="width:10ch;font-family:'Liberation Mono'"></div>`+
+		`<div id="xs" style="width:10ex;font-family:'Liberation Sans'"></div>`+
+		`<div id="xf" style="width:10ex;font-family:'Liberation Serif'"></div>`+
+		`<div id="late" style="width:10ch;font-family:'Liberation Mono';font-size:20pt"></div>`)
+	for id, w := range map[string]float64{"cs": 55.6, "cf": 50, "cm": 60, "xs": 52.8, "xf": 45.9, "late": 120} {
+		if f := byID(t, r, id); f.W-w > 0.1 || w-f.W > 0.1 {
+			t.Errorf("#%s w=%.2f, want %.1f", id, f.W, w)
+		}
+	}
+}

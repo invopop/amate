@@ -58,14 +58,22 @@ type pseudoKey struct {
 	pseudo string
 }
 
+// FontMetrics reports the width of "0" and the x-height of a style's font
+// at its size, the ch and ex units (CSS Values §6.1.1). Layout sets it on
+// the resolver once it has the fonts; without it both are half the font
+// size.
+type FontMetrics func(st *Style) (ch, ex float64)
+
 // Resolver computes styles for the elements of one document.
 type Resolver struct {
-	root   *html.Node
-	rules  []matchRule
-	pages  []PageRule
-	faces  []FontFace
-	cache  map[*html.Node]*Style
-	pcache map[pseudoKey]*Style
+	// Metrics resolves the ch and ex units when set.
+	Metrics FontMetrics
+	root    *html.Node
+	rules   []matchRule
+	pages   []PageRule
+	faces   []FontFace
+	cache   map[*html.Node]*Style
+	pcache  map[pseudoKey]*Style
 	// shared maps a sharing key (parent style, tag, attributes, matched
 	// declarations) to the style computed for it, so elements that would
 	// compute the same style share one (a long table's cells).
@@ -91,6 +99,15 @@ func NewResolver(root *html.Node, sheets ...*Stylesheet) *Resolver {
 		}
 	}
 	return r
+}
+
+// NoScript says the document is laid out without scripting: the content
+// of noscript elements shows, as it does in the reference without
+// scripting (the document must then be parsed with scripting disabled,
+// so that content is elements rather than text).
+func (r *Resolver) NoScript() {
+	sh, _ := Parse([]byte("noscript { display: inline; }"), nil)
+	r.add(sh, originUA)
 }
 
 // AddSheet appends another author stylesheet (e.g. fetched @import or
@@ -268,17 +285,20 @@ func (r *Resolver) compute(parent *Style, decls []declRef, n *html.Node, isRoot 
 	} else {
 		c.rootFontSize = r.rootFontSize()
 	}
-	// font-size first, so that em in other properties resolves against the
-	// element's own size; the font shorthand is applied again below, in
-	// cascade order, so that a user agent longhand (h1 { font-weight: bold })
-	// does not override an author shorthand that comes after it.
+	// The font properties first, so that em, ch and ex in other properties
+	// resolve against the element's own font; the font shorthand is applied
+	// again below, in cascade order, so that a user agent longhand (h1 {
+	// font-weight: bold }) does not override an author shorthand that comes
+	// after it.
 	for _, d := range decls {
-		if d.d.Name == "font-size" || d.d.Name == "font" {
+		switch d.d.Name {
+		case "font-size", "font", "font-family", "font-weight", "font-style", "font-stretch":
 			c.apply(st, d.d.Name, substitute(d.d.Value, st.Custom, 0))
 		}
 	}
 	c.fontSize = st.FontSize
 	c.sizeFixed = true
+	c.cur, c.metrics = st, r.Metrics
 	if isRoot {
 		c.rootFontSize = st.FontSize
 	}
@@ -292,6 +312,7 @@ func (r *Resolver) compute(parent *Style, decls []declRef, n *html.Node, isRoot 
 	// Blockification.
 	if st.Display != DisplayNone {
 		if isRoot || st.Float != FloatNone || st.Position == PositionAbsolute || st.Position == PositionFixed || st.Position == PositionRunning {
+			st.Inline = st.IsInlineLevel()
 			st.Display = blockify(st.Display)
 		}
 	}
@@ -532,7 +553,7 @@ func (r *Resolver) PageFor(sel PageSelector) *PageStyle {
 	st := r.compute(rootStyle, decls, nil, false)
 	st.Display = DisplayBlock
 	ps.Style = st
-	c := &ctx{parent: rootStyle, fontSize: st.FontSize, rootFontSize: rootStyle.FontSize, parentFont: rootStyle.FontSize}
+	c := &ctx{parent: rootStyle, fontSize: st.FontSize, rootFontSize: rootStyle.FontSize, parentFont: rootStyle.FontSize, cur: st, metrics: r.Metrics}
 	// Page margins default to 1in-ish in browsers; the reference renderer uses 54pt. The
 	// templates always set them.
 	ps.Margin = [4]float64{54, 54, 54, 54}

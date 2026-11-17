@@ -396,7 +396,7 @@ func (pt *Painter) background(f *layout.Fragment) {
 	x, w := f.X, f.W
 	// Continued inline boxes draw no start/end edges but keep the background.
 	if st.Background.Visible() {
-		pt.page.FillRoundedRect(x, f.Y, w, f.H, st.Radius, col(st.Background))
+		pt.page.FillRoundedRect(x, f.Y, w, f.H, clampRadius(st.Radius, w, f.H), col(st.Background))
 	}
 	// The image paints over the colour, with or without one.
 	if img := f.Box.BgImage; img != nil && !img.Missing {
@@ -776,4 +776,16 @@ func (pt *Painter) link(f *layout.Fragment) {
 		}
 	}
 	pt.page.Link(x, y, f.W, f.H, href)
+}
+
+// clampRadius keeps corner radii within half the box, as CSS scales
+// overlapping radii down (a 0.5em radius on a 1em radio button is a circle).
+func clampRadius(r [4]float64, w, h float64) [4]float64 {
+	m := math.Min(w, h) / 2
+	for i := range r {
+		if r[i] > m {
+			r[i] = m
+		}
+	}
+	return r
 }
