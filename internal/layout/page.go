@@ -712,7 +712,7 @@ func (d *Doc) marginBoxContent(mst *css.Style) *Box {
 	return box
 }
 
-// layoutOverlay lays out the @prince-overlay content centred on the page.
+// layoutOverlay lays out the @overlay content centred on the page.
 func (d *Doc) layoutOverlay(ps *css.PageStyle) []*Fragment {
 	ost := ps.Overlay
 	if ost == nil {

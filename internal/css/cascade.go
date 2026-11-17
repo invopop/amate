@@ -83,7 +83,7 @@ type Resolver struct {
 	quirks    map[string]bool
 }
 
-// Quirk reports whether a stylesheet asked for a `@prince-quirks` name
+// Quirk reports whether a stylesheet asked for a `@quirks` name
 // ("line-height-12": normal line height is 1.2 times the font size).
 func (r *Resolver) Quirk(name string) bool { return r.quirks[name] }
 
@@ -559,7 +559,7 @@ func (r *Resolver) PageFor(sel PageSelector) *PageStyle {
 	ps.Margin = [4]float64{54, 54, 54, 54}
 	ps.Bleed = -1
 	for _, d := range decls {
-		switch d.d.Name {
+		switch stripVendor(d.d.Name) {
 		case "marks":
 			ps.MarksCrop, ps.MarksCross = false, false
 			for _, tk := range d.d.Value {
@@ -570,7 +570,7 @@ func (r *Resolver) PageFor(sel PageSelector) *PageStyle {
 					ps.MarksCross = true
 				}
 			}
-		case "bleed", "prince-bleed", "-prince-bleed":
+		case "bleed":
 			if len(d.d.Value) > 0 {
 				if d.d.Value[0].Is("auto") {
 					ps.Bleed = -1
@@ -578,7 +578,7 @@ func (r *Resolver) PageFor(sel PageSelector) *PageStyle {
 					ps.Bleed = val.Resolve(0, 0)
 				}
 			}
-		case "prince-mark-length", "-prince-mark-length", "prince-mark-offset", "-prince-mark-offset":
+		case "mark-length", "mark-offset":
 			if len(d.d.Value) > 0 {
 				if val, ok := c.length(d.d.Value[0], false); ok {
 					if strings.HasSuffix(d.d.Name, "length") {

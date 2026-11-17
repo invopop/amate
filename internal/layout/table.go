@@ -334,7 +334,6 @@ func (d *Doc) columnWidths(t *Box, g *tableGrid, cbW float64, tableContentW floa
 	if !haveWidth {
 		W = total
 	}
-	tableDebug(cols, W)
 	return cols, W
 }
 

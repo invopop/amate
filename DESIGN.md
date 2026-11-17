@@ -1,10 +1,16 @@
 # merino — design notes
 
 A paged HTML+CSS renderer in Go that produces the PDFs pdf.go sends to
-customers today. Scope is what gobl.html's templates use (see
-`pdf-eval/FEATURES.md`): flexbox, tables, floats, inline text with a few
-fonts, SVG images, `@page` with a running footer and page counters,
-PDF/A-3 with embedded files.
+customers today. Scope is what gobl.html's templates use: flexbox,
+tables, floats, inline text with a few fonts, SVG images, `@page` with a
+running footer and page counters, PDF/A-3 with embedded files.
+
+The templates write some paged-media properties, values and at-rules
+with the vendor prefix of the renderer they were written for;
+`css.stripVendor` removes it once, so the names read unprefixed here and
+in the code, and the unprefixed forms are accepted too. The two
+scripting API names the multipage template calls live in
+`internal/script/api.go`.
 
 ## Pipeline
 
@@ -84,9 +90,9 @@ holds every page's content stream until it writes the file.
 ## Paged-media extensions we reproduce
 
 - `position: running(name)` + `@page { @bottom-center { content: element(name) } }`
-- `@prince-overlay { content: element(watermark) }`
+- `@overlay { content: element(watermark) }`
 - `counter(page)`, `counter(pages)` in `content`, resolved after pagination
-- `float: top | bottom` page floats, `-prince-float-defer-page`
+- `float: top | bottom` page floats, `float-defer-page`
 - Default `orphans`/`widows` of 2, table header repetition on page breaks
 
 ## Reference behaviours measured
@@ -257,7 +263,7 @@ reference PDF:
 
 - **Page selectors and named pages** (`css.PageFor`, `layout.pageSeq`):
   `@page :first`, `:left`, `:right`, `:blank`, `@page name` and
-  `name:first`, the `page` property (inherited) and `prince-page-group:
+  `name:first`, the `page` property (inherited) and `page-group:
   start`, which makes a group's first page match `:first`. Pages are
   materialised in order as layout reaches them, each with its own size,
   margins and margin boxes, so the flow strip is cut at per-page content
@@ -364,7 +370,7 @@ reference PDF:
   shows no running header even when `@top-left` has content (measured;
   the cover of the CSS book sample and the blank page after it).
 - **`:first` matches the document's first page only**: a named page
-  group started with `prince-page-group: start` does not make its first
+  group started with `page-group: start` does not make its first
   page match `name:first` (measured in nine configurations; the thesis
   sample's `@page body:first` never applies). The group start still
   forces the break.
@@ -408,7 +414,7 @@ reference PDF:
 - Margin box shorthands `@top`, `@bottom`, `@left`, `@right`.
 
 - **Footnotes** (`internal/layout/footnote.go`): `float: footnote` (and
-  the older `position: footnote` / `display: prince-footnote`) turns the
+  the older `position: footnote`) turns the
   element into a call in the text (`::footnote-call`) and a body opened
   by `::footnote-marker` in the page's footnote area, styled by
   `@footnotes`; the area grows from the page bottom as lines with calls
@@ -432,10 +438,10 @@ reference PDF:
   nested inside an ancestor's, so `counters(section, ".")` numbers nested
   sections "3.1"; `counter-reset: none` and `counter-increment: none`
   clear.
-- `@prince-quirks line-height-12`: normal line height is 1.2 times the
-  font size; `image-resolution` (and the vendor-prefixed form) sizes a
-  raster image at the given dpi; `prince-text-replace` swaps characters
-  in an element's text; `cmyk()` colours convert to RGB.
+- `@quirks line-height-12`: normal line height is 1.2 times the font
+  size; `image-resolution` sizes a raster image at the given dpi;
+  `text-replace` swaps characters in an element's text; `cmyk()` colours
+  convert to RGB.
 
 - **Printer's marks** (`paint.marks`): `@page { marks: crop cross;
   bleed: … }` grows the media box by the bleed (6pt by default) plus
@@ -443,11 +449,10 @@ reference PDF:
   trim and bleed boxes, and draws the marks: crop marks are 24pt lines
   starting a bleed's width out from each corner, cross marks a 60pt
   line, a 24pt line and a 6pt circle centred 18pt out from each side,
-  0.1pt wide; `prince-mark-length` and `prince-mark-offset` override.
+  0.1pt wide; `mark-length` and `mark-offset` override.
   The page background covers the bleed.
 
-- **Static named flows**: `flow: static(name [, policy])` (and the
-  vendor-prefixed form) takes an element out of the flow and `content:
+- **Static named flows**: `flow: static(name [, policy])` takes an element out of the flow and `content:
   flow(name [, policy])` places it in a margin box, exactly as
   `position: running(name)` and `element(name)` do; the magazine page
   and the blue-sky poster use nothing else of named flows.
@@ -455,9 +460,8 @@ reference PDF:
   `rotate`, `scale`, `translate` and `matrix` paints a block-level or
   replaced box and its subtree under the transform about
   `transform-origin` (50% 50% by default); layout is unaffected, as CSS
-  Transforms says. `prince-bleed` is `bleed`;
-  `prince-background-image-resolution` sizes a background image at the
-  given dpi.
+  Transforms says. `background-image-resolution` sizes a background
+  image at the given dpi.
 - A `::before` or `::after` with `display: table-cell` is a cell in its
   element's row, so a heading laid out as a table row gets its number
   in the first cell. **A word wider than its line is not broken** unless
@@ -489,7 +493,7 @@ reference PDF:
 
 Not implemented from those samples: continuous named flows
 (`flow-into`/`flow()` that pour across pages), MathML, the fonts built
-into the reference binary, `prince-script()`, a column count that
+into the reference binary, script-defined content functions, a column count that
 follows each page's width (`columns: 25em` on a landscape first page
 followed by portrait pages), grid items whose content breaks across
 pages, column-flow auto-placement and subgrids.
@@ -517,14 +521,14 @@ in Go, the way the reference does (`internal/script`): the scripts
 execute once against a small DOM (`document`, `getElementById`,
 `querySelector(All)`, `getElementsByTagName`, `cloneNode`, `insertBefore`,
 `appendChild`, `removeChild`, attributes, `style.x`, `dataset`,
-`textContent`, `innerHTML`) and the functions they pass to
-`Prince.registerPostLayoutFunc` run after each layout, with
-`element.getPrinceBoxes()` reporting the page number and page-relative
-rectangle of each fragment of the element. The document is laid out
+`textContent`, `innerHTML`) and the functions they pass to the
+post-layout hook run after each layout, with the element box query
+reporting the page number and page-relative rectangle of each fragment
+of the element (both names in `internal/script/api.go`). The document is laid out
 again after every round that changed the DOM or registered more
 functions, at most ten rounds. gobl.html's multipage template uses this
 to insert "Carried forward" / "Brought forward" blocks: clones of
-templates placed with `-prince-float-defer-page: n`, which deferred page
+templates placed with `float-defer-page: n`, which deferred page
 floats honour (the block goes to the top or bottom of page n and the
 flow keeps clear of it). Page floats are pinned to their page and painted
 unclipped, so a footer may hang into the bottom margin as the reference
@@ -556,12 +560,10 @@ remote font stylesheet's relative font files are found.
 
 ## Evaluation
 
-The harness lives in `~/workspace/invopop/pdf-eval` (local only). Run
-
-```
-GOTOOLCHAIN=go1.26.2 bin/pdfeval run -candidate cmd:merino=$HOME/workspace/invopop/merino/bin/merino -corpus corpus/examples
-```
-
-and open the report. The difference between two versions of the production
-renderer is the bar: p95 drift ≤ 3 pt,
-≤ 10% of words moved more than 2 pt, ink difference ≤ 25%.
+The evaluation harness is a separate, private tool: it holds customer
+documents and the production renderer's output for them, and compares a
+candidate's PDFs with those on text, word positions, pagination, fonts
+and rasterised ink. It takes `bin/merino` as a command-line candidate.
+The difference between two versions of the production renderer is the
+bar: p95 drift ≤ 3 pt, ≤ 10% of words moved more than 2 pt, ink
+difference ≤ 25%.

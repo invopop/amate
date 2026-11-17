@@ -1,10 +1,11 @@
 // Command merino renders an HTML file to PDF.
 //
 //	merino [-debug] <in.html> <out.pdf>
-//	merino [-debug] <jobdir> <out.pdf>   # pdf-eval job directory
+//	merino [-debug] <jobdir> <out.pdf>   # a job directory
 //
 // A job directory holds data.html, job.json (attachments, PDF profile,
-// XMP) and the attachment files.
+// XMP, scripting) and the attachment files; it is the format the
+// evaluation harness hands to candidates.
 package main
 
 import (

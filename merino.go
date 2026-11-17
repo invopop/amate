@@ -79,10 +79,10 @@ type Options struct {
 	FontDirs []string
 	// Fonts are font files given in memory, with the same precedence.
 	Fonts []FontFile
-	// Scripting runs the document's <script> elements the way the reference
-	// renderer does: once before layout, then the functions they register
-	// with Prince.registerPostLayoutFunc after each layout, with
-	// getPrinceBoxes() reporting the pages elements landed on.
+	// Scripting runs the document's <script> elements: once before
+	// layout, then the post-layout functions they register after each
+	// layout, which can ask where elements landed and change the document
+	// (the hooks gobl.html's multipage template uses; see internal/script).
 	Scripting bool
 	// Title overrides the <title>.
 	Title   string
@@ -239,9 +239,6 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// collectSheets gathers the document's stylesheets in order (<style>
-// blocks and <link rel=stylesheet>, print media only) along with its
-// title and language.
 // collectSheets gathers the document's stylesheets in cascade order:
 // <style> contents and <link rel=stylesheet> targets whose media applies,
 // each preceded by its @import targets (loaded through load, nested up to

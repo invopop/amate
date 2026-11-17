@@ -180,3 +180,49 @@ func TestFontUnitsHook(t *testing.T) {
 		t.Errorf("without metrics: width %.1f height %.1f, want 60 and 60", w, h)
 	}
 }
+
+// TestVendorPrefix checks that the paged-media names the templates write
+// with their renderer's vendor prefix are read like the bare names, with
+// or without the leading dash, for properties, values, content functions
+// and at-rules.
+func TestVendorPrefix(t *testing.T) {
+	v := vendorPrefix
+	doc, err := html.Parse(strings.NewReader(`<p id="a">x</p>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh, err := Parse([]byte(`p { -`+v+`float-defer-page: 2; `+v+`page-group: start; `+v+`text-replace: "a" "b" }
+@page { @`+v+`overlay { content: element(mark) } }
+@`+v+`quirks line-height-12;`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewResolver(doc, sh)
+	find := func(tag string) *html.Node {
+		var out *html.Node
+		var walk func(n *html.Node)
+		walk = func(n *html.Node) {
+			if n.Type == html.ElementNode && n.Data == tag {
+				out = n
+			}
+			for c := n.FirstChild; c != nil; c = c.NextSibling {
+				walk(c)
+			}
+		}
+		walk(doc)
+		return out
+	}
+	st := r.Style(find("p"))
+	if st.FloatDeferPage != 2 || !st.PageGroupStart || len(st.TextReplace) != 2 {
+		t.Errorf("prefixed properties: defer page %d, group start %v, text-replace %v", st.FloatDeferPage, st.PageGroupStart, st.TextReplace)
+	}
+	if ps := r.Page(); ps == nil || ps.Overlay == nil {
+		t.Error("prefixed overlay at-rule not read")
+	}
+	if !r.Quirk("line-height-12") {
+		t.Error("prefixed quirks at-rule not read")
+	}
+	if got := stripVendor("-moz-foo"); got != "-moz-foo" {
+		t.Errorf("another vendor's prefix changed: %q", got)
+	}
+}

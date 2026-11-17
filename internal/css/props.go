@@ -206,6 +206,7 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 	if len(v) == 0 {
 		return
 	}
+	name = stripVendor(name)
 	if len(v) == 1 && v[0].Type == TokIdent {
 		switch strings.ToLower(v[0].Text) {
 		case "inherit":
@@ -226,7 +227,7 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 	t := v[0]
 	word := ""
 	if t.Type == TokIdent {
-		word = strings.ToLower(t.Text)
+		word = stripVendor(strings.ToLower(t.Text))
 	}
 	switch name {
 	case "display":
@@ -236,9 +237,6 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 			// The older footnote syntax.
 			st.Float = FloatFootnote
 			return
-		}
-		if word == "prince-footnote" || word == "-prince-footnote" {
-			word = "block"
 		}
 		switch word {
 		case "static":
@@ -260,7 +258,7 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 			if tk.Type != TokIdent {
 				continue
 			}
-			switch strings.ToLower(tk.Text) {
+			switch stripVendor(strings.ToLower(tk.Text)) {
 			case "none":
 				st.Float = FloatNone
 			case "left", "inline-start":
@@ -283,9 +281,9 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 				st.PageFloat = true
 			}
 		}
-	case "footnote-style-position", "-prince-footnote-style-position":
+	case "footnote-style-position":
 		st.FootnoteInside = word == "inside"
-	case "-prince-float-defer-page":
+	case "float-defer-page":
 		st.FloatDeferPage = -1
 		if t.Type == TokNumber && t.Num >= 0 {
 			st.FloatDeferPage = int(t.Num)
@@ -350,7 +348,7 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		} else {
 			st.Padding = sides(vals)
 		}
-	case "margin-outside", "margin-inside", "-prince-margin-outside", "-prince-margin-inside":
+	case "margin-outside", "margin-inside":
 		if val, ok := c.length(t, true, "auto"); ok {
 			if strings.HasSuffix(name, "outside") {
 				st.MarginOutside, st.MarginOutsideSet = val, true
@@ -604,7 +602,7 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		if col, ok := parseColor(v, st.Color); ok {
 			st.ColumnRule.Color = col
 		}
-	case "flow", "-prince-flow", "prince-flow":
+	case "flow":
 		// flow: static(name [, policy]) takes the element out of the flow
 		// and lets margin boxes place it with content: flow(name), as a
 		// running element.
@@ -614,14 +612,14 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		} else if word == "normal" && st.Position == PositionRunning {
 			st.Position = PositionStatic
 		}
-	case "background-image-resolution", "prince-background-image-resolution", "-prince-background-image-resolution":
+	case "background-image-resolution":
 		st.BackgroundImageResolution = 0
 		for _, tk := range v {
 			if tk.Type == TokDimension && strings.EqualFold(tk.Unit, "dpi") && tk.Num > 0 {
 				st.BackgroundImageResolution = tk.Num
 			}
 		}
-	case "image-resolution", "prince-image-resolution", "-prince-image-resolution":
+	case "image-resolution":
 		st.ImageResolution = 0
 		for _, tk := range v {
 			if tk.Type == TokDimension && strings.EqualFold(tk.Unit, "dpi") && tk.Num > 0 {
@@ -630,7 +628,7 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 				st.ImageResolution = tk.Num * 96
 			}
 		}
-	case "prince-text-replace", "-prince-text-replace", "text-replace":
+	case "text-replace":
 		st.TextReplace = nil
 		if word == "none" {
 			break
@@ -644,7 +642,7 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		if len(strs)%2 == 0 {
 			st.TextReplace = strs
 		}
-	case "hyphens", "-prince-hyphens", "-webkit-hyphens":
+	case "hyphens", "-webkit-hyphens":
 		switch word {
 		case "none":
 			st.Hyphens = HyphensNone
@@ -702,7 +700,7 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 	case "text-decoration", "text-decoration-line":
 		var d TextDecoration
 		for _, tk := range v {
-			switch strings.ToLower(tk.Text) {
+			switch stripVendor(strings.ToLower(tk.Text)) {
 			case "underline":
 				d |= DecorationUnderline
 			case "line-through":
@@ -933,7 +931,7 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 	case "grid-auto-flow":
 		st.GridAutoFlowColumn, st.GridAutoFlowDense = false, false
 		for _, tk := range v {
-			switch strings.ToLower(tk.Text) {
+			switch stripVendor(strings.ToLower(tk.Text)) {
 			case "column":
 				st.GridAutoFlowColumn = true
 			case "dense":
@@ -1125,7 +1123,7 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		} else if t.Type == TokIdent {
 			st.PageName = t.Text
 		}
-	case "prince-page-group", "-prince-page-group":
+	case "page-group":
 		st.PageGroupStart = word == "start"
 	case "orphans":
 		if t.Type == TokNumber {
@@ -1202,7 +1200,7 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 	case "transform-origin":
 		var vals []Value
 		for _, tk := range v {
-			switch strings.ToLower(tk.Text) {
+			switch stripVendor(strings.ToLower(tk.Text)) {
 			case "left", "top":
 				vals = append(vals, Pct(0))
 			case "center":
@@ -1557,7 +1555,7 @@ func parseContent(v []Token) ([]ContentItem, bool) {
 		case TokURL:
 			items = append(items, ContentItem{Kind: ContentURL, Text: tk.Text})
 		case TokIdent:
-			switch strings.ToLower(tk.Text) {
+			switch stripVendor(strings.ToLower(tk.Text)) {
 			case "open-quote":
 				items = append(items, ContentItem{Kind: ContentOpenQuote})
 			case "close-quote":
@@ -1565,7 +1563,7 @@ func parseContent(v []Token) ([]ContentItem, bool) {
 			}
 		case TokFunction:
 			args := withoutCommas(tk.Args)
-			switch strings.ToLower(tk.Text) {
+			switch stripVendor(strings.ToLower(tk.Text)) {
 			case "counter":
 				if len(args) > 0 {
 					it := ContentItem{Kind: ContentCounter, Text: args[0].Text, Style: "decimal"}
@@ -1586,7 +1584,7 @@ func parseContent(v []Token) ([]ContentItem, bool) {
 				if len(args) > 0 {
 					items = append(items, ContentItem{Kind: ContentAttr, Text: args[0].Text})
 				}
-			case "element", "-prince-element", "flow", "-prince-flow", "prince-flow":
+			case "element", "flow":
 				// flow(name) places a static named flow the way element()
 				// places a running element.
 				if len(args) > 0 {
@@ -1688,7 +1686,7 @@ func parseBgPosition(v []Token, c *ctx) [2]Value {
 	var free []Value
 	for _, tk := range v {
 		if tk.Type == TokIdent {
-			switch strings.ToLower(tk.Text) {
+			switch stripVendor(strings.ToLower(tk.Text)) {
 			case "left":
 				xs = append(xs, Pct(0))
 			case "right":

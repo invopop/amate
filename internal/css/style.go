@@ -32,7 +32,7 @@ type Style struct {
 	// ColumnFloat marks `float: column top | bottom | footnote`.
 	ColumnFloat bool
 	// FloatDeferPage is the 0-based page a page float is deferred to
-	// (-prince-float-defer-page), or -1.
+	// (`float-defer-page`), or -1.
 	FloatDeferPage int
 	Clear          Clear
 	BoxSizing      BoxSizing
@@ -73,7 +73,7 @@ type Style struct {
 	ImageResolution           float64
 	BackgroundImageResolution float64
 	// TextReplace lists from/to pairs applied to the element's text
-	// (`prince-text-replace`).
+	// (`text-replace`).
 	TextReplace []string
 	// FontVariantCaps is `font-variant: small-caps`, synthesised from
 	// capitals at 80% of the size (measured against the reference).
@@ -299,7 +299,7 @@ type PageStyle struct {
 	Margin        [4]float64
 	Style         *Style                   // page context style (font, color…), inherits from root
 	MarginBoxes   map[string]*Style        // name → style with Content
-	Overlay       *Style                   // @prince-overlay content
+	Overlay       *Style                   // @overlay content
 	Decls         map[string][]Token       // raw page declarations, for size etc.
 	Counters      []CounterOp              // counter-increment on the page
 	Raw           map[string][]Declaration // raw margin box declarations by name

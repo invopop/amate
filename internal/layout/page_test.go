@@ -40,7 +40,7 @@ h1 { margin: 0; string-set: chapter content() }
 func TestPageSequence(t *testing.T) {
 	r := layoutHTML(t, pagedCSS+
 		`<div id="a">one<br>two<br>three<br>four</div>`+ // 80pt of lines on a 70pt-high first page: the last wraps to page 2
-		`<div id="b" style="page: body; counter-reset: page 1; prince-page-group: start"><h1>Intro</h1>line<br>line</div>`+
+		`<div id="b" style="page: body; counter-reset: page 1; page-group: start"><h1>Intro</h1>line<br>line</div>`+
 		`<div id="c" style="page-break-before: right"><h1>Next</h1>x</div>`)
 	if len(r.Pages) < 5 {
 		t.Fatalf("got %d pages, want at least 5", len(r.Pages))

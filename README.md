@@ -1,132 +1,125 @@
 # merino
 
-A paged HTML+CSS renderer in Go that produces the PDFs [pdf.go](https://github.com/invopop/pdf.go)
-sends to customers. It is a Go library and a small CLI, with no external
-processes or C dependencies, and is scoped to what
-[gobl.html](https://github.com/invopop/gobl.html) templates use: flexbox,
-tables, floats, inline text with web fonts, SVG images, `@page` with
-running footers and page counters, PDF/A-3 with embedded files, plus the
-paged-media features longer documents need (named pages, running
-strings, cross-references, columns).
+merino renders HTML and CSS to PDF. It is a Go library and a command-line
+tool with no external processes or C dependencies. It was written to
+produce the invoices and receipts that
+[gobl.html](https://github.com/invopop/gobl.html) templates describe, so
+it implements the layout those templates use and the paged-media CSS that
+longer documents need: `@page` with margins, named pages and margin
+boxes, running headers and footers, page counters and cross-references,
+footnotes, page floats and multi-column layout.
 
 ## Status
 
-Evaluated against the current production renders of the same HTML with a
-local harness that compares text, word positions, pagination, fonts and
+Against the production renderer's output for the same HTML, measured by a
+harness that compares text, word positions, pagination, fonts and
 rasterised ink:
 
 | corpus | passing |
 |---|---|
-| gobl.html examples (129) | 129 |
-| production invoices (401) | 400 |
+| gobl.html examples | 129 of 129 |
+| production invoices | 400 of 401 |
 
-Median word drift against the reference is 0.06 pt and median ink
-difference 1.5%. A 10,000-row table renders in 2.8 s, the reference's time,
-and pages stream out of the layout as they become final, so memory
-stays bounded on long documents (see DESIGN.md, Streaming). The harness and the reference corpus hold customer
-documents, so they live outside this repository.
+The remaining document differs only in how the text extractor splits an
+Arabic amount. The median word drift is 0.06 pt. A 10,000-row table
+renders in 2.8 s, and long documents stream pages out of the layout as
+they become final, so memory stays bounded. The harness and its corpus
+hold customer documents and live outside this repository.
 
-Ten public invoice, receipt and article templates that gobl.html never
-produced (Sparksuite, Anvil, Bootstrap 3 and 5, receipt-templates, Tufte CSS,
-github-markdown-css) render legibly too, and the reference renderer's own
-sample documents drove the paged-media features: `:first`/`:left`/`:right`
-and named pages, running strings (`string-set`), cross-references
-(`target-counter`), page floats (page-wide ones inside columns too), page padding and borders, absolute and relative positioning, background images
-form controls drawn as the reference draws them, and multi-column layout, footnotes (`float: footnote`, `@footnotes`,
-column footnotes), hyphenation (bundled patterns for seven languages),
-page-side layout (`float: outside`, `margin-outside`), top floats that
-push content down, synthesised small caps, CSS counter scoping, SVG text
-and justification that shrinks spaces as the reference does, static
-named flows, transforms on boxes, printer's marks, leaders, column
-rules, CSS grid and CSS nesting. Continuous named flows, `box-shadow`,
-gradients, emoji and MathML are the gaps that remain; `DESIGN.md` lists
-them.
+Beyond invoices, the production renderer's public sample gallery (a
+thesis, a textbook, a newsletter, catalogues, forms, a dictionary, novels)
+renders page for page in most cases. `DESIGN.md` lists what was measured
+to get there and what is still missing: continuous named flows, MathML,
+`box-shadow`, gradients and emoji.
 
-Not done yet: full PDF/A-3a semantic tagging (the structure tree is one
-paragraph per line), and the pdf.go integration. See
-`DESIGN.md` for the architecture and for every reference behaviour that was
-measured and mirrored.
+## Build
 
-## Usage
-
-```go
-import "github.com/invopop/merino"
-
-out, err := merino.Render(ctx, htmlBytes, merino.Options{
-	PDFProfile:  "PDF/A-3a",
-	XMP:         xmp,
-	Attachments: []merino.Attachment{{Filename: "invoice.json", Relationship: "Data", Data: envelope}},
-})
-```
-
-`Options.Fetch` receives every http(s) URL the document references (fonts,
-stylesheets, images); the default client declares a Firefox-like user agent
-so that Google Fonts serves the same woff2 subsets the production renderer
-gets. Fetched fonts are cached under `Options.CacheDir`.
-
-`Options.Base` resolves relative references (stylesheets, `@import`, fonts,
-images) against a local directory or an http(s) URL; the CLI sets it to the
-input's directory. Without it a document can only reach `data:` and http(s)
-URLs, which is the right default for a service.
-
-`Options.Scripting` runs the document's JavaScript (post-layout hooks such
-as gobl.html's multipage "carried forward" blocks); `Options.FontDirs` and
-`Options.Fonts` register your own font files by the family names they
-declare, ahead of the bundled Liberation and Noto fonts.
-
-CLI:
-
-```
-mage build
-bin/merino [-debug] [-scripting] [-fonts dir]... [-no-system-fonts] [-cpuprofile out.prof] <in.html> <out.pdf>
-```
-
-`-debug` dumps the fragment tree. `-scripting` runs the document's scripts
-(a job directory's `javascript` field does the same). `-fonts` adds a
-directory of font files (`MERINO_FONTS=dir:dir` too). `MERINO_FLEXDBG=1` and
-`MERINO_TABLEDBG=1` print flex and table sizing decisions.
-
-## WebAssembly
-
-`mage wasm` builds merino for browsers and Node into `bin/wasm`, with Go's
-`wasm_exec.js` loader and a demo page (serve the directory over HTTP and
-open `index.html`). The module registers a global function:
-
-```js
-const pdf = await merinoRender(html, { base: location.href, scripting: true })
-// pdf is a Uint8Array
-```
-
-| module | raw | brotli |
-|---|---|---|
-| `merino.wasm` | 44 MB | 7.5 MB |
-| `merino-noscript.wasm` (built with `-tags noscript`, no JavaScript engine) | 26 MB | 5.4 MB |
-
-Stylesheets, fonts and images are downloaded with the browser's `fetch`,
-so they must allow CORS. Node hosts must pass `options.fetch`, an async
-function `(url) => Uint8Array`, because Go turns its fetch transport off
-under Node; any host can pass one to add a proxy, credentials or a
-cache. There is no font cache between calls and no system fonts. The
-Portuguese multipage invoice renders the same as the native build, its
-script included, with words within 0.01 pt (floating point differs
-slightly between x86 and WebAssembly).
-
-## Fonts
-
-`internal/text/fonts` bundles Liberation Sans/Serif/Mono 2.x and Noto Sans
-Arabic (both SIL Open Font License, licence texts alongside), which are the
-families the production renderer image falls back to. Document fonts come
-from `@font-face` rules; system fonts are an opt-in last resort.
-
-## Development
+Needs Go 1.26 and [mage](https://magefile.org)
+(`go install github.com/magefile/mage@latest`).
 
 ```
 mage build   # bin/merino
 mage test    # go test -race ./...
 mage lint    # golangci-lint run
 mage check   # lint, then test
+mage wasm    # bin/wasm: the WebAssembly build and a demo page
 ```
 
-Needs [mage](https://magefile.org) (`go install github.com/magefile/mage@latest`),
-Go 1.26 and `github.com/go-text/typesetting` at a post-0.3.5 commit (0.3.5
-drops kerning pairs).
+## Library
+
+```go
+import "github.com/invopop/merino"
+
+pdf, err := merino.Render(ctx, htmlBytes, merino.Options{
+	PDFProfile:  "PDF/A-3b",
+	Attachments: []merino.Attachment{{Filename: "invoice.json", Relationship: "Data", Data: envelope}},
+})
+```
+
+`Render` takes the document bytes, decoded by their own charset, and
+returns the PDF. The context bounds resource fetches and ends the layout
+early. The options that matter:
+
+- `Fetch` serves the http(s) URLs the document references (fonts,
+  stylesheets, images). The default client has a 20 s timeout per request
+  and caches fonts under `CacheDir`.
+- `Base` resolves relative references: a local directory or an http(s)
+  URL. Without it a document can only reach `data:` and http(s) URLs,
+  which is the right default for a service.
+- `Scripting` runs the document's scripts and their post-layout hooks,
+  which gobl.html's multipage template uses for its "carried forward"
+  blocks.
+- `FontDirs` and `Fonts` add your own font files ahead of the bundled
+  Liberation and Noto Sans Arabic faces; `SystemFonts` allows the
+  machine's fonts as a last resort.
+- `PDFProfile` (`PDF/A-3a`, `PDF/A-3b` or `PDF/A-3u`), `XMP`,
+  `Attachments`, `Title` and `Creator` set the PDF's metadata and
+  embedded files.
+- `Debug` receives a dump of the laid-out fragment tree.
+
+## Command line
+
+```
+bin/merino [-scripting] [-fonts dir]... [-no-system-fonts] [-debug] in.html out.pdf
+```
+
+Relative references resolve against the input file's directory. The
+input can also be a job directory holding `data.html` and a `job.json`
+with the PDF profile, XMP and attachments, the format the evaluation
+harness uses. `-cpuprofile` and `-memprofile` write Go profiles.
+
+## WebAssembly
+
+`mage wasm` builds `bin/wasm/merino.wasm` (44 MB, 7.5 MB with brotli) and
+`merino-noscript.wasm` without the JavaScript engine (26 MB, 5.4 MB),
+with Go's `wasm_exec.js` loader and a demo page to serve over HTTP. The
+module registers one global function:
+
+```js
+const pdf = await merinoRender(html, { base: location.href, scripting: true })
+// pdf is a Uint8Array
+```
+
+Remote resources are fetched with the browser's `fetch`, so they must
+allow CORS. Node hosts pass `options.fetch`, an async function
+`(url) => Uint8Array`, because Go has no fetch transport under Node.
+
+## How it works
+
+`DESIGN.md` describes the pipeline, the package contracts, streaming and
+every behaviour of the production renderer that was measured with a
+probe and mirrored. In short: `internal/css` parses and cascades the
+stylesheets, `internal/text` matches fonts and shapes text,
+`internal/layout` builds the box tree and lays the pages out,
+`internal/paint` turns fragments into drawing operations, `internal/pdf`
+writes the file with TrueType subsets and PDF/A-3 metadata,
+`internal/svg` draws SVG images and `internal/script` runs document
+scripts.
+
+## Fonts
+
+`internal/text/fonts` bundles Liberation Sans, Serif and Mono and Noto
+Sans Arabic (SIL Open Font License, licence texts alongside). Document
+fonts come from `@font-face` rules, Google Fonts' woff2 subsets
+included; a family nobody provides falls back to the bundled face of its
+generic family.

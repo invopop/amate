@@ -1,6 +1,6 @@
 // Package script runs a document's JavaScript the way the reference
 // renderer does: the scripts execute once against a small DOM, and the
-// functions they register with Prince.registerPostLayoutFunc run after
+// functions they register with the post-layout hook (api.go) run after
 // each layout with access to the boxes elements produced, so a script can
 // move content, insert page breaks or fill in page-dependent text and ask
 // for another layout.
@@ -18,7 +18,7 @@ import (
 )
 
 // Box is the position of one fragment of an element on a page, in points
-// from the page's top left corner, as getPrinceBoxes() reports it.
+// from the page's top left corner, as the element box query reports it.
 type Box struct {
 	PageNum    int // 1-based
 	X, Y, W, H float64
@@ -39,14 +39,13 @@ type Engine struct {
 func New(doc *html.Node, debug io.Writer) *Engine {
 	e := &Engine{vm: goja.New(), doc: doc, debug: debug, wrappers: map[*html.Node]*goja.Object{}}
 	_ = e.vm.Set("document", e.documentObject())
-	_ = e.vm.Set("Prince", e.princeObject())
+	_ = e.vm.Set(apiGlobal, e.apiObject())
 	console := e.vm.NewObject()
 	_ = console.Set("log", e.fn(func(call goja.FunctionCall) goja.Value {
 		e.log(call.Arguments...)
 		return goja.Undefined()
 	}))
 	_ = e.vm.Set("console", console)
-	_ = e.vm.Set("Log", console)
 	return e
 }
 
@@ -102,7 +101,9 @@ func (e *Engine) fn(f func(call goja.FunctionCall) goja.Value) goja.Value {
 	return e.vm.ToValue(f)
 }
 
-func (e *Engine) princeObject() *goja.Object {
+// apiObject is the global object the scripts register their post-layout
+// functions on.
+func (e *Engine) apiObject() *goja.Object {
 	o := e.vm.NewObject()
 	_ = o.Set("trackBoxes", false)
 	_ = o.Set("registerPostLayoutFunc", e.fn(func(call goja.FunctionCall) goja.Value {
@@ -339,7 +340,7 @@ func (o *nodeObject) Get(key string) goja.Value {
 		return e.fn(func(call goja.FunctionCall) goja.Value {
 			return e.wrap(&html.Node{Type: html.TextNode, Data: call.Argument(0).String()})
 		})
-	case "getPrinceBoxes":
+	case boxesMethod:
 		return e.fn(func(goja.FunctionCall) goja.Value {
 			boxes := e.boxes[n]
 			vals := make([]interface{}, len(boxes))

@@ -211,7 +211,7 @@ type Doc struct {
 	floats *floatPlan
 	// hyphenGlyphs caches the hyphen glyph of each style's font.
 	hyphenGlyphs map[*css.Style]hyphenGlyph
-	// lineHeight12 is the `@prince-quirks line-height-12` quirk: normal
+	// lineHeight12 is the `@quirks line-height-12` quirk: normal
 	// line height is 1.2 times the font size, whatever the font says.
 	lineHeight12 bool
 }

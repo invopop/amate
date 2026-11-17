@@ -1,9 +1,7 @@
 package layout
 
 import (
-	"fmt"
 	"math"
-	"os"
 	"sort"
 
 	"github.com/invopop/merino/internal/css"
@@ -315,13 +313,6 @@ func (d *Doc) layoutFlex(b *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *float
 		}
 	}
 
-	if os.Getenv("MERINO_FLEXDBG") != "" {
-		for _, it := range items {
-			imin, imax := d.intrinsic(it.box)
-			fmt.Fprintf(os.Stderr, "flex item %s %s.%s base=%.2f min=%.2f max=%.2f hypo=%.2f main=%.2f margins=%.2f intrinsic=%.2f/%.2f overflow=%d children=%d\n",
-				it.box.Kind, it.box.Tag(), attr(it.box.Node, "class"), it.base, it.min, it.max, it.hypo, it.main, it.mainMargin, imin, imax, it.box.Style.Overflow, len(it.box.Children))
-		}
-	}
 	// Cross sizes: lay out each item at its main size.
 	lineCross := make([]float64, len(lines))
 	for li, ln := range lines {

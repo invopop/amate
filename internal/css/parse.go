@@ -97,7 +97,7 @@ type PageRule struct {
 	Pseudo      string // "", first, left, right, blank
 	Decls       []Declaration
 	MarginBoxes map[string][]Declaration
-	Overlay     []Declaration // @prince-overlay
+	Overlay     []Declaration // @overlay
 }
 
 // FontSrc is one entry of an @font-face src list.
@@ -127,7 +127,7 @@ type Stylesheet struct {
 	// Imports lists the @import targets whose media applies, in order;
 	// their rules precede this sheet's in the cascade.
 	Imports []string
-	// Quirks lists the `@prince-quirks` names the sheet asks for.
+	// Quirks lists the `@quirks` names the sheet asks for.
 	Quirks []string
 }
 
@@ -210,7 +210,7 @@ type frame struct {
 }
 
 // declsFromRaw splits the raw tokens of an unknown at-rule block (margin
-// boxes, @prince-overlay) into declarations on semicolons.
+// boxes, @overlay) into declarations on semicolons.
 func declsFromRaw(raw []tcss.Token) []Declaration {
 	var out []Declaration
 	flush := func(chunk []tcss.Token) {
@@ -289,7 +289,7 @@ func (st *parser) run(p *tcss.Parser) error {
 			return nil
 		case tcss.CommentGrammar:
 		case tcss.AtRuleGrammar, tcss.BeginAtRuleGrammar:
-			name := strings.ToLower(strings.TrimPrefix(string(data), "@"))
+			name := stripVendor(strings.ToLower(strings.TrimPrefix(string(data), "@")))
 			prelude := strings.TrimSpace(joinRaw(p.Values()))
 			f := frame{kind: "other", accept: true}
 			switch name {
@@ -303,7 +303,7 @@ func (st *parser) run(p *tcss.Parser) error {
 			case "font-face":
 				f.kind = "font-face"
 				f.face = &FontFace{Weight: [2]int{400, 400}}
-			case "prince-overlay":
+			case "overlay":
 				f.kind = "overlay"
 			case "top", "bottom", "left", "right", "footnotes",
 				"top-left-corner", "top-left", "top-center", "top-right", "top-right-corner",
@@ -322,7 +322,7 @@ func (st *parser) run(p *tcss.Parser) error {
 				}
 			case "charset", "namespace":
 				f.accept = false
-			case "prince-quirks":
+			case "quirks":
 				f.accept = false
 				st.sheet.Quirks = append(st.sheet.Quirks, strings.Fields(strings.ToLower(prelude))...)
 			}
@@ -333,7 +333,7 @@ func (st *parser) run(p *tcss.Parser) error {
 			st.stack = append(st.stack, f)
 		case tcss.TokenGrammar:
 			// Contents of a nested at-rule the parser does not know
-			// (@bottom-center, @prince-overlay): keep the tokens.
+			// (@bottom-center, @overlay): keep the tokens.
 			if f := st.top(); f != nil && (f.kind == "marginbox" || f.kind == "overlay") {
 				f.raw = append(f.raw, tcss.Token{TokenType: tt, Data: append([]byte(nil), data...)})
 			}

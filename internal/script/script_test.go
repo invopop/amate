@@ -38,15 +38,15 @@ func TestDOMSubset(t *testing.T) {
 		var templ = document.getElementById("t");
 		var el = templ.cloneNode(true);
 		el.id = templ.id.replace("t", "copy");
-		el.setAttribute("style", "-prince-float-defer-page: 1");
+		el.setAttribute("style", "float: top");
 		el.style.display = "block";
 		var body = document.getElementsByTagName("body")[0];
 		body.insertBefore(el, body.firstChild);
 		el.querySelector(".amount").textContent = "42";
-		var page = document.querySelector(".tail").getPrinceBoxes()[0].pageNum;
+		var page = document.querySelector(".tail").` + boxesMethod + `()[0].pageNum;
 		var n = document.querySelectorAll("div").length;
 		var sub = document.querySelectorAll("tr[data-subtotal]")[0].getAttribute("data-subtotal");
-		Prince.registerPostLayoutFunc(function () { done = page + ":" + n + ":" + sub; });
+		` + apiGlobal + `.registerPostLayoutFunc(function () { done = page + ":" + n + ":" + sub; });
 		var done = "";
 	`)
 	if err != nil {
@@ -57,7 +57,7 @@ func TestDOMSubset(t *testing.T) {
 	}
 	body := find(doc, "tail").Parent
 	first := body.FirstChild
-	if first.Data != "div" || attr(first, "id") != "copy" || attr(first, "style") != "-prince-float-defer-page: 1; display: block" {
+	if first.Data != "div" || attr(first, "id") != "copy" || attr(first, "style") != "float: top; display: block" {
 		t.Errorf("inserted clone: tag=%s id=%q style=%q", first.Data, attr(first, "id"), attr(first, "style"))
 	}
 	if got := textContent(first); got != "42" {
