@@ -112,24 +112,34 @@ func TestRenderBackgroundImage(t *testing.T) {
 }
 
 // TestRenderCancelledMidway checks that a context ending during layout
-// stops it: a 5,000-row table takes over a second, the deadline is far
-// shorter, and the error comes back well before the table would finish.
+// stops it: a 5,000-row table with a deadline far shorter than its layout
+// comes back with the context's error, and sooner than a complete render
+// of a tenth of the table takes, whatever the machine's speed (the race
+// detector slows everything several times over).
 func TestRenderCancelledMidway(t *testing.T) {
-	var sb strings.Builder
-	sb.WriteString("<table>")
-	for i := 0; i < 5000; i++ {
-		sb.WriteString("<tr><td>row</td><td>with some text in it</td></tr>")
+	render := func(rows int, timeout time.Duration) (time.Duration, error) {
+		var sb strings.Builder
+		sb.WriteString("<table>")
+		for i := 0; i < rows; i++ {
+			sb.WriteString("<tr><td>row</td><td>with some text in it</td></tr>")
+		}
+		sb.WriteString("</table>")
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		start := time.Now()
+		_, err := merino.Render(ctx, []byte(sb.String()), merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+		return time.Since(start), err
 	}
-	sb.WriteString("</table>")
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	start := time.Now()
-	_, err := merino.Render(ctx, []byte(sb.String()), merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+	small, err := render(500, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	took, err := render(5000, 50*time.Millisecond)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
 	}
-	if took := time.Since(start); took > time.Second {
-		t.Errorf("render took %s after the deadline passed, want well under a second", took)
+	if bound := 4*small + 500*time.Millisecond; took > bound {
+		t.Errorf("the cancelled render of 5,000 rows took %s and a full render of 500 rows %s: the deadline did not stop the layout early", took, small)
 	}
 }
 
