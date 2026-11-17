@@ -97,10 +97,13 @@ func shadingDict(sh Shading) string {
 		num(sh.X0), num(sh.Y0), num(sh.X1), num(sh.Y1), fn)
 }
 
-// ClipOutsideRoundedRect clips to the page minus the rounded rectangle,
-// for a shadow that must not show under its box.
-func (p *Page) ClipOutsideRoundedRect(x, y, w, h float64, r [4]float64) {
-	fmt.Fprintf(&p.buf, "0 0 %s %s re\n", num(p.W), num(p.H))
+// ClipOutsideRoundedRect clips to a band of width margin around the
+// rounded rectangle, minus the rectangle itself: where a shadow may
+// show without covering its box. (The band, not the page: the content
+// may be drawn under a translation, so the page's own rectangle is not
+// where it seems.)
+func (p *Page) ClipOutsideRoundedRect(x, y, w, h float64, r [4]float64, margin float64) {
+	fmt.Fprintf(&p.buf, "%s %s %s %s re\n", num(x-margin), num(y-margin), num(w+2*margin), num(h+2*margin))
 	if r == [4]float64{} {
 		fmt.Fprintf(&p.buf, "%s %s %s %s re\n", num(x), num(y), num(w), num(h))
 	} else {

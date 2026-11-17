@@ -447,7 +447,10 @@ reference PDF:
   from under it, a sharp shadow as a filled copy of the shape grown by
   the spread, a blurred one as a raster image with a soft mask, the
   coverage blurred by a Gaussian of half the blur radius at two pixels
-  per point. Inset shadows are not drawn.
+  per point. An inset shadow fills the padding box outside the inner
+  shape (the padding box moved by the offsets and shrunk by the spread),
+  over the background, sharp or blurred the same way (probe
+  `inset.html`, two pages, matches).
 - **Multi-column layout** (`layoutMulticol`): `columns`, `column-count`,
   `column-width`, `column-gap`, `column-span: all` (a block whose content
   is nothing but spanning boxes spans too) and `column-fill`. A segment's

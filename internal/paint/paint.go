@@ -445,6 +445,7 @@ func (pt *Painter) background(f *layout.Fragment) {
 	if img := f.Box.BgImage; img != nil && !img.Missing {
 		pt.backgroundImage(f, img)
 	}
+	pt.insetShadows(f)
 }
 
 // backgroundImage draws a box's background image: sized by

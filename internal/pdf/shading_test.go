@@ -44,10 +44,10 @@ func TestFillShading(t *testing.T) {
 func TestClipOutsideRoundedRect(t *testing.T) {
 	out := writeDoc(t, Options{CreationDate: testDate}, func(d *Document) {
 		p := d.AddPage(200, 100)
-		p.ClipOutsideRoundedRect(10, 10, 50, 20, [4]float64{})
+		p.ClipOutsideRoundedRect(10, 10, 50, 20, [4]float64{}, 5)
 		p.FillRect(0, 0, 200, 100, Color{A: 1})
 	})
-	if !strings.Contains(out, "0 0 200 100 re\n10 10 50 20 re\nW* n\n") {
+	if !strings.Contains(out, "5 5 60 30 re\n10 10 50 20 re\nW* n\n") {
 		t.Error("the clip is not the page minus the rectangle, even-odd")
 	}
 }

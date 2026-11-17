@@ -151,7 +151,19 @@ func stopPositions(stops []css.GradientStop, length float64) []pdf.ShadingStop {
 	return out
 }
 
-// shadows paints the box's outer shadows, the last listed first.
+// grown gives the corner radii of the box's shape grown (or shrunk,
+// for a negative amount) by d.
+func grown(r [4]float64, d float64) [4]float64 {
+	for k := range r {
+		if r[k] > 0 {
+			r[k] = math.Max(r[k]+d, 0)
+		}
+	}
+	return r
+}
+
+// shadows paints the box's outer shadows behind it, the last listed
+// first.
 func (pt *Painter) shadows(f *layout.Fragment) {
 	st := f.Box.Style
 	if len(st.BoxShadow) == 0 || f.W <= 0 || f.H <= 0 {
@@ -168,19 +180,61 @@ func (pt *Painter) shadows(f *layout.Fragment) {
 		if w <= 0 || h <= 0 {
 			continue
 		}
-		sr := r
-		for k := range sr {
-			if sr[k] > 0 {
-				sr[k] = math.Max(sr[k]+sh.Spread, 0)
-			}
-		}
+		sr := grown(r, sh.Spread)
+		ext := 2 * sh.Blur
 		pt.page.Save()
-		pt.page.ClipOutsideRoundedRect(f.X, f.Y, f.W, f.H, r)
+		pt.page.ClipOutsideRoundedRect(f.X, f.Y, f.W, f.H, r, math.Abs(sh.X)+math.Abs(sh.Y)+math.Abs(sh.Spread)+ext+1)
 		if sh.Blur <= 0 {
 			pt.page.FillRoundedRect(x, y, w, h, sr, col(sh.Color))
-		} else if im := pt.blurredShadow(w, h, sr, sh); im != nil {
-			ext := 2 * sh.Blur
+		} else if im := pt.blurredShadow(w, h, sr, sh, false); im != nil {
 			pt.page.Image(im, x-ext, y-ext, w+2*ext, h+2*ext)
+		}
+		pt.page.Restore()
+	}
+}
+
+// insetShadows paints the box's inset shadows inside its padding box,
+// over its background, the last listed first.
+func (pt *Painter) insetShadows(f *layout.Fragment) {
+	st := f.Box.Style
+	if len(st.BoxShadow) == 0 {
+		return
+	}
+	// The padding box and its radii.
+	bl, bt := st.BorderWidth(css.Left), st.BorderWidth(css.Top)
+	px, py := f.X+bl, f.Y+bt
+	pw, ph := f.W-bl-st.BorderWidth(css.Right), f.H-bt-st.BorderWidth(css.Bottom)
+	if pw <= 0 || ph <= 0 {
+		return
+	}
+	pr := grown(clampRadius(st.Radius, f.W, f.H), -math.Max(math.Max(bl, bt), 0))
+	for i := len(st.BoxShadow) - 1; i >= 0; i-- {
+		sh := st.BoxShadow[i]
+		if !sh.Inset || !sh.Color.Visible() {
+			continue
+		}
+		// The shadow fills the padding box outside the inner shape: the
+		// padding box moved by the offsets and shrunk by the spread.
+		ix, iy := px+sh.X+sh.Spread, py+sh.Y+sh.Spread
+		iw, ih := pw-2*sh.Spread, ph-2*sh.Spread
+		ir := grown(pr, -sh.Spread)
+		pt.page.Save()
+		pt.page.ClipRoundedRect(px, py, pw, ph, pr)
+		switch {
+		case iw <= 0 || ih <= 0:
+			// The inner shape vanished: the shadow covers the box.
+			pt.page.FillRect(px, py, pw, ph, col(sh.Color))
+		case sh.Blur <= 0:
+			pt.page.ClipOutsideRoundedRect(ix, iy, iw, ih, ir, math.Abs(sh.X)+math.Abs(sh.Y)+math.Abs(sh.Spread)+pw+ph)
+			pt.page.FillRect(px, py, pw, ph, col(sh.Color))
+		default:
+			// A mask over the padding box (plus the blur's reach) that is
+			// clear inside the inner shape, blurred.
+			ext := 2 * sh.Blur
+			inner := css.Shadow{X: ix - px, Y: iy - py, Blur: sh.Blur, Color: sh.Color}
+			if im := pt.blurredShadowMask(pw, ph, iw, ih, ir, inner, true); im != nil {
+				pt.page.Image(im, px-ext, py-ext, pw+2*ext, ph+2*ext)
+			}
 		}
 		pt.page.Restore()
 	}
@@ -190,18 +244,30 @@ func (pt *Painter) shadows(f *layout.Fragment) {
 // shadow's radius, as an image in the shadow's colour whose soft mask
 // is the blurred coverage. The image extends two blur radii beyond the
 // rectangle on every side.
-func (pt *Painter) blurredShadow(w, h float64, r [4]float64, sh css.Shadow) *pdf.Image {
+func (pt *Painter) blurredShadow(w, h float64, r [4]float64, sh css.Shadow, _ bool) *pdf.Image {
+	return pt.blurredShadowMask(w, h, w, h, r, sh, false)
+}
+
+// blurredShadowMask rasterises the area of a w×h box (plus two blur
+// radii around it) that lies inside (inset false) or outside (inset
+// true) the iw×ih rounded rectangle at the shadow's offsets, blurred,
+// as an image in the shadow's colour with the coverage as soft mask.
+func (pt *Painter) blurredShadowMask(w, h, iw, ih float64, r [4]float64, sh css.Shadow, inset bool) *pdf.Image {
 	ext := 2 * sh.Blur
 	pw, ph := int(math.Ceil((w+2*ext)*shadowScale)), int(math.Ceil((h+2*ext)*shadowScale))
 	if pw <= 0 || ph <= 0 || pw*ph > 4<<20 {
 		return nil
 	}
 	mask := make([]float64, pw*ph)
+	ox, oy := 0.0, 0.0
+	if inset {
+		ox, oy = sh.X, sh.Y
+	}
 	for py := 0; py < ph; py++ {
 		for px := 0; px < pw; px++ {
 			x := (float64(px)+0.5)/shadowScale - ext
 			y := (float64(py)+0.5)/shadowScale - ext
-			if insideRounded(x, y, w, h, r) {
+			if insideRounded(x-ox, y-oy, iw, ih, r) != inset {
 				mask[py*pw+px] = 1
 			}
 		}

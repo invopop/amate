@@ -213,7 +213,8 @@ func TestRenderTagged(t *testing.T) {
 func TestRenderEffects(t *testing.T) {
 	src := `<style>div { width: 100pt; height: 40pt; margin: 20pt }
 .g { background: linear-gradient(to right, red, blue) }
-.s { background: #eee; box-shadow: 2pt 2pt 6pt rgba(0,0,0,.5) }</style><div class="g"></div><div class="s"></div>`
+.s { background: #eee; box-shadow: 2pt 2pt 6pt rgba(0,0,0,.5) }
+.i { background: #eee; box-shadow: inset 0 0 4pt red, inset 0 0 0 2pt blue }</style><div class="g"></div><div class="s"></div><div class="i"></div>`
 	out, err := merino.Render(context.Background(), []byte(src), merino.Options{Fetch: offline, CacheDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -224,6 +225,14 @@ func TestRenderEffects(t *testing.T) {
 		if !bytes.Contains(out, []byte(want)) {
 			t.Errorf("output lacks %q", want)
 		}
+	}
+	// Two soft-masked images: the outer blurred shadow and the inset
+	// one; the sharp inset ring is a fill inside an even-odd clip.
+	if n := bytes.Count(out, []byte("/SMask ")); n != 2 {
+		t.Errorf("%d soft masks, want 2", n)
+	}
+	if !strings.Contains(contentOf(out), "W* n") {
+		t.Error("no even-odd clip for the sharp inset shadow")
 	}
 }
 

@@ -35,8 +35,8 @@ hold customer documents and live outside this repository.
 Beyond invoices, the production renderer's public sample gallery (a
 thesis, a textbook, a newsletter, catalogues, forms, a dictionary, novels)
 renders page for page in most cases. `DESIGN.md` lists what was measured
-to get there and what is still missing: continuous named flows, MathML,
-inset shadows and colour emoji fonts.
+to get there and what is still missing: continuous named flows, MathML
+and colour emoji fonts.
 
 ## Build
 
