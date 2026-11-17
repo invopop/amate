@@ -29,7 +29,6 @@ import (
 	"github.com/invopop/merino/internal/layout"
 	"github.com/invopop/merino/internal/paint"
 	"github.com/invopop/merino/internal/pdf"
-	"github.com/invopop/merino/internal/script"
 	"github.com/invopop/merino/internal/svg"
 	"github.com/invopop/merino/internal/text"
 )
@@ -96,8 +95,8 @@ type Options struct {
 }
 
 // Render converts an HTML document to PDF bytes. ctx bounds the resource
-// fetches and is checked again between layout and output; layout itself
-// runs to completion.
+// fetches and ends the layout early (it is checked once per page and per
+// table row).
 func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 	doc, err := html.Parse(bytes.NewReader(src))
 	if err != nil {
@@ -524,80 +523,4 @@ func loadImage(src string, load func(string) ([]byte, error)) *layout.Image {
 	}
 	img.W, img.H = float64(cfg.Width)*0.75, float64(cfg.Height)*0.75
 	return img
-}
-
-// runScripts executes the document's scripts and their post-layout
-// functions, laying the document out again after each round that changed
-// it or registered more work, and returns the final layout.
-func runScripts(ctx context.Context, doc *html.Node, sheets []*css.Stylesheet, fonts *text.Fonts, images layout.ImageLoader, lang string, load func(string) ([]byte, error), debug io.Writer, lay *layout.Result) (*layout.Result, error) {
-	var srcs []string
-	var walk func(n *html.Node)
-	walk = func(n *html.Node) {
-		if n.Type == html.ElementNode && n.Data == "script" {
-			typ := strings.ToLower(attr(n, "type"))
-			if typ == "" || strings.Contains(typ, "javascript") || typ == "module" {
-				if src := attr(n, "src"); src != "" {
-					if b, err := load(src); err == nil {
-						srcs = append(srcs, string(b))
-					}
-				} else {
-					var sb strings.Builder
-					for c := n.FirstChild; c != nil; c = c.NextSibling {
-						sb.WriteString(c.Data)
-					}
-					srcs = append(srcs, sb.String())
-				}
-			}
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
-		}
-	}
-	walk(doc)
-	if len(srcs) == 0 {
-		return lay, nil
-	}
-	eng := script.New(doc, debug)
-	for _, src := range srcs {
-		_ = eng.Run(src)
-	}
-	for round := 0; round < 10; round++ {
-		fns := eng.TakePostLayout()
-		if len(fns) == 0 {
-			break
-		}
-		eng.SetBoxes(elementBoxes(lay))
-		for _, fn := range fns {
-			eng.Call(fn)
-		}
-		if !eng.Dirty() && len(eng.TakePostLayoutPeek()) == 0 {
-			break
-		}
-		res := css.NewResolver(doc, sheets...)
-		var err error
-		if lay, err = layout.Layout(ctx, doc, res, fonts, images, lang); err != nil {
-			return nil, err
-		}
-	}
-	return lay, nil
-}
-
-// elementBoxes maps every element to the page-relative boxes of its
-// fragments, as the scripting API reports them.
-func elementBoxes(lay *layout.Result) map[*html.Node][]script.Box {
-	out := map[*html.Node][]script.Box{}
-	var walk func(f *layout.Fragment)
-	walk = func(f *layout.Fragment) {
-		if f.Box != nil && f.Box.Node != nil && f.Box.Node.Type == html.ElementNode && f.Text == nil && !f.IsLine {
-			i := lay.PageIndexOf(f.Y)
-			pg := lay.Pages[i]
-			out[f.Box.Node] = append(out[f.Box.Node], script.Box{PageNum: i + 1,
-				X: f.X + pg.Margins[css.Left], Y: f.Y - pg.OffsetY + pg.Margins[css.Top], W: f.W, H: f.H})
-		}
-		for _, c := range f.Children {
-			walk(c)
-		}
-	}
-	walk(lay.Root)
-	return out
 }

@@ -3,6 +3,10 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
+
 	"github.com/magefile/mage/mg"
 	"github.com/magefile/mage/sh"
 )
@@ -10,6 +14,32 @@ import (
 // Build compiles the CLI into bin/merino.
 func Build() error {
 	return sh.RunV("go", "build", "-o", "bin/merino", "./cmd/merino")
+}
+
+// Wasm builds the WebAssembly module for browsers and Node into
+// bin/wasm: merino.wasm (with scripting), merino-noscript.wasm (without
+// the JavaScript engine, 18 MB smaller), Go's wasm_exec.js loader and
+// the demo page.
+func Wasm() error {
+	env := map[string]string{"GOOS": "js", "GOARCH": "wasm"}
+	if err := os.MkdirAll("bin/wasm", 0o755); err != nil {
+		return err
+	}
+	flags := []string{"build", "-trimpath", "-ldflags=-s -w"}
+	if err := sh.RunWithV(env, "go", append(flags, "-o", "bin/wasm/merino.wasm", "./cmd/merino-wasm")...); err != nil {
+		return err
+	}
+	if err := sh.RunWithV(env, "go", append(flags, "-tags", "noscript", "-o", "bin/wasm/merino-noscript.wasm", "./cmd/merino-wasm")...); err != nil {
+		return err
+	}
+	root, err := sh.Output("go", "env", "GOROOT")
+	if err != nil {
+		return err
+	}
+	if err := sh.Copy("bin/wasm/wasm_exec.js", filepath.Join(strings.TrimSpace(root), "lib", "wasm", "wasm_exec.js")); err != nil {
+		return err
+	}
+	return sh.Copy("bin/wasm/index.html", "cmd/merino-wasm/index.html")
 }
 
 // Test runs the test suite with the race detector.

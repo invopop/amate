@@ -84,6 +84,31 @@ bin/merino [-debug] [-scripting] [-fonts dir]... [-no-system-fonts] [-cpuprofile
 directory of font files (`MERINO_FONTS=dir:dir` too). `MERINO_FLEXDBG=1` and
 `MERINO_TABLEDBG=1` print flex and table sizing decisions.
 
+## WebAssembly
+
+`mage wasm` builds merino for browsers and Node into `bin/wasm`, with Go's
+`wasm_exec.js` loader and a demo page (serve the directory over HTTP and
+open `index.html`). The module registers a global function:
+
+```js
+const pdf = await merinoRender(html, { base: location.href, scripting: true })
+// pdf is a Uint8Array
+```
+
+| module | raw | brotli |
+|---|---|---|
+| `merino.wasm` | 44 MB | 7.5 MB |
+| `merino-noscript.wasm` (built with `-tags noscript`, no JavaScript engine) | 26 MB | 5.4 MB |
+
+Stylesheets, fonts and images are downloaded with the browser's `fetch`,
+so they must allow CORS. Node hosts must pass `options.fetch`, an async
+function `(url) => Uint8Array`, because Go turns its fetch transport off
+under Node; any host can pass one to add a proxy, credentials or a
+cache. There is no font cache between calls and no system fonts. The
+Portuguese multipage invoice renders the same as the native build, its
+script included, with words within 0.01 pt (floating point differs
+slightly between x86 and WebAssembly).
+
 ## Fonts
 
 `internal/text/fonts` bundles Liberation Sans/Serif/Mono 2.x and Noto Sans
