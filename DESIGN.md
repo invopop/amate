@@ -266,6 +266,16 @@ reference PDF:
   `<em>Drylab</em>News` stays on one line and overflows like a word
   wider than its line; the line breaks only at the next real opportunity
   (measured; `paragraph.breakAt`). The newsletter's title depends on it.
+- **`float: page bottom` met inside columns** sits at the bottom of the
+  page across all the columns, and every column of that page stops
+  above it. It stays on the page it is met on when the content met so
+  far on that page, spread over all its columns, still fits above it
+  (a float met at the foot of the first column takes the page bottom and
+  the column text flows on); otherwise it takes the next page's bottom
+  (measured in four configurations). The space is reserved on the page
+  through the float plan (`pageBot`) for the next layout round, like a
+  top float's; the newsletter's meetings box depends on it. Column
+  balancing trials restore the plan's page reservations, not zero.
 - **A margin box without area draws nothing**: a page with `margin: 0`
   shows no running header even when `@top-left` has content (measured;
   the cover of the CSS book sample and the blank page after it).

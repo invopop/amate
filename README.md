@@ -29,7 +29,7 @@ produced (Sparksuite, Anvil, Bootstrap 3 and 5, receipt-templates, Tufte CSS,
 github-markdown-css) render legibly too, and the reference renderer's own
 sample documents drove the paged-media features: `:first`/`:left`/`:right`
 and named pages, running strings (`string-set`), cross-references
-(`target-counter`), page floats, absolute and relative positioning, background images
+(`target-counter`), page floats (page-wide ones inside columns too), page padding and borders, absolute and relative positioning, background images
 and multi-column layout, footnotes (`float: footnote`, `@footnotes`,
 column footnotes), hyphenation (bundled patterns for seven languages),
 page-side layout (`float: outside`, `margin-outside`), top floats that

@@ -369,7 +369,7 @@ func (s *pageSeq) materialise() {
 	s.styles = append(s.styles, ps)
 	s.names = append(s.names, s.curName)
 	s.blanks = append(s.blanks, s.nextBlank)
-	s.reserves = append(s.reserves, 0)
+	s.reserves = append(s.reserves, s.d.floats.pageBot[n])
 	s.topRes = append(s.topRes, s.d.floats.pageRes[n])
 	s.tops = append(s.tops, s.tops[n]+h)
 	s.nextFirst, s.nextBlank = false, false

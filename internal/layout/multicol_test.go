@@ -100,3 +100,23 @@ p { margin: 0 }
 		t.Errorf("rules at x=%.2f/%.2f h=%.2f, want 100.67/207.33 and 24", rules[0].X, rules[1].X, rules[0].H)
 	}
 }
+
+// TestPageBottomFloatInColumns pins the measured rule for `float: page
+// bottom` met inside a column: the float sits at the bottom of the page
+// across all the columns and every column of that page stops above it.
+func TestPageBottomFloatInColumns(t *testing.T) {
+	paras := ""
+	for i := 0; i < 60; i++ {
+		paras += "<p>text</p>"
+	}
+	r := layoutHTML(t, `<style>@page { size: 400pt 300pt; margin: 20pt } body { margin: 0; font-family: "Liberation Sans"; font-size: 10pt; line-height: 12pt } p { margin: 0 } .c { columns: 2; column-gap: 20pt }
+aside { float: page bottom; height: 40pt; margin: 0 }</style><div class="c"><p>a</p><p>b</p><aside id="f">note</aside>`+paras+`</div>`)
+	f := byID(t, r, "f")
+	if !f.Pinned || f.Page != 0 || !near(f.X, 0) || !near(f.W, 360) || !near(f.Y, 220) {
+		t.Errorf("float at (%.1f, %.1f) %.1fx%.1f pinned=%v page=%d, want (0, 220) 360 wide on page index 0", f.X, f.Y, f.W, f.H, f.Pinned, f.Page)
+	}
+	low := findFrag(r, func(fr *Fragment) bool { return fr.Text != nil && fr.Y < f.Y-0.01 && fr.Y+fr.H > f.Y+0.01 })
+	if low != nil {
+		t.Errorf("column text %q at y=%.1f reaches below the float's top (220)", string(low.Text.Runes), low.Y)
+	}
+}

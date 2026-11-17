@@ -1439,6 +1439,9 @@ func (d *Doc) pageFloat(c *Box, pg *pager, curY *float64, childP *margins, conte
 	if c.Style.Float == css.FloatTop {
 		return d.topFloat(c, pg, curY, childP, contentX, cw, fh, innerKnown)
 	}
+	if c.Style.PageFloat && pg.cols != nil {
+		return d.pageBottomFloatInColumns(c, pg, y0, fh, innerKnown)
+	}
 	trial := d.layoutBlockBox(c, contentX, 0, cw, fh, innerKnown, &floatCtx{}, nil, &margins{}, layoutOpts{forceW: -1, forceH: -1})
 	e := resolveEdges(c.Style, cw)
 	h := trial.H + e.margin[css.Top] + e.margin[css.Bottom]
@@ -1760,16 +1763,17 @@ func spansColumns(c *Box) bool {
 // floatSlot names a page, or a column of a multi-column container, where
 // a top float asked for space.
 type floatSlot struct {
-	node *html.Node // the multi-column container; nil for a page
-	i    int        // page or column index
+	node   *html.Node // the multi-column container; nil for a page
+	i      int        // page or column index
+	bottom bool       // space at the bottom of the page (a page bottom float met in columns)
 }
 
 // slotOf is the page or column of strip position y.
 func (p *pager) slotOf(y float64) floatSlot {
 	if p.cols != nil {
-		return floatSlot{p.cols.node, p.cols.colOf(y)}
+		return floatSlot{node: p.cols.node, i: p.cols.colOf(y)}
 	}
-	return floatSlot{nil, p.pageOf(y)}
+	return floatSlot{i: p.pageOf(y)}
 }
 
 // floatPlan carries, from one layout round to the next, the space top
@@ -1779,6 +1783,7 @@ func (p *pager) slotOf(y float64) floatSlot {
 type floatPlan struct {
 	taken   map[*html.Node]floatReservation
 	pageRes map[int]float64
+	pageBot map[int]float64
 	colRes  map[*html.Node]map[int]float64
 	changed bool
 	frozen  bool
@@ -1790,7 +1795,7 @@ type floatReservation struct {
 }
 
 func newFloatPlan() *floatPlan {
-	return &floatPlan{taken: map[*html.Node]floatReservation{}, pageRes: map[int]float64{}, colRes: map[*html.Node]map[int]float64{}}
+	return &floatPlan{taken: map[*html.Node]floatReservation{}, pageRes: map[int]float64{}, pageBot: map[int]float64{}, colRes: map[*html.Node]map[int]float64{}}
 }
 
 // reserve records h points at the top of slot for the float of node n,
@@ -1807,9 +1812,12 @@ func (fp *floatPlan) reserve(n *html.Node, slot floatSlot, h float64) bool {
 		fp.release(n)
 	}
 	fp.taken[n] = floatReservation{slot, h}
-	if slot.node == nil {
+	switch {
+	case slot.node == nil && slot.bottom:
+		fp.pageBot[slot.i] += h
+	case slot.node == nil:
 		fp.pageRes[slot.i] += h
-	} else {
+	default:
 		if fp.colRes[slot.node] == nil {
 			fp.colRes[slot.node] = map[int]float64{}
 		}
@@ -1826,9 +1834,12 @@ func (fp *floatPlan) release(n *html.Node) {
 		return
 	}
 	delete(fp.taken, n)
-	if r.slot.node == nil {
+	switch {
+	case r.slot.node == nil && r.slot.bottom:
+		fp.pageBot[r.slot.i] -= r.h
+	case r.slot.node == nil:
 		fp.pageRes[r.slot.i] -= r.h
-	} else {
+	default:
 		fp.colRes[r.slot.node][r.slot.i] -= r.h
 	}
 	fp.changed = true
@@ -1837,12 +1848,15 @@ func (fp *floatPlan) release(n *html.Node) {
 // snapshot copies the plan, so trial layouts (column balancing) can
 // start from the same state and only the accepted one leaves its mark.
 func (fp *floatPlan) snapshot() *floatPlan {
-	c := &floatPlan{taken: map[*html.Node]floatReservation{}, pageRes: map[int]float64{}, colRes: map[*html.Node]map[int]float64{}, changed: fp.changed, frozen: fp.frozen}
+	c := &floatPlan{taken: map[*html.Node]floatReservation{}, pageRes: map[int]float64{}, pageBot: map[int]float64{}, colRes: map[*html.Node]map[int]float64{}, changed: fp.changed, frozen: fp.frozen}
 	for k, v := range fp.taken {
 		c.taken[k] = v
 	}
 	for k, v := range fp.pageRes {
 		c.pageRes[k] = v
+	}
+	for k, v := range fp.pageBot {
+		c.pageBot[k] = v
 	}
 	for k, m := range fp.colRes {
 		c.colRes[k] = map[int]float64{}
@@ -1856,7 +1870,7 @@ func (fp *floatPlan) snapshot() *floatPlan {
 // restore puts the plan back to a snapshot.
 func (fp *floatPlan) restore(s *floatPlan) {
 	c := s.snapshot()
-	fp.taken, fp.pageRes, fp.colRes, fp.changed = c.taken, c.pageRes, c.colRes, c.changed
+	fp.taken, fp.pageRes, fp.pageBot, fp.colRes, fp.changed = c.taken, c.pageRes, c.pageBot, c.colRes, c.changed
 }
 
 // leftPageAt reports whether the page holding strip position y of pg is a
@@ -2068,6 +2082,51 @@ func (d *Doc) pageTopFloatInColumns(c *Box, pg *pager, y0, fh float64, innerKnow
 	return nil
 }
 
+// pageBottomFloatInColumns places `float: page bottom` met inside a
+// column at the bottom of the page, across all the columns (measured:
+// the newsletter's meetings box sits under both columns). The space is
+// reserved on the page for the next layout round, which cuts every
+// column of that page short; once reserved, the float is pinned there
+// in page coordinates.
+func (d *Doc) pageBottomFloatInColumns(c *Box, pg *pager, y0, fh float64, innerKnown bool) *Fragment {
+	cs := pg.cols
+	outer := cs.outer
+	if outer == nil || !outer.active() || outer.seq == nil {
+		return nil
+	}
+	i := cs.colOf(y0)
+	py := cs.pageTop(i/cs.n) + y0 - cs.tops[i]
+	opts := layoutOpts{forceW: -1, forceH: -1, noTopMargin: true}
+	trial := d.layoutBlockBox(c, cs.x0, 0, cs.width, fh, innerKnown, &floatCtx{}, nil, &margins{}, opts)
+	e := resolveEdges(c.Style, cs.width)
+	h := trial.H + e.margin[css.Top] + e.margin[css.Bottom]
+	page := outer.pageOf(py)
+	// It fits on this page when the content met so far on the page,
+	// spread over all its columns, still fits above it (measured: a float
+	// met at the foot of the first column takes the page bottom and the
+	// column text flows on; one met at the foot of the last column goes
+	// to the next page). Otherwise the next page's bottom.
+	p := i / cs.n
+	used := y0 - cs.tops[p*cs.n]
+	avail := cs.heightOf(p)
+	if res, has := d.floats.taken[c.Node]; has && res.slot.bottom && res.slot.node == nil && res.slot.i == page {
+		avail += res.h // the page is already cut for this float
+	}
+	if used/float64(cs.n)+h > avail+0.01 {
+		page++
+	}
+	slot := floatSlot{i: page, bottom: true}
+	if res, has := d.floats.taken[c.Node]; has && res.slot == slot {
+		outer.seq.ensure(page)
+		fy := outer.seq.tops[page+1] - h
+		cf := d.layoutBlockBox(c, cs.x0, fy+e.margin[css.Top], cs.width, fh, innerKnown, &floatCtx{}, nil, &margins{}, opts)
+		cf.Pinned, cf.Page = true, page
+		return cf
+	}
+	d.floats.reserve(c.Node, slot, h)
+	return nil
+}
+
 // layoutSnap is the document state a trial layout may change besides its
 // fragments: footnotes and floats pinned to pages, the space they took on
 // those pages, and the float plan.
@@ -2107,7 +2166,9 @@ func (d *Doc) restore(s layoutSnap, pg *pager) {
 	if pg != nil && pg.seq != nil {
 		copy(pg.seq.reserves, s.reserves)
 		for i := len(s.reserves); i < len(pg.seq.reserves); i++ {
-			pg.seq.reserves[i] = 0
+			// Pages materialised during the trial keep what the float
+			// plan reserved on them, as materialise would give them.
+			pg.seq.reserves[i] = d.floats.pageBot[i]
 		}
 		copy(pg.seq.topRes, s.topRes)
 		for i := len(s.topRes); i < len(pg.seq.topRes); i++ {
