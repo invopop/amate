@@ -62,9 +62,10 @@ func TestPageSequence(t *testing.T) {
 	if got := marginText(r.Pages[1]); got != "L 2" && got != "L2" {
 		t.Errorf("page 2 margin text %q, want L2", got)
 	}
-	// The body group starts a new page: named page "body", :first (so the
-	// top-left box is suppressed and the top margin is 60pt), page counter
-	// reset to 1.
+	// The body group starts a new page: named page "body" with the page
+	// counter reset to 1. It does not match :first (measured: only the
+	// document's first page does), so the top-left box keeps the chapter
+	// string and the top margin stays 20pt.
 	b := byID(t, r, "b")
 	bp := -1
 	for i, p := range r.Pages {
@@ -75,11 +76,11 @@ func TestPageSequence(t *testing.T) {
 	if bp < 0 {
 		t.Fatalf("body group does not start a page (y=%.1f)", b.Y)
 	}
-	if got := marginText(r.Pages[bp]); strings.Contains(got, "Intro") || !strings.Contains(got, "B1") && !strings.Contains(got, "B 1") {
-		t.Errorf("body first page margin text %q, want B1 without the chapter string", got)
+	if got := marginText(r.Pages[bp]); !strings.Contains(got, "Intro") || !strings.Contains(got, "1") || strings.Contains(got, "B") {
+		t.Errorf("body first page margin text %q, want the chapter string and page 1 without the :first box", got)
 	}
-	if bp != 2 || !near(r.Pages[bp].Margins[0], 60) {
-		t.Errorf("body group starts on page index %d with top margin %.1f, want 2 and 60", bp, r.Pages[bp].Margins[0])
+	if bp != 2 || !near(r.Pages[bp].Margins[0], 20) {
+		t.Errorf("body group starts on page index %d with top margin %.1f, want 2 and 20", bp, r.Pages[bp].Margins[0])
 	}
 	// The next chapter breaks to a right page: the page after the body's
 	// first page is blank if needed, and the chapter page shows "Next".
@@ -130,5 +131,55 @@ a::after { content: " p" target-counter(attr(href), page) " c" target-counter(at
 	text := strings.Join(got, "")
 	if !strings.Contains(text, "p3") || !strings.Contains(text, "c2") {
 		t.Errorf("cross-reference text %q, want page 3 and chapter 2", text)
+	}
+}
+
+// TestRelativePosition checks that position: relative moves a block with
+// its content and an inline on its line, that nested offsets add up, that
+// a percentage top against an auto-height containing block is ignored,
+// and that the flow is unaffected.
+func TestRelativePosition(t *testing.T) {
+	r := layoutHTML(t, `<style>body{margin:0;width:300pt;font-family:"Liberation Sans";font-size:10pt;line-height:12pt} p{margin:0}
+#a{position:relative;left:20pt;top:-5pt} #b{position:relative;right:10pt;bottom:4pt} #h{height:40pt;position:relative;top:10%} #c{position:relative;left:50%}</style>
+<p id="a">a<span id="b">b</span></p><p id="n">n</p><div id="h"><p id="c">c</p></div>`)
+	a := textOf(byID(t, r, "a"))
+	if !near(a.X, 20) || !near(a.Y, -5) {
+		t.Errorf("relative block text at (%.2f, %.2f), want (20, -5)", a.X, a.Y)
+	}
+	b := findFrag(r, func(f *Fragment) bool {
+		return f.Text != nil && f.Box != nil && f.Box.Parent != nil && f.Box.Parent.Node != nil && attr(f.Box.Parent.Node, "id") == "b"
+	})
+	if b == nil {
+		t.Fatal("no text for #b")
+	}
+	if !near(b.X, a.X+a.W-10) || !near(b.Y, -9) {
+		t.Errorf("relative inline text at (%.2f, %.2f), want (%.2f, -9)", b.X, b.Y, a.X+a.W-10)
+	}
+	if n := textOf(byID(t, r, "n")); !near(n.X, 0) || !near(n.Y, 12) {
+		t.Errorf("following block at (%.2f, %.2f), want (0, 12): relative offsets must not move the flow", n.X, n.Y)
+	}
+	if h := byID(t, r, "h"); !near(h.Y, 24) {
+		t.Errorf("percentage top against an auto-height containing block moved the box to y=%.2f, want 24", h.Y)
+	}
+	if c := textOf(byID(t, r, "c")); !near(c.X, 150) || !near(c.Y, 24) {
+		t.Errorf("nested relative at (%.2f, %.2f), want (150, 24)", c.X, c.Y)
+	}
+}
+
+// TestMarginBoxCounters pins the measured rule for an element counter in
+// a page margin box: the value from the first reset or increment on the
+// page, else the one carried from the pages before.
+func TestMarginBoxCounters(t *testing.T) {
+	r := layoutHTML(t, `<style>@page { size: 300pt 200pt; margin: 30pt; @top-left { content: "ch" counter(chapter) } }
+body { margin: 0; font-family: "Liberation Sans"; font-size: 10pt; line-height: 12pt } h1 { counter-increment: chapter; margin: 0; font-size: 10pt } .b { page-break-before: always }</style>
+<h1>A</h1><h1>B</h1><p class="b">two</p><p class="b">three</p><h1>C</h1><p class="b">four</p><p>x</p><h1>D</h1>`)
+	want := []string{"ch1", "ch2", "ch3", "ch4"}
+	if len(r.Pages) != len(want) {
+		t.Fatalf("%d pages, want %d", len(r.Pages), len(want))
+	}
+	for i, w := range want {
+		if got := strings.ReplaceAll(marginText(r.Pages[i]), " ", ""); got != w {
+			t.Errorf("page %d margin text %q, want %q", i+1, got, w)
+		}
 	}
 }

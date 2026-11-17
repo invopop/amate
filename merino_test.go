@@ -93,3 +93,18 @@ func TestRenderMalformed(t *testing.T) {
 		t.Fatal("no pages")
 	}
 }
+
+// TestRenderBackgroundImage checks that a background image paints on a
+// box without a background colour: the catalogue sample's page shapes
+// are `background: url(…) no-repeat` on transparent boxes.
+func TestRenderBackgroundImage(t *testing.T) {
+	png := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+	out, err := merino.Render(context.Background(), []byte(`<style>div{width:100pt;height:100pt;background:url(`+png+`) no-repeat 10pt bottom}</style><div></div>`),
+		merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(out, []byte("/Subtype /Image")) && !bytes.Contains(out, []byte("/Subtype/Image")) {
+		t.Error("no image object in the output: the background image was not painted")
+	}
+}

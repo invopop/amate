@@ -146,6 +146,31 @@ func TestReplacedPercentIntrinsic(t *testing.T) {
 	}
 }
 
+// TestPercentWidthShrinkToFit pins the measured rule for a percentage
+// width image inside a shrink-to-fit box: the image's max-content
+// contribution is the percentage of the box's available width (the
+// containing block less the insets for an absolute box), and the image
+// then resolves against the box's width. A 100×50 image at width: 50%
+// in an absolute box with left: 20pt in a 400pt block gives a 190pt
+// box and a 95pt image; in a float, 200 and 100; an inline-block in
+// the absolute box compounds to 95 and 47.5.
+func TestPercentWidthShrinkToFit(t *testing.T) {
+	src := pngDataURL(100, 50)
+	r := layoutHTML(t, `<style>body{margin:0;width:400pt;position:relative;height:600pt;font:10pt "Liberation Sans"} img{display:block}
+.a{position:absolute;left:20pt;top:0} .a img{width:50%}
+.f{float:left;margin-top:150pt} .f img{width:50%}
+.i{display:inline-block} .i img{width:50%}</style>`+
+		`<div class="a" id="a"><img id="ai" src="`+src+`"></div>`+
+		`<div class="f" id="f"><img id="fi" src="`+src+`"></div>`+
+		`<div style="position:absolute;top:300pt;left:20pt" id="o"><span class="i" id="i"><img id="ii" src="`+src+`"></span></div>`)
+	want := map[string]float64{"a": 190, "ai": 95, "f": 200, "fi": 100, "o": 190, "i": 95, "ii": 47.5}
+	for id, w := range want {
+		if f := byID(t, r, id); !near(f.W, w) {
+			t.Errorf("#%s w=%.2f, want %.2f", id, f.W, w)
+		}
+	}
+}
+
 // pngDataURL encodes a blank PNG of the given pixel size as a data: URL.
 func pngDataURL(w, h int) string {
 	var buf bytes.Buffer

@@ -14,17 +14,18 @@ import (
 // margins accumulates adjoining vertical margins (CSS 2.1 §8.3.1).
 type margins struct {
 	pos, neg float64
-	// truncate drops whatever collapses into this accumulator until the
-	// first box resolves it: the margin at the top of the first page is
-	// truncated like one at a page break (the reference renderer starts
-	// the document's first box flush with the page area).
-	truncate bool
+	// top marks the accumulator at the top of a page (the first page, or
+	// one after a forced break): what collapses into it collapses with
+	// the page's top margin as well, so only the excess over limit is
+	// left (measured: a 50pt margin on the first box puts it 50pt from
+	// the page edge whatever the page margin, 100pt beats a 54pt page
+	// margin by 46pt; a page with a top margin box keeps the margin
+	// whole, limit 0; a pager without pages truncates it, limit +Inf).
+	top   bool
+	limit float64
 }
 
 func (m *margins) add(v float64) {
-	if m.truncate {
-		return
-	}
 	if v >= 0 {
 		m.pos = maxf(m.pos, v)
 	} else {
@@ -33,15 +34,17 @@ func (m *margins) add(v float64) {
 }
 
 func (m *margins) merge(o *margins) {
-	if m.truncate {
-		return
-	}
 	m.pos = maxf(m.pos, o.pos)
 	m.neg = minf(m.neg, o.neg)
 }
 
-func (m *margins) value() float64 { return m.pos + m.neg }
-func (m *margins) reset()         { *m = margins{} }
+func (m *margins) value() float64 {
+	if m.top {
+		return maxf(m.pos-m.limit, 0) + m.neg
+	}
+	return m.pos + m.neg
+}
+func (m *margins) reset() { *m = margins{} }
 
 // pager maps the continuous strip of flow coordinates to pages. With a
 // page sequence the strip is cut at the content height of each page
@@ -59,6 +62,20 @@ type pager struct {
 }
 
 func (p *pager) active() bool { return p != nil && (p.seq != nil || p.cols != nil || p.ch > 0) }
+
+// topLimit returns the page top margin that a margin at the top of the
+// page holding strip position y collapses with: none when the page has
+// a top margin box with content, everything without a page sequence.
+func (p *pager) topLimit(y float64) float64 {
+	if p == nil || p.seq == nil {
+		return math.Inf(1)
+	}
+	st := p.seq.styles[p.seq.pageOf(y)]
+	if hasTopMarginBox(st) {
+		return 0
+	}
+	return st.Margin[css.Top]
+}
 
 func (p *pager) pageOf(y float64) int {
 	if !p.active() {
@@ -371,6 +388,14 @@ func (d *Doc) placeAbs(ab *Box, x, y, w, h float64) *Fragment {
 	ae := resolveEdges(st, w)
 	opts := layoutOpts{forceW: -1, forceH: -1, shrink: true, avail: w}
 	left, right := !st.Left.IsAuto(), !st.Right.IsAuto()
+	// The available width for shrink-to-fit excludes the insets (CSS 2.1
+	// §10.3.7; measured).
+	if left {
+		opts.avail -= st.Left.Resolve(w, 0)
+	}
+	if right {
+		opts.avail -= st.Right.Resolve(w, 0)
+	}
 	if left && right && st.Width.IsAuto() {
 		opts.shrink = false
 		opts.forceW = maxf(w-st.Left.Resolve(w, 0)-st.Right.Resolve(w, 0)-ae.horizontal(), 0)
@@ -424,8 +449,11 @@ func (d *Doc) usedWidth(b *Box, e *edges, cbW float64, o layoutOpts) float64 {
 		cw = maxf(cw, 0)
 	}
 	if cw < 0 && o.shrink {
-		mn, mx := d.intrinsic(b)
 		availC := o.avail - e.horizontal()
+		saved := d.pctAvail
+		d.pctAvail = maxf(availC, 0)
+		mn, mx := d.intrinsic(b)
+		d.pctAvail = saved
 		cw = minf(maxf(mn-bp, availC), mx-bp)
 		return clampWidth(st, e, cw, cbW)
 	}
@@ -529,7 +557,7 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 			resolved = true
 		}
 		contentY := by + e.border[css.Top] + e.padding[css.Top]
-		lines, h, _ := d.layoutInline(b, contentX, contentY, cw, cfl, pg)
+		lines, h, _ := d.layoutInline(b, contentX, contentY, cw, fh, fh >= 0, cfl, pg)
 		frag.Children = append(frag.Children, lines...)
 		if len(lines) > 0 && pg != nil && pg.seq != nil {
 			d.contentMax = maxf(d.contentMax, contentY+h)
@@ -580,14 +608,22 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 				}
 				curY = cfl.clearY(curY, c.Style.Clear)
 			}
+			if c.AfterOutOfFlow && pg != nil && pg.cols == nil {
+				d.boxMax = maxf(d.boxMax, curY)
+			}
 			if pg != nil {
 				// Margins before a forced break are truncated (CSS Fragmentation
 				// §5.2), so the break is measured from the content so far.
 				if ny, ok := d.pageBreakBefore(c, pg, curY); ok {
-					// The margin at the top of the new page is truncated too
-					// (measured: on the element with the break and on its
-					// first child alike).
-					*childP = margins{truncate: true}
+					// The margin at the top of the new page collapses with
+					// the page margin (measured: on the element with the
+					// break and on its first child alike). A break taken
+					// in place keeps collapsing as before (measured: a
+					// title page's 6cm margin under the body's padding
+					// stays whole).
+					if ny > curY+0.01 {
+						*childP = margins{top: true, limit: pg.topLimit(ny)}
+					}
 					curY = ny
 					if !resolved {
 						by = curY
@@ -632,6 +668,10 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 				}
 			}
 			frag.Children = append(frag.Children, cf)
+			if pg != nil && pg.cols == nil {
+				// Page flow only: column strips have their own coordinates.
+				d.boxMax = maxf(d.boxMax, cf.Y)
+			}
 			if cf.H == 0 && cf.selfCollapsing {
 				continue
 			}
@@ -642,9 +682,11 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 			curY = cf.Y + cf.H
 			if c.Style.BreakAfter == css.BreakPage && pg != nil {
 				curY += childP.value()
-				curY = pg.nextTop(curY)
-				// The margin at the top of the new page is truncated.
-				*childP = margins{truncate: true}
+				if ny := pg.nextTop(curY); ny > curY+0.01 {
+					curY = ny
+					// The margin at the top of the new page collapses with the page margin.
+					*childP = margins{top: true, limit: pg.topLimit(curY)}
+				}
 			}
 		}
 		if resolved {
@@ -836,12 +878,12 @@ func (d *Doc) replacedSize(b *Box, cbW float64, cbHKnown bool, cbH float64) (flo
 }
 
 // measureAtomic lays out an inline-block or inline image for line layout.
-func (d *Doc) measureAtomic(it *item, cbW float64) {
+func (d *Doc) measureAtomic(it *item, cbW, cbH float64, cbHKnown bool) {
 	b := it.box
 	e := resolveEdges(b.Style, maxf(cbW, 0))
 	it.marginTop, it.marginBottom = e.margin[css.Top], e.margin[css.Bottom]
 	if b.Image != nil {
-		w, h := d.replacedSize(b, cbW, false, 0)
+		w, h := d.replacedSize(b, cbW, cbHKnown, cbH)
 		it.frag = &Fragment{Box: b, W: w + e.bpHorizontal(), H: h + e.bpVertical(), Image: b.Image}
 		it.w = it.frag.W + e.margin[css.Left] + e.margin[css.Right]
 		it.h = it.frag.H
@@ -933,6 +975,14 @@ func assignCounters(root *Box) map[string]*Box {
 				in := &counterInst{name: op.Name, value: op.Value, origin: b}
 				scope = append(scope, in)
 				created = append(created, in)
+			}
+			if len(resets)+len(incs) > 0 {
+				b.CounterVals = map[string]int{}
+				for _, op := range append(append([]css.CounterOp(nil), resets...), incs...) {
+					if in := innermost(scope, op.Name); in != nil {
+						b.CounterVals[op.Name] = in.value
+					}
+				}
 			}
 			if b.Node != nil {
 				if id := attr(b.Node, "id"); id != "" {
@@ -1146,6 +1196,22 @@ func (d *Doc) counterText(b *Box) string {
 	case "pages":
 		return formatCounter(d.counters["pages"], style)
 	}
+	if as, ok := d.counterPages[parts[1]]; ok {
+		// In a page margin box: the value from the first reset or
+		// increment on the page, else the one carried from before
+		// (measured).
+		v := 0
+		for _, a := range as {
+			if a.page > d.curPage {
+				break
+			}
+			v = a.value
+			if a.page == d.curPage {
+				break
+			}
+		}
+		return formatCounter(v, style)
+	}
 	return string(b.Text)
 }
 
@@ -1215,10 +1281,17 @@ func (d *Doc) pageBreakBefore(c *Box, pg *pager, y float64) (float64, bool) {
 		return y, false
 	}
 	// A page that holds no content yet (only ancestors' top edges) takes
-	// the break in place instead of leaving a blank page behind.
-	if d.contentMax > pg.top(y)+0.01 {
+	// the break in place instead of leaving a blank page behind; any box
+	// placed on it, empty or out of flow, counts as content.
+	switch {
+	case d.contentMax > pg.top(y)+0.01:
 		y = pg.nextTop(y)
-	} else {
+	case d.boxMax >= pg.top(y)-0.01:
+		// Boxes but no content: the flow may still sit at the page top,
+		// where nextTop would stay.
+		b := pg.bottom(y)
+		y = b + pg.topReserve(b)
+	default:
 		y = pg.top(y) + (y - pg.top(y))
 	}
 	if pg.seq != nil {
@@ -1226,7 +1299,9 @@ func (d *Doc) pageBreakBefore(c *Box, pg *pager, y float64) (float64, bool) {
 			y = pg.seq.parity(y, brk == css.BreakRight)
 		}
 		if newName || group {
-			pg.seq.restart(pg.seq.pageOf(y), st.PageName, st.PageGroupStart)
+			// A page group start does not make its first page match
+			// :first (measured: only the document's first page does).
+			pg.seq.restart(pg.seq.pageOf(y), st.PageName, false)
 		}
 	}
 	return y, true
@@ -1899,10 +1974,11 @@ type layoutSnap struct {
 	topRes     []float64
 	plan       *floatPlan
 	contentMax float64
+	boxMax     float64
 }
 
 func (d *Doc) snapshot(pg *pager) layoutSnap {
-	s := layoutSnap{pinned: len(d.pinned), fnPage: map[int][]*Fragment{}, plan: d.floats.snapshot(), contentMax: d.contentMax}
+	s := layoutSnap{pinned: len(d.pinned), fnPage: map[int][]*Fragment{}, plan: d.floats.snapshot(), contentMax: d.contentMax, boxMax: d.boxMax}
 	for k, v := range d.fnPage {
 		s.fnPage[k] = append([]*Fragment(nil), v...)
 	}
@@ -1923,6 +1999,7 @@ func (d *Doc) restore(s layoutSnap, pg *pager) {
 	}
 	d.floats.restore(s.plan)
 	d.contentMax = s.contentMax
+	d.boxMax = s.boxMax
 	if pg != nil && pg.seq != nil {
 		copy(pg.seq.reserves, s.reserves)
 		for i := len(s.reserves); i < len(pg.seq.reserves); i++ {

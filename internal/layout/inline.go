@@ -55,7 +55,7 @@ type paragraph struct {
 }
 
 // flatten walks the inline content of a block container.
-func (d *Doc) flatten(b *Box, cbW float64) *paragraph {
+func (d *Doc) flatten(b *Box, cbW, cbH float64, cbHKnown bool) *paragraph {
 	p := &paragraph{rtl: b.Style.Direction == css.RTL}
 	var prevSpace = true // collapse leading spaces
 	var walk func(n *Box)
@@ -112,7 +112,7 @@ func (d *Doc) flatten(b *Box, cbW float64) *paragraph {
 					continue
 				}
 				it := &item{kind: itemAtomic, box: c, style: c.Style}
-				d.measureAtomic(it, cbW)
+				d.measureAtomic(it, cbW, cbH, cbHKnown)
 				// An atomic inline breaks the space-collapsing chain like a character.
 				prevSpace = false
 				it.start = len(p.text)
@@ -344,8 +344,8 @@ func (it *item) runEnd(pos int) (int, bool) {
 // the total height, and the last baseline.
 //
 //nolint:gocyclo // line building and float placement together; to be split
-func (d *Doc) layoutInline(b *Box, x, y, width float64, fl *floatCtx, pg *pager) ([]*Fragment, float64, float64) {
-	p := d.flatten(b, width)
+func (d *Doc) layoutInline(b *Box, x, y, width, cbH float64, cbHKnown bool, fl *floatCtx, pg *pager) ([]*Fragment, float64, float64) {
+	p := d.flatten(b, width, cbH, cbHKnown)
 	st := b.Style
 	strutA, strutD := d.strut(st)
 	var frags []*Fragment
@@ -1181,7 +1181,7 @@ func (d *Doc) textIntrinsic(b *Box) (float64, float64) {
 // inlineContentIntrinsic measures the inline content of a block/inline
 // box as a paragraph.
 func (d *Doc) inlineContentIntrinsic(b *Box) (float64, float64) {
-	p := d.flatten(b, 0)
+	p := d.flatten(b, 0, 0, false)
 	mn, mx := 0.0, 0.0
 	// Max: sum of all widths between forced breaks. Min: widest
 	// unbreakable run (text segments glued to adjacent open/close edges

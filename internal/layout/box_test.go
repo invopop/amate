@@ -128,3 +128,19 @@ func TestBuildTreeRunningFooter(t *testing.T) {
 		t.Error("running footer is still in the box tree")
 	}
 }
+
+// TestAbsoluteImage checks that an absolutely positioned image leaves
+// the flow and sits at its insets in its containing block (the catalogue
+// sample's QR code: `img { position: absolute; right: 0.5in; bottom: 0.5in }`).
+func TestAbsoluteImage(t *testing.T) {
+	src := pngDataURL(40, 20)
+	r := layoutHTML(t, `<style>body{margin:0;font-family:"Liberation Sans";font-size:10pt;line-height:12pt}
+.c{position:relative;width:300pt;height:200pt} .q{position:absolute;right:20pt;bottom:10pt}</style>`+
+		`<div class="c"><p id="p" style="margin:0">text</p><img class="q" id="q" src="`+src+`"></div><p id="n" style="margin:0">next</p>`)
+	if q := byID(t, r, "q"); !near(q.X, 250) || !near(q.Y, 175) || !near(q.W, 30) || !near(q.H, 15) {
+		t.Errorf("absolute image at (%.2f, %.2f) %.2fx%.2f, want (250, 175) 30x15", q.X, q.Y, q.W, q.H)
+	}
+	if n := byID(t, r, "n"); !near(n.Y, 200) {
+		t.Errorf("block after the container at y=%.2f, want 200: the image must not take flow space", n.Y)
+	}
+}

@@ -152,7 +152,7 @@ func footnoteMarker(fn *Box) (holder, marker *Box) {
 // marker's own edges included: an outside marker's right edge meets the
 // line's left edge, so its last space is the gap before the text.
 func (d *Doc) markerWidth(marker *Box) float64 {
-	p := d.flatten(marker, 0)
+	p := d.flatten(marker, 0, 0, false)
 	w := 0.0
 	for _, it := range p.items {
 		switch it.kind {

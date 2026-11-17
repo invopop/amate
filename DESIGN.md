@@ -109,10 +109,15 @@ production renderer image and is mirrored in the code noted.
   the totals table fill its half of the page with the label column taking
   the slack. Inside a shrink-to-fit container (inline-block, float) the
   table keeps its plain content width.
-- **The margin at the top of the first page is truncated**, like one at
-  a page break: the collapsed top margin of the document's first box is
-  dropped, whether it comes from `body`, a heading or nested blocks, until
-  a border or padding stops the collapse (`margins.truncate`).
+- **The margin at the top of a page collapses with the page margin**:
+  the collapsed top margin of the document's first box, whether it comes
+  from `body`, a heading or nested blocks, until a border or padding stops
+  the collapse, puts the box at the larger of it and the page's top margin
+  from the page edge (a 50pt margin under a 54pt or 1in page margin is
+  swallowed; under `@page { margin: 0 }` or 20pt it is kept whole, and
+  100pt under 54pt leaves 46pt). The same holds after a forced break. A
+  page with a `@top-left`, `@top-center` or `@top-right` box with content
+  keeps the margin whole (`margins.top`, `pager.topLimit`).
 - **`font-style: italic` without an italic face is synthesised** by
   shearing the upright face with a text matrix of `1 0 0.2 1`
   (`paint.syntheticSlant`).
@@ -121,8 +126,10 @@ production renderer image and is mirrored in the code noted.
   syntax) measure the page box in CSS px; `orientation` follows;
   `prefers-color-scheme: light` is true and `dark` false; resolution
   features are true; hover and pointer features and anything unknown are
-  false. Sheets are parsed for A4 first and again when `@page` sets
-  another size.
+  false. Sheets are parsed for the default page first and again when
+  `@page` sets another size. The default page is Letter with 54pt
+  margins, the reference's without a locale (measured; gobl.html sets
+  its sizes explicitly).
 - **Each inline element child of a flex container is a flex item**; only
   runs of text share an anonymous item and whitespace between items is
   dropped (`blockifyFlexItems`). `<span>` pairs under
@@ -131,7 +138,13 @@ production renderer image and is mirrored in the code noted.
   min-content and their natural width (under a fixed `max-width`) to
   max-content (`intrinsic`): a `width: 100%; max-width: 300px` logo sizes
   its auto table column, a `max-width: 100%` logo does not widen its flex
-  column.
+  column. Inside a shrink-to-fit box (float, absolute, inline-block) the
+  percentage instead resolves against the box's available width, the
+  containing block less an absolute box's insets, and the image then
+  resolves against the box's width: a `width: 50%` image in an absolute
+  box with `left: 20pt` in a 400pt block makes the box 190pt and the image
+  95pt, and an inline-block in that box compounds to 95pt and 47.5pt
+  (`pctAvail`). The catalogue sample's cover title depends on it.
 - **Only the first `<thead>` and `<tfoot>` are header and footer**; later
   ones stay in place as row groups (CSS 2.1 §17.2.1), which is where a
   second `<thead>` holding the totals goes.
@@ -152,10 +165,10 @@ production renderer image and is mirrored in the code noted.
   the next page. Inside columns `top` means the column; `float: page top`
   spans the columns at the page top. Moving content takes another layout
   round with the space reserved (`floatPlan`, `topFloat`).
-- **Margins are truncated after a forced break** as well as before it,
-  on the element with the break and on its first child alike; **the first
-  page's top margin is truncated unless the page has a `@top-left`,
-  `@top-center` or `@top-right` box with content** (then it is kept).
+- **Margins after a forced break collapse with the page margin** like
+  those at the top of the first page (above), on the element with the
+  break and on its first child alike; margins before a forced break are
+  truncated.
 - **Collapsed table borders**: the border on each horizontal grid line is
   the widest of those meeting there, a row is that border plus its
   content (the content a full border below the line), and the last line
@@ -205,11 +218,28 @@ reference PDF:
   margins and margin boxes, so the flow strip is cut at per-page content
   heights; the flow keeps the first page's content width (left and right
   pages mirror their margins). `break-before: left | right` inserts a
-  blank page when needed. A forced break on a page that holds no content
-  yet (only ancestors' top edges) takes effect in place, and margins
+  blank page when needed. A forced break on a page that holds no box
+  yet (only ancestors' top edges) takes effect in place; any box placed
+  on the page before it, an empty block, a zero-height one or an
+  absolutely positioned sibling, counts as content and the break is
+  honoured (measured; `Doc.boxMax`, `Box.AfterOutOfFlow`, tracked in the
+  page flow only since column strips have their own coordinates). Margins
   before a forced break are truncated while those after it are kept
   (CSS Fragmentation §5.2); measured since: margins after a forced break
-  are truncated too, see above.
+  collapse with the page's top margin, see above, and a break taken in
+  place leaves the margins collapsing as before.
+- **A margin box without area draws nothing**: a page with `margin: 0`
+  shows no running header even when `@top-left` has content (measured;
+  the cover of the CSS book sample and the blank page after it).
+- **`:first` matches the document's first page only**: a named page
+  group started with `prince-page-group: start` does not make its first
+  page match `name:first` (measured in nine configurations; the thesis
+  sample's `@page body:first` never applies). The group start still
+  forces the break.
+- **An element counter in a page margin box** shows the value from the
+  first reset or increment on the page, else the one carried from the
+  pages before (measured with chapters starting mid-page;
+  `counterAssignments`, `Doc.counterPages`).
 - **Running strings**: `string-set` with `content()`, strings, counters
   and `attr()`; `string(name, start | first | last | first-except)` in
   margin boxes, resolved per page like page counters. `<title>` assigns

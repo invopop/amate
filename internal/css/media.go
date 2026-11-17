@@ -6,15 +6,16 @@ import (
 	"strings"
 )
 
-// A4 in CSS pixels, the page the default evaluator assumes.
+// Letter in CSS pixels, the page the default evaluator assumes: the
+// reference renderer's default page without a locale (measured).
 const (
-	a4WidthPx  = 793.7
-	a4HeightPx = 1122.5
+	defaultWidthPx  = 816
+	defaultHeightPx = 1056
 )
 
-var defaultMedia = MediaFor(a4WidthPx, a4HeightPx)
+var defaultMedia = MediaFor(defaultWidthPx, defaultHeightPx)
 
-// PrintMedia evaluates a media query for an A4 print page; see MediaFor.
+// PrintMedia evaluates a media query for a Letter print page; see MediaFor.
 func PrintMedia(query string) bool { return defaultMedia(query) }
 
 // MediaFor returns the evaluator for a print page of the given size in

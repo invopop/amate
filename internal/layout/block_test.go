@@ -96,3 +96,69 @@ footer { position: running(f); padding: 10pt 0; text-align: right }
 		t.Errorf("float at %.2f below the footer top, want 17 (line bottom minus 5pt)", fl.Y-f.Y)
 	}
 }
+
+// TestInlineImagePercentHeight checks that an inline image resolves a
+// percentage height against its block container's definite height (the
+// catalogue sample's banners: `div { height: 2.7in } img { height: 100% }`)
+// and keeps its natural size under an auto-height container.
+func TestInlineImagePercentHeight(t *testing.T) {
+	src := pngDataURL(100, 50)
+	r := layoutHTML(t, `<style>body{margin:0;width:400pt} .b{height:100pt;overflow:hidden} .b img{height:100%}</style>`+
+		`<div class="b"><img id="i" src="`+src+`"></div><div><img id="j" src="`+src+`" style="height:50%"></div>`)
+	if f := byID(t, r, "i"); !near(f.W, 200) || !near(f.H, 100) {
+		t.Errorf("image at height: 100%% of a 100pt box is %.2fx%.2f, want 200x100", f.W, f.H)
+	}
+	if f := byID(t, r, "j"); !near(f.W, 75) || !near(f.H, 37.5) {
+		t.Errorf("image at height: 50%% of an auto-height box is %.2fx%.2f, want 75x37.5 (natural)", f.W, f.H)
+	}
+}
+
+// TestPageTopMarginCollapse pins the measured rule that a margin at the
+// top of a page collapses with the page's top margin: the box sits at the
+// larger of the two from the page edge, on the first page and after a
+// forced break alike, and a page with a top margin box keeps the margin
+// whole.
+func TestPageTopMarginCollapse(t *testing.T) {
+	for _, tc := range []struct {
+		page string
+		want float64 // y of the first box in the page area
+	}{
+		{"margin: 0", 50},
+		{"margin: 20pt", 30},
+		{"margin: 54pt", 0},
+		{"margin: 54pt; @top-center { content: 'h' }", 50},
+	} {
+		r := layoutHTML(t, `<style>@page { size: 500pt 700pt; `+tc.page+` } body { margin: 0; font-family: "Liberation Sans"; font-size: 10pt; line-height: 12pt }</style>`+
+			`<div id="a" style="margin-top:50pt">x</div><div id="b" style="page-break-before:always;margin-top:50pt">y</div>`)
+		a, b := byID(t, r, "a"), byID(t, r, "b")
+		if !near(a.Y, tc.want) {
+			t.Errorf("@page { %s }: first box at y=%.2f, want %.2f", tc.page, a.Y, tc.want)
+		}
+		if page2 := r.Pages[1].OffsetY; !near(b.Y-page2, tc.want) {
+			t.Errorf("@page { %s }: box after a forced break at y=%.2f on its page, want %.2f", tc.page, b.Y-page2, tc.want)
+		}
+	}
+}
+
+// TestForcedBreakAfterBox pins the measured rule for a forced break on a
+// page that holds no content: an empty block or an absolutely positioned
+// sibling placed before it counts as content and the break is honoured,
+// while only ancestors' top edges let it take effect in place.
+func TestForcedBreakAfterBox(t *testing.T) {
+	for _, tc := range []struct {
+		body  string
+		pages int
+	}{
+		{`<div></div><div style="page-break-before:always">X</div>`, 2},
+		{`<div style="height:0"></div><div style="page-break-before:always">X</div>`, 2},
+		{`<div><p style="position:absolute;left:0;top:0">A</p></div><div style="page-break-before:always">X</div>`, 2},
+		{`<p style="position:absolute;left:0;top:0">A</p><div style="page-break-before:always">X</div>`, 2},
+		{`<div><div style="page-break-before:always">X</div></div>`, 1},
+		{`<div style="page-break-before:always">X</div>`, 1},
+	} {
+		r := layoutHTML(t, `<style>body{margin:0;font-family:"Liberation Sans";font-size:10pt}</style>`+tc.body)
+		if len(r.Pages) != tc.pages {
+			t.Errorf("%s: %d pages, want %d", tc.body, len(r.Pages), tc.pages)
+		}
+	}
+}

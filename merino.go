@@ -257,6 +257,20 @@ func collectSheets(doc *html.Node, load func(string) ([]byte, error), media css.
 				sh.FontFaces[i].Src[j].URL = resolveRef(base, sh.FontFaces[i].Src[j].URL)
 			}
 		}
+		// Background images are found relative to the sheet too.
+		for i := range sh.Rules {
+			for j := range sh.Rules[i].Decls {
+				d := &sh.Rules[i].Decls[j]
+				if d.Name != "background" && d.Name != "background-image" {
+					continue
+				}
+				for k := range d.Value {
+					if d.Value[k].Type == css.TokURL {
+						d.Value[k].Text = resolveRef(base, d.Value[k].Text)
+					}
+				}
+			}
+		}
 		sheets = append(sheets, sh)
 	}
 	sheetRef := func(href string) string {

@@ -44,10 +44,14 @@ type Box struct {
 	Image     *Image
 	Pseudo    string
 	Anonymous bool
-	Href      string
-	ColSpan   int
-	RowSpan   int
-	Marker    bool // list-item marker box
+	// AfterOutOfFlow marks a box preceded by an absolutely positioned or
+	// fixed sibling, which counts as content on its page for forced
+	// breaks (measured).
+	AfterOutOfFlow bool
+	Href           string
+	ColSpan        int
+	RowSpan        int
+	Marker         bool // list-item marker box
 	// Contents marks a display: contents element, whose children are
 	// hoisted into its parent at build time.
 	Contents bool
@@ -61,6 +65,10 @@ type Box struct {
 	// both filled by assignCounters.
 	Strings  []string
 	Counters map[string]int
+	// CounterVals holds, for a box that resets or increments counters,
+	// their values after its own operations (what a page margin box
+	// shows for the page the box starts on).
+	CounterVals map[string]int
 	// BgImage is the loaded background image. Abs lists the absolutely
 	// positioned boxes whose containing block this box is; Fixed marks a
 	// position: fixed box, repeated on every page.
@@ -79,6 +87,9 @@ type Box struct {
 	intrinsicSet  bool
 	minWB, maxWB  float64
 	intrinsicSetB bool
+	// the shrink-to-fit available width the caches were measured under
+	// (percentage widths of replaced boxes resolve against it)
+	intrAvail, intrAvailB float64
 }
 
 // IsInline reports whether the box takes part in inline formatting.
@@ -117,9 +128,12 @@ func attr(n *html.Node, key string) string {
 
 // builder constructs the box tree.
 type builder struct {
-	res     *css.Resolver
-	images  ImageLoader
-	running map[string]*Box
+	// oofPending is set once an out-of-flow box has been registered since
+	// the last in-flow sibling (see Box.AfterOutOfFlow).
+	oofPending bool
+	res        *css.Resolver
+	images     ImageLoader
+	running    map[string]*Box
 	// targets holds resolved target-counter(…, page) texts from an
 	// earlier layout pass, keyed "page:<style>:<id>".
 	targets map[string]string
@@ -188,6 +202,11 @@ func (b *builder) element(n *html.Node) *Box {
 		if box.Image == nil {
 			box.Image = &Image{W: 0, H: 0, Missing: true}
 		}
+		if st.Position == css.PositionFixed || st.Position == css.PositionAbsolute {
+			box.Kind = ReplacedBox
+			b.outOfFlow(box, st)
+			return nil
+		}
 		return box
 	case "a":
 		box.Href = attr(n, "href")
@@ -225,12 +244,7 @@ func (b *builder) element(n *html.Node) *Box {
 			box.Kind = BlockBox // blockified; stray cells get an anonymous table
 		}
 		b.children(n, box)
-		cb := b.cbs[0]
-		if st.Position == css.PositionAbsolute && len(b.cbs) > 1 {
-			cb = b.cbs[len(b.cbs)-2]
-		}
-		box.Fixed = st.Position == css.PositionFixed
-		cb.Abs = append(cb.Abs, box)
+		b.outOfFlow(box, st)
 		return nil
 	}
 	if st.Float == css.FloatFootnote {
@@ -293,10 +307,15 @@ func (b *builder) children(n *html.Node, box *Box) {
 			box.add(marker)
 		}
 	}
+	savedOOF := b.oofPending
+	b.oofPending = false
+	defer func() { b.oofPending = savedOOF }()
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		switch c.Type {
 		case html.ElementNode:
 			if cb := b.element(c); cb != nil {
+				cb.AfterOutOfFlow = b.oofPending
+				b.oofPending = false
 				if cb.Contents {
 					for _, gc := range cb.Children {
 						box.add(gc)
@@ -594,6 +613,19 @@ func wrapInlines(b *Box) {
 	}
 	flush()
 	b.Children = out
+}
+
+// outOfFlow registers an absolutely positioned or fixed box with its
+// containing block: the nearest positioned ancestor (the box itself is on
+// the stack), else the first page area.
+func (b *builder) outOfFlow(box *Box, st *css.Style) {
+	cb := b.cbs[0]
+	if st.Position == css.PositionAbsolute && len(b.cbs) > 1 {
+		cb = b.cbs[len(b.cbs)-2]
+	}
+	box.Fixed = st.Position == css.PositionFixed
+	cb.Abs = append(cb.Abs, box)
+	b.oofPending = true
 }
 
 // anonymousStyle inherits from the parent with box properties reset.

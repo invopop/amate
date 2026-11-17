@@ -139,6 +139,12 @@ type Doc struct {
 	// breakable switches intrinsic min-content to the character-based
 	// measure used for flex items' automatic minimum size.
 	breakable bool
+	// pctAvail is the available width of the shrink-to-fit box being
+	// measured, against which percentage widths of replaced boxes
+	// resolve (measured: an `img { width: 85% }` in an absolutely
+	// positioned box with auto width makes the box 85% of its available
+	// width and is then 85% of that); zero outside shrink-to-fit sizing.
+	pctAvail float64
 	// page counter per page (1-based), total pages
 	counters map[string]int
 	// pageNumbers[i] is the page counter shown on page i (counter-reset:
@@ -155,6 +161,16 @@ type Doc struct {
 	// contentMax is the lowest strip position content has reached, so a
 	// forced break on a page that holds nothing yet makes no blank page.
 	contentMax float64
+	// counterPages lists each element counter's assignments by page once
+	// layout is done, for page margin boxes (nil during layout).
+	counterPages map[string][]counterAssign
+	// boxMax is the highest strip position where an in-flow box (empty
+	// or not) or an out-of-flow box has been placed, -1 before any: a
+	// forced break on a page that holds no box takes effect in place
+	// (measured: an empty div, a zero-height div or an absolutely
+	// positioned box before the break all earn a new page; only
+	// ancestors' top edges do not).
+	boxMax float64
 	// lastLeft is the side of the last page layout reached, for boxes laid
 	// out without a pager (floats, cells) that depend on the page side.
 	lastLeft bool
@@ -183,6 +199,13 @@ type hyphenGlyph struct {
 type stringAssign struct {
 	page  int
 	value string
+}
+
+// counterAssign is one counter reset or increment: the page it happens
+// on and the value after it.
+type counterAssign struct {
+	page  int
+	value int
 }
 
 // edges are the resolved margin/border/padding of a box in points.
@@ -349,10 +372,10 @@ func minf(a, b float64) float64 {
 // box (margins excluded), caching the result.
 func (d *Doc) intrinsic(b *Box) (minW, maxW float64) {
 	if d.breakable {
-		if b.intrinsicSetB {
+		if b.intrinsicSetB && b.intrAvailB == d.pctAvail {
 			return b.minWB, b.maxWB
 		}
-	} else if b.intrinsicSet {
+	} else if b.intrinsicSet && b.intrAvail == d.pctAvail {
 		return b.minW, b.maxW
 	}
 	st := b.Style
@@ -383,6 +406,9 @@ func (d *Doc) intrinsic(b *Box) (minW, maxW float64) {
 				// table column, and what keeps a `max-width: 100%` logo
 				// from widening its flex column).
 				cmin = 0
+			}
+			if st.Width.K == css.Percent && d.pctAvail > 0 {
+				cmax = st.Width.Resolve(d.pctAvail, 0)
 			}
 		} else {
 			// An inline-block with block children (a table, say) sizes
@@ -424,11 +450,11 @@ func (d *Doc) intrinsic(b *Box) (minW, maxW float64) {
 	}
 	if d.breakable {
 		b.minWB, b.maxWB = cmin+bp, cmax+bp
-		b.intrinsicSetB = true
+		b.intrinsicSetB, b.intrAvailB = true, d.pctAvail
 		return b.minWB, b.maxWB
 	}
 	b.minW, b.maxW = cmin+bp, cmax+bp
-	b.intrinsicSet = true
+	b.intrinsicSet, b.intrAvail = true, d.pctAvail
 	return b.minW, b.maxW
 }
 

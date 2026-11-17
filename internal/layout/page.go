@@ -39,7 +39,7 @@ func Layout(doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLo
 			assignCounters(rb)
 		}
 		d = &Doc{fonts: fonts, res: res, page: ps, root: root, running: running, lang: lang,
-			counters: map[string]int{}, fnPage: map[int][]*Fragment{}, floats: plan,
+			counters: map[string]int{}, fnPage: map[int][]*Fragment{}, floats: plan, boxMax: -1,
 			lineHeight12: res.Quirk("line-height-12")}
 		seq = newPageSeq(d)
 		// The flow keeps the width of the first page's content box (left
@@ -48,9 +48,9 @@ func Layout(doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLo
 		d.cw = first.Width - first.Margin[css.Left] - first.Margin[css.Right]
 		d.ch = first.Height - first.Margin[css.Top] - first.Margin[css.Bottom]
 		pg := &pager{seq: seq}
-		// The margin at the top of the first page is truncated unless a top
-		// margin box with content sits above it (measured).
-		P := &margins{truncate: !hasTopMarginBox(first)}
+		// The margin at the top of the first page collapses with the page
+		// margin unless a top margin box with content sits above it (measured).
+		P := &margins{top: true, limit: pg.topLimit(0)}
 		fl := &floatCtx{}
 		rootFrag = d.layoutBlockBox(root, 0, 0, d.cw, d.ch, true, fl, pg, P, layoutOpts{forceW: -1, forceH: -1})
 		bottom := rootFrag.Y + rootFrag.H
@@ -77,6 +77,8 @@ func Layout(doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLo
 		}
 	}
 	d.counters["pages"] = pages
+	relativeOffsets(rootFrag, d.cw, d.ch, true)
+	d.counterPages = counterAssignments(d.root, fragmentTops(rootFrag), seq)
 
 	out := &Result{PageStyle: ps, Root: rootFrag}
 	for n := 0; n < pages; n++ {
@@ -98,12 +100,77 @@ func Layout(doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLo
 			}
 			f := d.placeAbs(ab, 0, 0, st.Width-st.Margin[css.Left]-st.Margin[css.Right], st.Height-st.Margin[css.Top]-st.Margin[css.Bottom])
 			shiftFragment(f, st.Margin[css.Left], st.Margin[css.Top])
+			relativeOffsets(f, f.W, f.H, true)
 			p.MarginBox = append(p.MarginBox, f)
 		}
 		p.Overlay = d.layoutOverlay(st)
 		out.Pages = append(out.Pages, p)
 	}
 	return out
+}
+
+// relativeOffsets shifts relatively positioned boxes by their insets once
+// layout is done, since the offsets do not affect it (CSS 2.1 §9.4.3): a
+// block moves with its subtree; inline-level content moves with its
+// relatively positioned inline ancestors (a line holds its inlines and
+// text flat). cbW and cbH are the containing block's size for
+// percentages, cbH counting only when known.
+func relativeOffsets(f *Fragment, cbW, cbH float64, cbHKnown bool) {
+	for _, c := range f.Children {
+		w, h, known := cbW, cbH, cbHKnown
+		if f.IsLine && c.Box != nil {
+			start := c.Box
+			if c.Box.Kind != InlineBox && c.Box.Kind != TextBox {
+				start = c.Box.Parent
+			}
+			if dx, dy := inlineOffsets(start, cbW, cbH, cbHKnown); dx != 0 || dy != 0 {
+				shiftFragment(c, dx, dy)
+			}
+		}
+		if c.Box != nil && c.Text == nil && !c.IsLine && !c.Box.Anonymous && c.Box.Kind != TextBox && c.Box.Kind != InlineBox {
+			st := c.Box.Style
+			if st.Position == css.PositionRelative {
+				if dx, dy := relativeOffset(st, cbW, cbH, cbHKnown); dx != 0 || dy != 0 {
+					shiftFragment(c, dx, dy)
+				}
+			}
+			e := resolveEdges(st, cbW)
+			w, h = c.W-e.bpHorizontal(), c.H-e.bpVertical()
+			known = st.Height.K == css.Length || (st.Height.K == css.Percent && cbHKnown)
+		}
+		relativeOffsets(c, w, h, known)
+	}
+}
+
+// inlineOffsets sums the relative offsets of b and its inline ancestors
+// up to the block container.
+func inlineOffsets(b *Box, cbW, cbH float64, cbHKnown bool) (dx, dy float64) {
+	for ; b != nil && (b.Kind == InlineBox || b.Kind == TextBox); b = b.Parent {
+		if b.Kind == InlineBox && b.Style.Position == css.PositionRelative {
+			x, y := relativeOffset(b.Style, cbW, cbH, cbHKnown)
+			dx, dy = dx+x, dy+y
+		}
+	}
+	return dx, dy
+}
+
+// relativeOffset resolves a relatively positioned box's insets: left wins
+// over right and top over bottom; a percentage top or bottom against an
+// unknown containing block height is auto.
+func relativeOffset(st *css.Style, cbW, cbH float64, cbHKnown bool) (dx, dy float64) {
+	switch {
+	case !st.Left.IsAuto():
+		dx = st.Left.Resolve(cbW, 0)
+	case !st.Right.IsAuto():
+		dx = -st.Right.Resolve(cbW, 0)
+	}
+	switch {
+	case !st.Top.IsAuto() && (st.Top.K != css.Percent || cbHKnown):
+		dy = st.Top.Resolve(cbH, 0)
+	case !st.Bottom.IsAuto() && (st.Bottom.K != css.Percent || cbHKnown):
+		dy = -st.Bottom.Resolve(cbH, 0)
+	}
+	return dx, dy
 }
 
 // PageIndexOf returns the index of the page holding strip position y.
@@ -202,6 +269,28 @@ func stringAssignments(doc *html.Node, res *css.Resolver, root *Box, tops map[*B
 						v = b.Strings[i]
 					}
 					out[ss.Name] = append(out[ss.Name], stringAssign{page, v})
+				}
+			}
+		}
+		for _, c := range b.Children {
+			walk(c)
+		}
+	}
+	walk(root)
+	return out
+}
+
+// counterAssignments lists the element counters' resets and increments
+// by the page their box starts on, in document order.
+func counterAssignments(root *Box, tops map[*Box]float64, seq *pageSeq) map[string][]counterAssign {
+	out := map[string][]counterAssign{}
+	var walk func(b *Box)
+	walk = func(b *Box) {
+		if b.CounterVals != nil {
+			if y, ok := tops[b]; ok {
+				page := seq.pageOf(y)
+				for name, v := range b.CounterVals {
+					out[name] = append(out[name], counterAssign{page, v})
 				}
 			}
 		}
@@ -324,7 +413,8 @@ func (s *pageSeq) restart(i int, name string, first bool) {
 	if name != "" {
 		s.curName = name
 	}
-	s.nextFirst = first
+	// The document's first page always matches :first.
+	s.nextFirst = first || i == 0
 	s.materialise()
 }
 
@@ -438,7 +528,9 @@ func (d *Doc) layoutMarginBoxes(ps *css.PageStyle) []*Fragment {
 	}
 	for name, mst := range ps.MarginBoxes {
 		x, y, w, h, ok := d.marginArea(ps, name)
-		if !ok {
+		if !ok || w <= 0.01 || h <= 0.01 {
+			// A margin box without area shows nothing (measured: a page
+			// with `margin: 0` draws no running header).
 			continue
 		}
 		if edge := edgeOf(name); (edge == "top" || edge == "bottom") && edgeCount[edge] == 1 {

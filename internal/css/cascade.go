@@ -428,7 +428,7 @@ func (r *Resolver) PageFor(sel PageSelector) *PageStyle {
 	if rootStyle == nil {
 		rootStyle = initial()
 	}
-	ps := &PageStyle{Width: 595.276, Height: 841.89, MarginBoxes: map[string]*Style{}, Raw: map[string][]Declaration{}}
+	ps := &PageStyle{Width: 612, Height: 792, MarginBoxes: map[string]*Style{}, Raw: map[string][]Declaration{}}
 	type scored struct {
 		rule *PageRule
 		spec int

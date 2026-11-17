@@ -3,7 +3,8 @@ package css
 import "testing"
 
 // TestMediaFor pins the media query evaluation measured against the
-// reference renderer on an A4 page (793.7 × 1122.5 CSS px).
+// reference renderer on its default Letter page (816 × 1056 CSS px);
+// the thresholds sit on either side of the page width.
 func TestMediaFor(t *testing.T) {
 	cases := []struct {
 		q    string
@@ -11,8 +12,8 @@ func TestMediaFor(t *testing.T) {
 	}{
 		{"(min-width: 500px)", true},
 		{"(max-width: 500px)", false},
-		{"(min-width: 800px)", false},
-		{"(max-width: 800px)", true},
+		{"(min-width: 820px)", false},
+		{"(max-width: 820px)", true},
 		{"(prefers-color-scheme: dark)", false},
 		{"(prefers-color-scheme: light)", true},
 		{"print and (min-width: 500px)", true},
@@ -29,19 +30,19 @@ func TestMediaFor(t *testing.T) {
 		{"all", true},
 		{"", true},
 		{"screen, print", true},
-		{"(max-width: 20cm)", false},
-		{"(max-width: 21.1cm)", true},
-		{"(min-width: 50em)", false},
-		{"(min-width: 49em)", true},
+		{"(max-width: 21cm)", false},
+		{"(max-width: 21.6cm)", true},
+		{"(min-width: 52em)", false},
+		{"(min-width: 50em)", true},
 	}
 	for _, c := range cases {
 		if got := PrintMedia(c.q); got != c.want {
 			t.Errorf("%q: got %v, want %v", c.q, got, c.want)
 		}
 	}
-	letter := MediaFor(816, 1056)
-	if !letter("(min-width: 800px)") || letter("(max-width: 800px)") {
-		t.Error("MediaFor should measure the given page, not A4")
+	a4 := MediaFor(793.7, 1122.5)
+	if a4("(min-width: 800px)") || !a4("(max-width: 800px)") {
+		t.Error("MediaFor should measure the given page, not the default")
 	}
 }
 

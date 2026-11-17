@@ -216,8 +216,8 @@ func (pt *Painter) overlay(f *layout.Fragment) {
 // about the fragment's transform origin (percentages of its box).
 func (pt *Painter) applyTransform(list []css.Transform, f *layout.Fragment, origin [2]css.Value) {
 	p := pt.page
-	cx := f.X + pt.offX + origin[0].Resolve(f.W, 0)
-	cy := f.Y + pt.offY + origin[1].Resolve(f.H, 0)
+	cx := f.X + origin[0].Resolve(f.W, 0)
+	cy := f.Y + origin[1].Resolve(f.H, 0)
 	p.Transform(1, 0, 0, 1, cx, cy)
 	for _, tr := range list {
 		switch tr.Kind {
@@ -327,14 +327,12 @@ func (pt *Painter) background(f *layout.Fragment) {
 		return
 	}
 	st := f.Box.Style
-	if !st.Background.Visible() {
-		return
-	}
 	x, w := f.X, f.W
 	// Continued inline boxes draw no start/end edges but keep the background.
 	if st.Background.Visible() {
 		pt.page.FillRoundedRect(x, f.Y, w, f.H, st.Radius, col(st.Background))
 	}
+	// The image paints over the colour, with or without one.
 	if img := f.Box.BgImage; img != nil && !img.Missing {
 		pt.backgroundImage(f, img)
 	}
