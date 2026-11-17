@@ -92,8 +92,9 @@ production renderer image and is mirrored in the code noted.
 - **A `<br>` with content after it leaves an empty line**; a trailing one
   does not. Floats placed directly in the page's formatting context are
   painted with the root fragment.
-- The reference drops a `ul`'s top margin when its only `li` is empty (not
-  mirrored; seen once, in a note generated from Markdown).
+- The reference drops a `ul`'s top margin when its items are all empty
+  (mirrored, see the list rule below; seen in a note generated from
+  Markdown).
 - **A float after content on a line ends the line.** The float is placed
   below the line and the inline content that follows starts a new line
   beside it, even when both would have fit; a float before any content
@@ -276,6 +277,10 @@ reference PDF:
   through the float plan (`pageBot`) for the next layout round, like a
   top float's; the newsletter's meetings box depends on it. Column
   balancing trials restore the plan's page reservations, not zero.
+- **A list whose items are all empty loses its top margin** (measured
+  with one, two and whitespace-only items and with an explicit margin;
+  an item with text keeps it; the bottom margin stays). One production
+  invoice depends on it (`emptyList`).
 - **A margin box without area draws nothing**: a page with `margin: 0`
   shows no running header even when `@top-left` has content (measured;
   the cover of the CSS book sample and the blank page after it).

@@ -566,7 +566,10 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 	e := resolveEdges(st, cbW)
 	cw := d.usedWidth(b, &e, cbW, o)
 	bx := x + e.margin[css.Left]
-	if !o.noTopMargin {
+	if !o.noTopMargin && !emptyList(b) {
+		// A list whose items are all empty loses its top margin
+		// (measured: with one, two or whitespace-only items, and with an
+		// explicit margin; an item with text keeps it).
 		P.add(e.margin[css.Top])
 	}
 	hasTopBP := e.border[css.Top] > 0 || e.padding[css.Top] > 0
@@ -1456,6 +1459,37 @@ func (d *Doc) pageFloat(c *Box, pg *pager, curY *float64, childP *margins, conte
 		cf.Pinned, cf.Page = true, pg.pageOf(fy)
 	}
 	return cf
+}
+
+// emptyList reports a ul or ol whose items hold nothing but markers and
+// whitespace.
+func emptyList(b *Box) bool {
+	if t := b.Tag(); t != "ul" && t != "ol" || len(b.Children) == 0 {
+		return false
+	}
+	var empty func(c *Box) bool
+	empty = func(c *Box) bool {
+		switch {
+		case c.Marker:
+			return true
+		case c.Kind == TextBox:
+			return isWhitespaceText(c)
+		case c.Image != nil:
+			return false
+		}
+		for _, g := range c.Children {
+			if !empty(g) {
+				return false
+			}
+		}
+		return true
+	}
+	for _, c := range b.Children {
+		if !empty(c) {
+			return false
+		}
+	}
+	return true
 }
 
 // isMulticol reports a block that lays its content out in columns.

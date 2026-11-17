@@ -267,3 +267,18 @@ func TestTallImageClipped(t *testing.T) {
 		t.Errorf("text after the image at y=%.1f, want page 3 top (%.1f)", a.Y, r.Pages[2].OffsetY)
 	}
 }
+
+// TestEmptyListTopMargin pins the measured quirk that a list whose items
+// are all empty loses its top margin, while one with an item that has
+// text keeps it.
+func TestEmptyListTopMargin(t *testing.T) {
+	css := `<style>body{margin:0;font-family:"Liberation Sans";font-size:12pt;line-height:14pt} p{margin:0} ul{margin:12pt 0}</style>`
+	r := layoutHTML(t, css+`<p>a</p><ul><li></li><li> </li></ul><p id="b">b</p>`)
+	if b := textOf(byID(t, r, "b")); !near(b.Y, 14+28+12) {
+		t.Errorf("after an all-empty list b is at y=%.1f, want 54 (no top margin, two item lines, bottom margin)", b.Y)
+	}
+	r = layoutHTML(t, css+`<p>a</p><ul><li></li><li>x</li></ul><p id="b">b</p>`)
+	if b := textOf(byID(t, r, "b")); !near(b.Y, 14+12+28+12) {
+		t.Errorf("after a list with text b is at y=%.1f, want 66 (both margins kept)", b.Y)
+	}
+}

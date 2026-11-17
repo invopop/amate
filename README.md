@@ -18,7 +18,7 @@ rasterised ink:
 | corpus | passing |
 |---|---|
 | gobl.html examples (129) | 129 |
-| production invoices (401) | 399 |
+| production invoices (401) | 400 |
 
 Median word drift against the reference is 0.06 pt and median ink
 difference 1.5%. The harness and the reference corpus hold customer
