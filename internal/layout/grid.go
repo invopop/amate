@@ -27,13 +27,22 @@ type gridTrack struct {
 	fr               float64 // flex factor when the max is a <flex>
 }
 
+// gridLayout is what the phases of a grid container's layout share.
+type gridLayout struct {
+	d              *Doc
+	st             *css.Style
+	cw             float64
+	colGap, rowGap float64
+	items          []*gridItem
+	cols, rows     []gridTrack
+	colX           []float64 // track offsets from the content edge
+}
+
 // layoutGrid lays out a grid container (CSS Grid Layout, simplified):
 // items are placed on the explicit grid and the implicit rows after it,
 // columns are sized from their track sizes and the items' content
 // widths, rows from the items laid out at those widths, and rows move
 // to the next page as units when they do not fit.
-//
-//nolint:gocyclo // placement, two sizing passes and pagination; to be split
 func (d *Doc) layoutGrid(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *pager, P *margins, o layoutOpts) *Fragment {
 	st := b.Style
 	e := resolveEdges(st, cbW)
@@ -46,14 +55,35 @@ func (d *Doc) layoutGrid(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *page
 	P.reset()
 	contentX := bx + e.border[css.Left] + e.padding[css.Left]
 	contentY := by + e.border[css.Top] + e.padding[css.Top]
-	colGap := st.ColumnGap.Resolve(cw, 0)
-	rowGap := st.RowGap.ResolveOr(cbH, cbHKnown, 0)
+	g := &gridLayout{d: d, st: st, cw: cw, colGap: st.ColumnGap.Resolve(cw, 0), rowGap: st.RowGap.ResolveOr(cbH, cbHKnown, 0)}
+	g.build(b)
+	g.sizeColumns()
+	g.sizeRows(contentHeight(st, &e, cbH, cbHKnown))
+	rowY, bottom := g.placeRows(contentY, pg)
 
-	items := d.gridItems(b, cw)
-	cols := expandTracks(st.GridTemplateColumns, cw, colGap)
-	rows := expandTracks(st.GridTemplateRows, -1, rowGap)
+	frag := &Fragment{Box: b, X: bx, Y: by, W: cw + e.bpHorizontal()}
+	for _, it := range g.items {
+		frag.Children = append(frag.Children, g.placeItem(it, contentX, rowY))
+	}
+	h := bottom - contentY
+	if fh := contentHeight(st, &e, cbH, cbHKnown); fh > h {
+		h = fh
+	}
+	h = clampHeight(st, &e, h, cbH, cbHKnown)
+	frag.H = h + e.bpVertical()
+	P.add(e.margin[css.Bottom])
+	return frag
+}
+
+// build collects the items and places them on the grid, adding the
+// implicit tracks they reach.
+func (g *gridLayout) build(b *Box) {
+	st, cw := g.st, g.cw
+	g.items = g.d.gridItems(b, cw)
+	g.cols = expandTracks(st.GridTemplateColumns, cw, g.colGap)
+	g.rows = expandTracks(st.GridTemplateRows, -1, g.rowGap)
 	areas := gridAreas(st.GridTemplateAreas)
-	ncols := len(cols)
+	ncols := len(g.cols)
 	if ncols == 0 {
 		ncols = 1
 	}
@@ -62,10 +92,10 @@ func (d *Doc) layoutGrid(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *page
 			ncols = c.colEnd
 		}
 	}
-	d.placeGridItems(items, ncols, len(rows), areas, st.GridAutoFlowDense)
+	g.d.placeGridItems(g.items, ncols, len(g.rows), areas, st.GridAutoFlowDense)
 	// The implicit grid: every column and row an item reaches.
-	nrows := len(rows)
-	for _, it := range items {
+	nrows := len(g.rows)
+	for _, it := range g.items {
 		if it.col+it.colSpan > ncols {
 			ncols = it.col + it.colSpan
 		}
@@ -73,15 +103,19 @@ func (d *Doc) layoutGrid(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *page
 			nrows = it.row + it.rowSpan
 		}
 	}
-	for len(cols) < ncols {
-		cols = append(cols, autoTrack(st.GridAutoColumns, len(cols)-len(expandTracks(st.GridTemplateColumns, cw, colGap))))
+	for len(g.cols) < ncols {
+		g.cols = append(g.cols, autoTrack(st.GridAutoColumns, len(g.cols)-len(expandTracks(st.GridTemplateColumns, cw, g.colGap))))
 	}
-	for len(rows) < nrows {
-		rows = append(rows, autoTrack(st.GridAutoRows, len(rows)-len(expandTracks(st.GridTemplateRows, -1, rowGap))))
+	for len(g.rows) < nrows {
+		g.rows = append(g.rows, autoTrack(st.GridAutoRows, len(g.rows)-len(expandTracks(st.GridTemplateRows, -1, g.rowGap))))
 	}
+}
 
-	// Column sizing from the items' intrinsic widths.
-	d.sizeTracks(cols, items, true, cw, colGap, func(it *gridItem) (float64, float64) {
+// sizeColumns sizes the columns from the items' intrinsic widths and
+// finds their offsets, packed as justify-content says.
+func (g *gridLayout) sizeColumns() {
+	d, st, cw := g.d, g.st, g.cw
+	d.sizeTracks(g.cols, g.items, true, cw, g.colGap, func(it *gridItem) (float64, float64) {
 		mn, mx := d.intrinsic(it.box)
 		if w := contentWidth(it.box.Style, &it.e, cw); w >= 0 {
 			mn, mx = w+it.e.bpHorizontal(), w+it.e.bpHorizontal()
@@ -89,11 +123,11 @@ func (d *Doc) layoutGrid(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *page
 		m := it.e.margin[css.Left] + it.e.margin[css.Right]
 		return mn + m, mx + m
 	})
-	stretchTracks(cols, cw, colGap, st.JustifyContent != css.JustifyNormal)
-	colX := trackOffsets(cols, colGap)
+	stretchTracks(g.cols, cw, g.colGap, st.JustifyContent != css.JustifyNormal)
+	g.colX = trackOffsets(g.cols, g.colGap)
 	// justify-content packs the tracks together at the start, centre or
 	// end of a container wider than they are.
-	if free := cw - colX[len(cols)]; free > 0 {
+	if free := cw - g.colX[len(g.cols)]; free > 0 {
 		shift := 0.0
 		switch st.JustifyContent {
 		case css.JustifyCenter, css.JustifySpaceAround, css.JustifySpaceEvenly:
@@ -101,112 +135,114 @@ func (d *Doc) layoutGrid(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *page
 		case css.JustifyFlexEnd:
 			shift = free
 		}
-		for i := range colX {
-			colX[i] += shift
+		for i := range g.colX {
+			g.colX[i] += shift
 		}
 	}
+}
 
-	// Row sizing: each item laid out at its area width.
-	areaW := func(it *gridItem) float64 {
-		w := 0.0
-		for c := it.col; c < it.col+it.colSpan; c++ {
-			w += cols[c].base
-		}
-		return w + float64(it.colSpan-1)*colGap
+// areaW is the width of the columns an item spans.
+func (g *gridLayout) areaW(it *gridItem) float64 {
+	w := 0.0
+	for c := it.col; c < it.col+it.colSpan; c++ {
+		w += g.cols[c].base
 	}
-	layoutItem := func(it *gridItem, forceH float64, pgr *pager) *Fragment {
-		w := areaW(it)
-		opts := layoutOpts{forceW: -1, forceH: forceH}
-		justify := it.box.Style.JustifySelf
-		if justify == css.AlignAuto {
-			justify = st.JustifyItems
-		}
-		if cwid := contentWidth(it.box.Style, &it.e, w); cwid >= 0 {
-			opts.forceW = cwid
-		} else if justify == css.AlignStretch || justify == css.AlignAuto {
-			opts.forceW = maxf(w-it.e.horizontal(), 0)
-		} else {
-			opts.shrink, opts.avail = true, w
-		}
-		return d.layoutBlockBox(it.box, 0, 0, w, 0, false, &floatCtx{}, pgr, &margins{}, opts)
+	return w + float64(it.colSpan-1)*g.colGap
+}
+
+// layoutItem lays an item out at its area's width, forceH high when
+// not negative.
+func (g *gridLayout) layoutItem(it *gridItem, forceH float64, pgr *pager) *Fragment {
+	w := g.areaW(it)
+	opts := layoutOpts{forceW: -1, forceH: forceH}
+	justify := it.box.Style.JustifySelf
+	if justify == css.AlignAuto {
+		justify = g.st.JustifyItems
 	}
-	for _, it := range items {
-		it.frag = layoutItem(it, -1, nil)
+	if cwid := contentWidth(it.box.Style, &it.e, w); cwid >= 0 {
+		opts.forceW = cwid
+	} else if justify == css.AlignStretch || justify == css.AlignAuto {
+		opts.forceW = maxf(w-it.e.horizontal(), 0)
+	} else {
+		opts.shrink, opts.avail = true, w
 	}
-	d.sizeTracks(rows, items, false, -1, rowGap, func(it *gridItem) (float64, float64) {
+	return g.d.layoutBlockBox(it.box, 0, 0, w, 0, false, &floatCtx{}, pgr, &margins{}, opts)
+}
+
+// sizeRows sizes the rows from the items laid out at their area widths,
+// stretched to a definite container height fh.
+func (g *gridLayout) sizeRows(fh float64) {
+	for _, it := range g.items {
+		it.frag = g.layoutItem(it, -1, nil)
+	}
+	g.d.sizeTracks(g.rows, g.items, false, -1, g.rowGap, func(it *gridItem) (float64, float64) {
 		h := it.frag.H + it.e.margin[css.Top] + it.e.margin[css.Bottom]
 		return h, h
 	})
-	if fh := contentHeight(st, &e, cbH, cbHKnown); fh >= 0 {
-		stretchTracks(rows, fh, rowGap, st.AlignContent != css.AlignStretch && st.AlignContent != css.AlignAuto)
+	if fh >= 0 {
+		stretchTracks(g.rows, fh, g.rowGap, g.st.AlignContent != css.AlignStretch && g.st.AlignContent != css.AlignAuto)
 	}
+}
 
-	// Rows take their place, moving to the next page as units; a row
-	// spanned by an item that no longer fits goes along.
-	rowY := make([]float64, len(rows)+1)
+// placeRows gives each row its y, moving rows to the next page as
+// units; a row spanned by an item that no longer fits goes along. It
+// returns the rows' tops (and the bottom of the last) and the bottom.
+func (g *gridLayout) placeRows(contentY float64, pg *pager) ([]float64, float64) {
+	rowY := make([]float64, len(g.rows)+1)
 	curY := contentY
-	for r := range rows {
+	for r := range g.rows {
 		if r > 0 {
-			curY += rowGap
+			curY += g.rowGap
 		}
-		if pg.active() && rows[r].base > 0 {
-			curY = pg.fit(curY, minf(rows[r].base, pg.usable(curY)))
+		if pg.active() && g.rows[r].base > 0 {
+			curY = pg.fit(curY, minf(g.rows[r].base, pg.usable(curY)))
 		}
 		rowY[r] = curY
-		curY += rows[r].base
+		curY += g.rows[r].base
 	}
-	rowY[len(rows)] = curY
+	rowY[len(g.rows)] = curY
+	return rowY, curY
+}
 
-	frag := &Fragment{Box: b, X: bx, Y: by, W: cw + e.bpHorizontal()}
-	for _, it := range items {
-		ax := contentX + colX[it.col]
-		ay := rowY[it.row]
-		aw := areaW(it)
-		ah := rowY[it.row+it.rowSpan] - ay
-		if it.rowSpan > 1 {
-			ah -= 0 // gaps are inside the span
-		}
-		align := it.box.Style.AlignSelf
-		if align == css.AlignAuto {
-			align = st.AlignItems
-		}
-		f := it.frag
-		if (align == css.AlignStretch || align == css.AlignAuto) && it.box.Style.Height.IsAuto() {
-			f = layoutItem(it, maxf(ah-it.e.vertical(), 0), nil)
-		}
-		it.frag = f
-		// Horizontal alignment inside the area.
-		justify := it.box.Style.JustifySelf
-		if justify == css.AlignAuto {
-			justify = st.JustifyItems
-		}
-		outerW := f.W + it.e.margin[css.Left] + it.e.margin[css.Right]
-		dx := 0.0
-		switch justify {
-		case css.AlignCenterItems:
-			dx = (aw - outerW) / 2
-		case css.AlignFlexEnd:
-			dx = aw - outerW
-		}
-		outerH := f.H + it.e.margin[css.Top] + it.e.margin[css.Bottom]
-		dy := 0.0
-		switch align {
-		case css.AlignCenterItems:
-			dy = (ah - outerH) / 2
-		case css.AlignFlexEnd:
-			dy = ah - outerH
-		}
-		shiftFragment(f, ax+dx+it.e.margin[css.Left]-f.X, ay+dy+it.e.margin[css.Top]-f.Y)
-		frag.Children = append(frag.Children, f)
+// placeItem positions an item in its area, stretching or aligning it.
+func (g *gridLayout) placeItem(it *gridItem, contentX float64, rowY []float64) *Fragment {
+	st := g.st
+	ax := contentX + g.colX[it.col]
+	ay := rowY[it.row]
+	aw := g.areaW(it)
+	ah := rowY[it.row+it.rowSpan] - ay // gaps are inside the span
+	align := it.box.Style.AlignSelf
+	if align == css.AlignAuto {
+		align = st.AlignItems
 	}
-	h := curY - contentY
-	if fh := contentHeight(st, &e, cbH, cbHKnown); fh > h {
-		h = fh
+	f := it.frag
+	if (align == css.AlignStretch || align == css.AlignAuto) && it.box.Style.Height.IsAuto() {
+		f = g.layoutItem(it, maxf(ah-it.e.vertical(), 0), nil)
 	}
-	h = clampHeight(st, &e, h, cbH, cbHKnown)
-	frag.H = h + e.bpVertical()
-	P.add(e.margin[css.Bottom])
-	return frag
+	it.frag = f
+	// Horizontal alignment inside the area.
+	justify := it.box.Style.JustifySelf
+	if justify == css.AlignAuto {
+		justify = st.JustifyItems
+	}
+	outerW := f.W + it.e.margin[css.Left] + it.e.margin[css.Right]
+	dx := 0.0
+	switch justify {
+	case css.AlignCenterItems:
+		dx = (aw - outerW) / 2
+	case css.AlignFlexEnd:
+		dx = aw - outerW
+	}
+	outerH := f.H + it.e.margin[css.Top] + it.e.margin[css.Bottom]
+	dy := 0.0
+	switch align {
+	case css.AlignCenterItems:
+		dy = (ah - outerH) / 2
+	case css.AlignFlexEnd:
+		dy = ah - outerH
+	}
+	shiftFragment(f, ax+dx+it.e.margin[css.Left]-f.X, ay+dy+it.e.margin[css.Top]-f.Y)
+	return f
 }
 
 // gridItems collects the container's items with their edges resolved.

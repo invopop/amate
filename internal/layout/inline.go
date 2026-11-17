@@ -352,359 +352,394 @@ func (it *item) runEnd(pos int) (int, bool) {
 	return len(it.runes), false
 }
 
+// lineBuilder breaks a paragraph's items into lines: the state of the
+// line being filled and of the lines made so far.
+type lineBuilder struct {
+	d              *Doc
+	b              *Box
+	st             *css.Style
+	p              *paragraph
+	x, y, width    float64
+	fl             *floatCtx
+	pg             *pager
+	strutA, strutD float64
+	indent         float64
+	frags          []*Fragment
+	curY           float64
+	lastBaseline   float64
+	ln             *line   // the line being filled
+	open           []*item // inline boxes carried across lines
+	forceLine      bool    // the next flush emits a line even without content
+}
+
 // layoutInline lays out the inline content of b into line fragments
 // starting at (x, y) with the given width. Returns the fragments (lines),
 // the total height, and the last baseline.
-//
-//nolint:gocyclo // line building and float placement together; to be split
 func (d *Doc) layoutInline(b *Box, x, y, width, cbH float64, cbHKnown bool, fl *floatCtx, pg *pager) ([]*Fragment, float64, float64) {
-	p := d.flatten(b, width, cbH, cbHKnown)
-	st := b.Style
-	strutA, strutD := d.strut(st)
-	var frags []*Fragment
-	curY := y
-	lastBaseline := 0.0
-	indent := st.TextIndent.Resolve(width, 0)
-
-	// Current line state.
-	var ln *line
-	newLine := func() {
-		ln = &line{y: curY}
-		avail := width
-		left := x
-		if fl != nil {
-			l, r := fl.available(curY, strutA+strutD, x, width)
-			left, avail = l, r-l
-		}
-		ln.left, ln.width = left, avail
-		if len(frags) == 0 {
-			// The first line is indented, and extends left over an outside
-			// marker's width so the marker hangs beside it.
-			ln.left += indent - b.Hang
-			ln.width += b.Hang - indent
-		}
-		ln.ascent, ln.descent = strutA, strutD
-		ln.align = st.TextAlign
-		if ln.align == css.AlignInside || ln.align == css.AlignOutside {
-			left := d.lastLeft
-			if pg.active() {
-				left = leftPageAt(pg, curY)
+	lb := &lineBuilder{d: d, b: b, st: b.Style, x: x, y: y, width: width, fl: fl, pg: pg, curY: y}
+	lb.p = d.flatten(b, width, cbH, cbHKnown)
+	lb.strutA, lb.strutD = d.strut(b.Style)
+	lb.indent = b.Style.TextIndent.Resolve(width, 0)
+	lb.newLine()
+	// Text items are split at break opportunities.
+	for idx, it := range lb.p.items {
+		switch it.kind {
+		case itemOpen:
+			lb.open = append(lb.open, it)
+			lb.addPiece(piece{it: it, w: it.edge})
+		case itemClose:
+			if len(lb.open) > 0 {
+				lb.open = lb.open[:len(lb.open)-1]
 			}
-			ln.align = alignFor(ln.align, left)
+			lb.addPiece(piece{it: it, w: it.edge})
+		case itemFloat:
+			lb.placeFloat(it)
+		case itemBreak:
+			lb.lineBreak(idx)
+		case itemAtomic:
+			if lb.lineWidth()+it.w > lb.room()+0.01 && len(lb.ln.pieces) > 0 && hasContent(lb.ln) {
+				lb.flushLine(false)
+			}
+			lb.addPiece(piece{it: it, w: it.w})
+		case itemText:
+			lb.text(it)
 		}
 	}
-	newLine()
-	lineWidth := func() float64 {
-		w := 0.0
-		for _, pc := range ln.pieces {
-			w += pc.w
-		}
-		return w
+	lb.flushLine(true)
+	total := lb.curY - y
+	if len(lb.frags) == 0 {
+		total = 0
 	}
-	// room is the width a segment may still take: the line's width, plus
-	// what justified spaces may give up (measured: the reference pulls a
-	// word or a hyphenated part onto a justified line when the spaces
-	// shrink by no more than 15%; left-aligned lines never shrink).
-	room := func() float64 {
-		r := ln.width
-		if ln.align == css.AlignJustify {
-			r += spaceShrink * spaceWidth(ln.pieces)
-		}
-		return r
-	}
-	// Open inline boxes carried across lines.
-	var open []*item
-	// forceLine makes the next flush emit a line even without content.
-	forceLine := false
+	return lb.frags, total, lb.lastBaseline
+}
 
-	flushLine := func(last bool) {
-		// A leader takes whatever width the line has left.
-		for i := range ln.pieces {
-			if pc := &ln.pieces[i]; pc.leader {
-				pc.w = maxf(ln.width-lineWidth(), 0)
+// newLine starts a line at curY, beside the floats there.
+func (lb *lineBuilder) newLine() {
+	ln := &line{y: lb.curY}
+	avail := lb.width
+	left := lb.x
+	if lb.fl != nil {
+		l, r := lb.fl.available(lb.curY, lb.strutA+lb.strutD, lb.x, lb.width)
+		left, avail = l, r-l
+	}
+	ln.left, ln.width = left, avail
+	if len(lb.frags) == 0 {
+		// The first line is indented, and extends left over an outside
+		// marker's width so the marker hangs beside it.
+		ln.left += lb.indent - lb.b.Hang
+		ln.width += lb.b.Hang - lb.indent
+	}
+	ln.ascent, ln.descent = lb.strutA, lb.strutD
+	ln.align = lb.st.TextAlign
+	if ln.align == css.AlignInside || ln.align == css.AlignOutside {
+		left := lb.d.lastLeft
+		if lb.pg.active() {
+			left = leftPageAt(lb.pg, lb.curY)
+		}
+		ln.align = alignFor(ln.align, left)
+	}
+	lb.ln = ln
+}
+
+func (lb *lineBuilder) lineWidth() float64 {
+	w := 0.0
+	for _, pc := range lb.ln.pieces {
+		w += pc.w
+	}
+	return w
+}
+
+// room is the width a segment may still take: the line's width, plus
+// what justified spaces may give up (measured: the reference pulls a
+// word or a hyphenated part onto a justified line when the spaces
+// shrink by no more than 15%; left-aligned lines never shrink).
+func (lb *lineBuilder) room() float64 {
+	r := lb.ln.width
+	if lb.ln.align == css.AlignJustify {
+		r += spaceShrink * spaceWidth(lb.ln.pieces)
+	}
+	return r
+}
+
+func (lb *lineBuilder) addPiece(pc piece) {
+	lb.ln.pieces = append(lb.ln.pieces, pc)
+}
+
+// flushLine ends the line being filled: trailing spaces go, a hyphen
+// shows where the line breaks a word, the line is built, placed on its
+// page and recorded, and a new line starts. last marks the paragraph's
+// last line or one ended by a forced break, which is not justified.
+func (lb *lineBuilder) flushLine(last bool) {
+	d, ln, fl, pg := lb.d, lb.ln, lb.fl, lb.pg
+	// A leader takes whatever width the line has left.
+	for i := range ln.pieces {
+		if pc := &ln.pieces[i]; pc.leader {
+			pc.w = maxf(ln.width-lb.lineWidth(), 0)
+		}
+	}
+	// A line ending at a hyphenation point shows the hyphen.
+	if n := len(ln.pieces); n > 0 && ln.pieces[n-1].hyphAt && !last {
+		pc := &ln.pieces[n-1]
+		pc.hyphen = true
+		pc.w += d.hyphen(pc.it.style).w
+	}
+	// Drop trailing collapsible spaces.
+	for len(ln.pieces) > 0 {
+		pc := &ln.pieces[len(ln.pieces)-1]
+		if pc.it.kind == itemText && pc.to > pc.from && pc.it.runes[pc.to-1] == ' ' && pc.it.style.WhiteSpace.Collapses() {
+			pc.to--
+			pc.w = pc.it.width(pc.from, pc.to)
+			if pc.to == pc.from {
+				ln.pieces = ln.pieces[:len(ln.pieces)-1]
+				continue
 			}
 		}
-		// A line ending at a hyphenation point shows the hyphen.
-		if n := len(ln.pieces); n > 0 && ln.pieces[n-1].hyphAt && !last {
-			pc := &ln.pieces[n-1]
-			pc.hyphen = true
-			pc.w += d.hyphen(pc.it.style).w
+		break
+	}
+	// CSS draws no end edge on continued lines, so boxes still open at
+	// the line's end add nothing.
+	empty := true
+	for _, pc := range ln.pieces {
+		if pc.it.kind == itemText || pc.it.kind == itemAtomic {
+			empty = false
+			break
 		}
-		// Drop trailing collapsible spaces.
-		for len(ln.pieces) > 0 {
-			pc := &ln.pieces[len(ln.pieces)-1]
-			if pc.it.kind == itemText && pc.to > pc.from && pc.it.runes[pc.to-1] == ' ' && pc.it.style.WhiteSpace.Collapses() {
-				pc.to--
-				pc.w = pc.it.width(pc.from, pc.to)
-				if pc.to == pc.from {
-					ln.pieces = ln.pieces[:len(ln.pieces)-1]
-					continue
+	}
+	var frag *Fragment
+	if empty {
+		// No text or atomic content: no line box (CSS 2.1 §9.4.2),
+		// except for a forced break with content after it, which
+		// leaves an empty line of the strut's height ("<br><br>").
+		if !lb.forceLine {
+			for _, rf := range ln.below {
+				fl.put(rf, lb.curY, lb.x, lb.width)
+			}
+			ln.below = nil
+			return
+		}
+		frag = &Fragment{IsLine: true, X: lb.x + ln.left, Y: lb.curY, W: ln.width, H: lb.strutA + lb.strutD, Baseline: lb.strutA}
+	} else {
+		frag = d.buildLine(lb.b, ln, lb.strutA, lb.strutD, last)
+	}
+	lb.forceLine = false
+	// Pagination: a line is atomic.
+	if pg != nil {
+		fitH := frag.H
+		tall := pg.seq != nil && lineHasImage(frag) && frag.H > pg.usable(frag.Y)+0.01
+		if tall {
+			// Taller than a page because of an image: it still moves
+			// off a page that holds content before it.
+			fitH = pg.usable(frag.Y)
+		}
+		ny := pg.fit(frag.Y, fitH)
+		if fns := lineFootnotes(ln); len(fns) > 0 {
+			ny = d.placeFootnotes(pg, ny, frag.H, fns)
+		}
+		if ny != frag.Y {
+			shiftFragment(frag, 0, ny-frag.Y)
+		}
+		if tall {
+			// Monolithic: the page shows what fits of the image down
+			// to its edge, the rest is dropped and the flow resumes on
+			// the next page (measured).
+			for _, c := range frag.Children {
+				if c.Image != nil {
+					c.FullH = c.H
+					c.Pinned, c.Page = true, pg.pageOf(frag.Y)
 				}
+			}
+			frag.H = maxf(pg.limit(frag.Y)-frag.Y, 0)
+		}
+	}
+	lb.frags = append(lb.frags, frag)
+	lb.curY = frag.Y + frag.H
+	lb.lastBaseline = frag.Y + frag.Baseline
+	for _, rf := range ln.below {
+		fl.put(rf, lb.curY, lb.x, lb.width)
+	}
+	lb.newLine()
+}
+
+// placeFloat places a float met among the inline content.
+func (lb *lineBuilder) placeFloat(it *item) {
+	fl, ln := lb.fl, lb.ln
+	if fl == nil {
+		return
+	}
+	rf := fl.prepare(lb.d, it.box, lb.curY, lb.x, lb.width, lb.pg)
+	switch {
+	case !hasContent(ln):
+		// Before any content: the float sits at the line's top with
+		// the text beside it.
+	case !it.box.Style.Inline:
+		// A block-level float after content on the line ends that
+		// line: the float goes below it and the inline content that
+		// follows starts a new line beside the float, even when both
+		// would have fit (measured: a div floated after text).
+		lb.flushLine(false)
+	case lb.room()-lb.lineWidth() >= rf.outerW-0.01:
+		// An inline-level float (a floated span, image or inline-block)
+		// stays on its line when it fits beside the content so far,
+		// which a left float shifts right (measured).
+	default:
+		// Otherwise it goes under the line, and the content after it
+		// carries on along the line (measured).
+		ln.below = append(ln.below, rf)
+		return
+	}
+	fl.put(rf, lb.curY, lb.x, lb.width)
+	ln = lb.ln // flushLine may have started a new one
+	l, r := fl.available(lb.curY, maxf(ln.ascent+ln.descent, 1), lb.x, lb.width)
+	ln.left, ln.width = l, r-l
+}
+
+// lineBreak ends the line at a <br>: with content after it even when
+// the line is empty; a trailing one adds nothing.
+func (lb *lineBuilder) lineBreak(idx int) {
+	for _, nx := range lb.p.items[idx+1:] {
+		if nx.kind == itemAtomic || nx.kind == itemBreak || nx.kind == itemText && strings.TrimSpace(string(nx.runes)) != "" {
+			lb.forceLine = true
+			break
+		}
+	}
+	// The line it ends is aligned like a last line, not justified
+	// (CSS Text §7.2; measured: an address block of <br> lines keeps its
+	// words together).
+	lb.flushLine(true)
+}
+
+// segment finds the end of the segment of it starting at pos: the next
+// break opportunity, whether it is mandatory and whether it is a
+// hyphenation point.
+func (lb *lineBuilder) segment(it *item, pos int) (segEnd int, mandatory, hyph bool) {
+	n := len(it.runes)
+	segEnd = n
+	absPos := it.start + pos
+	for _, br := range lb.p.breaks {
+		if br.Pos > absPos {
+			rel := br.Pos - it.start
+			if rel < n {
+				segEnd = rel
+				mandatory = br.Mandatory
+				hyph = br.Hyphen && it.style.Hyphens != css.HyphensNone
+			} else {
+				segEnd = n
+				mandatory = br.Mandatory && br.Pos == it.start+n
 			}
 			break
 		}
-		// Add close edges for boxes still open at line end? CSS draws no
-		// end edge on continued lines; nothing to add.
-		empty := true
-		for _, pc := range ln.pieces {
-			if pc.it.kind == itemText || pc.it.kind == itemAtomic {
-				empty = false
+	}
+	if it.nowrap && !mandatory {
+		// No soft breaks inside: extend to the end of the item
+		// (mandatory breaks still split).
+		segEnd = n
+		for _, br := range lb.p.breaks {
+			if br.Pos > absPos && br.Mandatory && br.Pos-it.start <= n {
+				segEnd = br.Pos - it.start
+				mandatory = true
 				break
 			}
 		}
-		var frag *Fragment
-		if empty {
-			// No text or atomic content: no line box (CSS 2.1 §9.4.2),
-			// except for a forced break with content after it, which
-			// leaves an empty line of the strut's height ("<br><br>").
-			if !forceLine {
-				for _, rf := range ln.below {
-					fl.put(rf, curY, x, width)
-				}
-				ln.below = nil
-				return
-			}
-			frag = &Fragment{IsLine: true, X: x + ln.left, Y: curY, W: ln.width, H: strutA + strutD, Baseline: strutA}
-		} else {
-			frag = d.buildLine(b, ln, strutA, strutD, last)
-		}
-		forceLine = false
-		// Pagination: a line is atomic.
-		if pg != nil {
-			fitH := frag.H
-			tall := pg.seq != nil && lineHasImage(frag) && frag.H > pg.usable(frag.Y)+0.01
-			if tall {
-				// Taller than a page because of an image: it still moves
-				// off a page that holds content before it.
-				fitH = pg.usable(frag.Y)
-			}
-			ny := pg.fit(frag.Y, fitH)
-			if fns := lineFootnotes(ln); len(fns) > 0 {
-				ny = d.placeFootnotes(pg, ny, frag.H, fns)
-			}
-			if ny != frag.Y {
-				shiftFragment(frag, 0, ny-frag.Y)
-			}
-			if tall {
-				// Monolithic: the page shows what fits of the image down
-				// to its edge, the rest is dropped and the flow resumes on
-				// the next page (measured).
-				for _, c := range frag.Children {
-					if c.Image != nil {
-						c.FullH = c.H
-						c.Pinned, c.Page = true, pg.pageOf(frag.Y)
-					}
-				}
-				frag.H = maxf(pg.limit(frag.Y)-frag.Y, 0)
-			}
-		}
-		frags = append(frags, frag)
-		curY = frag.Y + frag.H
-		lastBaseline = frag.Y + frag.Baseline
-		for _, rf := range ln.below {
-			fl.put(rf, curY, x, width)
-		}
-		newLine()
-		// Re-open boxes on the new line with no start edge.
-		for range open {
-			// edges are not re-added; backgrounds continue (handled in buildLine via open list)
-		}
 	}
+	return segEnd, mandatory, hyph
+}
 
-	addPiece := func(pc piece) {
-		ln.pieces = append(ln.pieces, pc)
-	}
-
-	// Iterate items; text items are split at break opportunities.
-	bi := 0 // index into p.breaks
-	nextBreak := func(pos int) (int, bool) {
-		for bi < len(p.breaks) && p.breaks[bi].Pos <= pos {
-			bi++
+// breakInWord cuts a word wider than its line inside the word, when
+// overflow-wrap or word-break allows it, and ends the line there. It
+// returns the position to go on from, or pos when it did nothing.
+func (lb *lineBuilder) breakInWord(it *item, pos, measEnd int) int {
+	ln := lb.ln
+	cut := pos
+	for g := pos + 1; g <= measEnd; g++ {
+		if it.width(pos, g) > ln.width+0.01 {
+			break
 		}
-		if bi < len(p.breaks) {
-			return p.breaks[bi].Pos, p.breaks[bi].Mandatory
-		}
-		return len(p.text), false
+		cut = g
 	}
-	_ = nextBreak
+	if cut == pos {
+		return pos
+	}
+	_, rtl := it.runEnd(pos)
+	lb.addPiece(piece{it: it, from: pos, to: cut, w: it.width(pos, cut), rtl: rtl})
+	lb.flushLine(false)
+	return cut
+}
 
-	for idx, it := range p.items {
-		switch it.kind {
-		case itemOpen:
-			open = append(open, it)
-			addPiece(piece{it: it, w: it.edge})
-		case itemClose:
-			if len(open) > 0 {
-				open = open[:len(open)-1]
-			}
-			addPiece(piece{it: it, w: it.edge})
-		case itemFloat:
-			if fl != nil {
-				rf := fl.prepare(d, it.box, curY, x, width, pg)
-				switch {
-				case !hasContent(ln):
-					// Before any content: the float sits at the line's
-					// top with the text beside it.
-				case !it.box.Style.Inline:
-					// A block-level float after content on the line ends
-					// that line: the float goes below it and the inline
-					// content that follows starts a new line beside the
-					// float, even when both would have fit (measured: a
-					// div floated after text).
-					flushLine(false)
-				case room()-lineWidth() >= rf.outerW-0.01:
-					// An inline-level float (a floated span, image or
-					// inline-block) stays on its line when it fits beside
-					// the content so far, which a left float shifts right
-					// (measured).
-				default:
-					// Otherwise it goes under the line, and the content
-					// after it carries on along the line (measured).
-					ln.below = append(ln.below, rf)
-					continue
-				}
-				fl.put(rf, curY, x, width)
-				l, r := fl.available(curY, maxf(ln.ascent+ln.descent, 1), x, width)
-				ln.left, ln.width = l, r-l
-			}
-		case itemBreak:
-			// A <br> with content after it ends the line even when the
-			// line is empty; a trailing one adds nothing.
-			for _, nx := range p.items[idx+1:] {
-				if nx.kind == itemAtomic || nx.kind == itemBreak || nx.kind == itemText && strings.TrimSpace(string(nx.runes)) != "" {
-					forceLine = true
-					break
-				}
-			}
-			// The line it ends is aligned like a last line, not justified
-			// (CSS Text §7.2; measured: an address block of <br> lines
-			// keeps its words together).
-			flushLine(true)
-		case itemAtomic:
-			w := it.w
-			if lineWidth()+w > room()+0.01 && len(ln.pieces) > 0 && hasContent(ln) {
-				flushLine(false)
-			}
-			addPiece(piece{it: it, w: w})
-		case itemText:
-			if it.leader {
-				addPiece(piece{it: it, from: 0, to: len(it.runes), leader: true})
+// text places a text item, segment by segment.
+func (lb *lineBuilder) text(it *item) {
+	if it.leader {
+		lb.addPiece(piece{it: it, from: 0, to: len(it.runes), leader: true})
+		return
+	}
+	d := lb.d
+	pos := 0
+	n := len(it.runes)
+	for pos < n {
+		// Segment [pos, segEnd) up to the next break opportunity.
+		segEnd, mandatory, hyph := lb.segment(it, pos)
+		absPos := it.start + pos
+		// Trailing spaces of the segment hang: measure without them.
+		measEnd := segEnd
+		for measEnd > pos && it.runes[measEnd-1] == ' ' && it.style.WhiteSpace.Collapses() {
+			measEnd--
+		}
+		segW := it.width(pos, measEnd)
+		need := segW
+		if hyph {
+			// A segment ending at a hyphenation point must leave room
+			// for the hyphen it may end the line with.
+			need += d.hyphen(it.style).w
+		}
+		if lb.lineWidth()+need > lb.room()+0.01 && hasContent(lb.ln) && (absPos == 0 || lb.p.breakAt(absPos)) {
+			// Only at a break opportunity: an inline boundary with no
+			// space is none (measured: `<em>Drylab</em>News` stays on
+			// one line and overflows, like a word wider than its line).
+			lb.flushLine(false)
+		}
+		breakAnywhere := it.style.OverflowWrap == css.OverflowWrapAnywhere || it.style.OverflowWrap == css.OverflowWrapBreakWord || it.style.WordBreak == css.WordBreakBreakAll
+		if segW > lb.ln.width+0.01 && !hasContent(lb.ln) && it.style.WhiteSpace.Wraps() && breakAnywhere {
+			// A word wider than the line breaks inside the word only
+			// when overflow-wrap or word-break allows it (measured: the
+			// reference lets the word overflow otherwise, in blocks,
+			// cells, flex items and inline-blocks alike).
+			if cut := lb.breakInWord(it, pos, measEnd); cut > pos {
+				pos = cut
 				continue
 			}
-			pos := 0
-			n := len(it.runes)
-			for pos < n {
-				// Segment [pos, segEnd) up to the next break opportunity.
-				segEnd := n
-				mandatory := false
-				hyph := false
-				absPos := it.start + pos
-				for _, br := range p.breaks {
-					if br.Pos > absPos {
-						rel := br.Pos - it.start
-						if rel < n {
-							segEnd = rel
-							mandatory = br.Mandatory
-							hyph = br.Hyphen && it.style.Hyphens != css.HyphensNone
-						} else {
-							segEnd = n
-							mandatory = br.Mandatory && br.Pos == it.start+n
-						}
-						break
-					}
-				}
-				if it.nowrap && !mandatory {
-					// No soft breaks inside: extend to the end of the item
-					// (mandatory breaks still split).
-					segEnd = n
-					for _, br := range p.breaks {
-						if br.Pos > absPos && br.Mandatory && br.Pos-it.start <= n {
-							segEnd = br.Pos - it.start
-							mandatory = true
-							break
-						}
-					}
-				}
-				// Trailing spaces of the segment hang: measure without them.
-				measEnd := segEnd
-				for measEnd > pos && it.runes[measEnd-1] == ' ' && it.style.WhiteSpace.Collapses() {
-					measEnd--
-				}
-				segW := it.width(pos, measEnd)
-				need := segW
-				if hyph {
-					// A segment ending at a hyphenation point must leave
-					// room for the hyphen it may end the line with.
-					need += d.hyphen(it.style).w
-				}
-				if lineWidth()+need > room()+0.01 && hasContent(ln) && (absPos == 0 || p.breakAt(absPos)) {
-					// Only at a break opportunity: an inline boundary with no
-					// space is none (measured: `<em>Drylab</em>News` stays on
-					// one line and overflows, like a word wider than its line).
-					flushLine(false)
-				}
-				breakAnywhere := it.style.OverflowWrap == css.OverflowWrapAnywhere || it.style.OverflowWrap == css.OverflowWrapBreakWord || it.style.WordBreak == css.WordBreakBreakAll
-				if segW > ln.width+0.01 && !hasContent(ln) && it.style.WhiteSpace.Wraps() && breakAnywhere {
-					// A word wider than the line breaks inside the word only
-					// when overflow-wrap or word-break allows it (measured:
-					// the reference lets the word overflow otherwise, in
-					// blocks, cells, flex items and inline-blocks alike).
-					cut := pos
-					for g := pos + 1; g <= measEnd; g++ {
-						if it.width(pos, g) > ln.width+0.01 {
-							break
-						}
-						cut = g
-					}
-					if cut > pos {
-						_, rtl := it.runEnd(pos)
-						addPiece(piece{it: it, from: pos, to: cut, w: it.width(pos, cut), rtl: rtl})
-						pos = cut
-						flushLine(false)
-						continue
-					}
-				}
-				if measEnd == pos && segEnd > pos && it.style.WhiteSpace.Collapses() && !hasContent(ln) {
-					// Collapsible spaces at the start of a line are removed
-					// (CSS Text §4.1.3): the space before text that a
-					// block-level float moved to the next line.
-					pos = segEnd
-					continue
-				}
-				// Emit the segment as one piece per bidi run so lines can be
-				// reordered visually.
-				for sp := pos; sp < segEnd; {
-					re, rtl := it.runEnd(sp)
-					if re > segEnd {
-						re = segEnd
-					}
-					if re <= sp {
-						re = segEnd
-					}
-					addPiece(piece{it: it, from: sp, to: re, w: it.width(sp, re), rtl: rtl, hyphAt: hyph && re == segEnd})
-					sp = re
-				}
-				pos = segEnd
-				if mandatory && segEnd > 0 && it.runes[segEnd-1] == '\n' {
-					// Remove the newline rune from the piece. A line ended
-					// by a forced break is aligned like a last line, not
-					// justified (CSS Text §7.2; measured).
-					pc := &ln.pieces[len(ln.pieces)-1]
-					pc.to--
-					pc.w = it.width(pc.from, pc.to)
-					flushLine(true)
-				} else if mandatory {
-					flushLine(true)
-				}
+		}
+		if measEnd == pos && segEnd > pos && it.style.WhiteSpace.Collapses() && !hasContent(lb.ln) {
+			// Collapsible spaces at the start of a line are removed (CSS
+			// Text §4.1.3): the space before text that a block-level
+			// float moved to the next line.
+			pos = segEnd
+			continue
+		}
+		// Emit the segment as one piece per bidi run so lines can be
+		// reordered visually.
+		for sp := pos; sp < segEnd; {
+			re, rtl := it.runEnd(sp)
+			if re > segEnd {
+				re = segEnd
 			}
+			if re <= sp {
+				re = segEnd
+			}
+			lb.addPiece(piece{it: it, from: sp, to: re, w: it.width(sp, re), rtl: rtl, hyphAt: hyph && re == segEnd})
+			sp = re
+		}
+		pos = segEnd
+		if mandatory && segEnd > 0 && it.runes[segEnd-1] == '\n' {
+			// Remove the newline rune from the piece. A line ended by a
+			// forced break is aligned like a last line, not justified
+			// (CSS Text §7.2; measured).
+			pc := &lb.ln.pieces[len(lb.ln.pieces)-1]
+			pc.to--
+			pc.w = it.width(pc.from, pc.to)
+			lb.flushLine(true)
+		} else if mandatory {
+			lb.flushLine(true)
 		}
 	}
-	flushLine(true)
-	total := curY - y
-	if len(frags) == 0 {
-		total = 0
-	}
-	return frags, total, lastBaseline
 }
 
 func hasContent(ln *line) bool {

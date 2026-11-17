@@ -200,8 +200,6 @@ func (c *ctx) borderWidth(t Token) (float64, bool) {
 }
 
 // apply sets one property (longhand or shorthand) on st.
-//
-//nolint:gocyclo // one case per CSS property
 func (c *ctx) apply(st *Style, name string, v []Token) {
 	if len(v) == 0 {
 		return
@@ -229,6 +227,19 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 	if t.Type == TokIdent {
 		word = stripVendor(strings.ToLower(t.Text))
 	}
+	for _, group := range [...]func(*Style, string, []Token, Token, string) bool{
+		c.applyDisplay, c.applyEffects, c.applySize, c.applyBorder, c.applyBackground, c.applyFont, c.applyText, c.applyWrap, c.applyFlex, c.applyGrid, c.applyColumns, c.applyPage,
+	} {
+		if group(st, name, v, t, word) {
+			return
+		}
+	}
+}
+
+// applyDisplay sets the properties of display, positioning and floats; it reports whether
+// name is one of them. t is the first token and word its lower-case text
+// when it is an identifier.
+func (c *ctx) applyDisplay(st *Style, name string, v []Token, t Token, word string) bool {
 	switch name {
 	case "display":
 		st.Display = parseDisplay(v)
@@ -236,7 +247,7 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		if word == "footnote" {
 			// The older footnote syntax.
 			st.Float = FloatFootnote
-			return
+			return true
 		}
 		switch word {
 		case "static":
@@ -299,6 +310,17 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		case "both":
 			st.Clear = ClearBoth
 		}
+	default:
+		return false
+	}
+	return true
+}
+
+// applyEffects sets the properties of box sizing, visibility, overflow, offsets, transforms and opacity; it reports whether
+// name is one of them. t is the first token and word its lower-case text
+// when it is an identifier.
+func (c *ctx) applyEffects(st *Style, name string, v []Token, t Token, word string) bool {
+	switch name {
 	case "box-sizing":
 		if word == "border-box" {
 			st.BoxSizing = BorderBox
@@ -307,6 +329,94 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		}
 	case "visibility":
 		st.Visibility = word != "hidden" && word != "collapse"
+	case "overflow", "overflow-x", "overflow-y":
+		switch word {
+		case "hidden":
+			st.Overflow = OverflowHidden
+		case "clip":
+			st.Overflow = OverflowClip
+		case "scroll":
+			st.Overflow = OverflowScroll
+		case "auto":
+			st.Overflow = OverflowAuto
+		case "visible":
+			st.Overflow = OverflowVisible
+		}
+	case "object-fit":
+		switch word {
+		case "contain":
+			st.ObjectFit = ObjectContain
+		case "cover":
+			st.ObjectFit = ObjectCover
+		case "none":
+			st.ObjectFit = ObjectNone
+		case "scale-down":
+			st.ObjectFit = ObjectScaleDown
+		default:
+			st.ObjectFit = ObjectFill
+		}
+	case "top", "left", "right", "bottom":
+		val, ok := c.length(t, true, "auto")
+		if !ok {
+			return true
+		}
+		switch name {
+		case "top":
+			st.Top = val
+		case "left":
+			st.Left = val
+		case "right":
+			st.Right = val
+		case "bottom":
+			st.Bottom = val
+		}
+	case "transform":
+		st.Transform = c.parseTransform(v)
+	case "transform-origin":
+		var vals []Value
+		for _, tk := range v {
+			switch stripVendor(strings.ToLower(tk.Text)) {
+			case "left", "top":
+				vals = append(vals, Pct(0))
+			case "center":
+				vals = append(vals, Pct(50))
+			case "right", "bottom":
+				vals = append(vals, Pct(100))
+			default:
+				if val, ok := c.length(tk, true); ok {
+					vals = append(vals, val)
+				}
+			}
+		}
+		if len(vals) == 1 {
+			st.TransformOrigin = [2]Value{vals[0], Pct(50)}
+		} else if len(vals) >= 2 {
+			st.TransformOrigin = [2]Value{vals[0], vals[1]}
+		}
+	case "box-shadow":
+		st.BoxShadow = c.parseShadows(v, st.Color)
+	case "opacity":
+		switch t.Type {
+		case TokNumber:
+			st.Opacity = clamp01(t.Num)
+		case TokPercentage:
+			st.Opacity = clamp01(t.Num / 100)
+		}
+	case "z-index":
+		if t.Type == TokNumber {
+			st.ZIndex = int(t.Num)
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+// applySize sets the properties of sizes, margins and padding; it reports whether
+// name is one of them. t is the first token and word its lower-case text
+// when it is an identifier.
+func (c *ctx) applySize(st *Style, name string, v []Token, t Token, _ string) bool {
+	switch name {
 	case "width":
 		if val, ok := c.length(t, true, "auto"); ok {
 			st.Width = val
@@ -336,12 +446,12 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		for _, tk := range v {
 			val, ok := c.length(tk, true, "auto")
 			if !ok {
-				return
+				return true
 			}
 			vals = append(vals, val)
 		}
 		if len(vals) == 0 || len(vals) > 4 {
-			return
+			return true
 		}
 		if name == "margin" {
 			st.Margin = sides(vals)
@@ -367,6 +477,17 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 	case "margin-inline-start", "margin-inline-end", "padding-inline-start", "padding-inline-end",
 		"margin-block-start", "margin-block-end", "padding-block-start", "padding-block-end":
 		c.logical(st, name, t)
+	default:
+		return false
+	}
+	return true
+}
+
+// applyBorder sets the properties of borders, their radii and the column rule; it reports whether
+// name is one of them. t is the first token and word its lower-case text
+// when it is an identifier.
+func (c *ctx) applyBorder(st *Style, name string, v []Token, t Token, _ string) bool {
+	switch name {
 	case "border":
 		c.borderShorthand(st, v, []int{Top, Right, Bottom, Left})
 	case "border-top", "border-right", "border-bottom", "border-left":
@@ -376,12 +497,12 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		for _, tk := range v {
 			w, ok := c.borderWidth(tk)
 			if !ok {
-				return
+				return true
 			}
 			ws = append(ws, Pt(w))
 		}
 		if len(ws) == 0 || len(ws) > 4 {
-			return
+			return true
 		}
 		s := sides(ws)
 		for i := range st.Border {
@@ -392,12 +513,12 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		for _, tk := range v {
 			s, ok := borderStyleWord(tk)
 			if !ok {
-				return
+				return true
 			}
 			ss = append(ss, s)
 		}
 		if len(ss) == 0 || len(ss) > 4 {
-			return
+			return true
 		}
 		var vals []Value
 		for _, s := range ss {
@@ -415,12 +536,12 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		for _, tk := range v {
 			col, ok := parseColor([]Token{tk}, st.Color)
 			if !ok {
-				return
+				return true
 			}
 			cs = append(cs, col)
 		}
 		if len(cs) == 0 || len(cs) > 4 {
-			return
+			return true
 		}
 		idx := sides([]Value{Num(0), Num(1), Num(2), Num(3)}[:len(cs)])
 		for i := range st.Border {
@@ -450,12 +571,12 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 			}
 			val, ok := c.length(tk, true)
 			if !ok {
-				return
+				return true
 			}
 			vals = append(vals, val)
 		}
 		if len(vals) == 0 || len(vals) > 4 {
-			return
+			return true
 		}
 		s := sides(vals)
 		for i := range st.Radius {
@@ -469,6 +590,33 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 				}
 			}
 		}
+	case "column-rule", "-moz-column-rule", "-webkit-column-rule":
+		tmp := &Style{Color: st.Color}
+		c.borderShorthand(tmp, v, []int{Left})
+		st.ColumnRule = tmp.Border[Left]
+	case "column-rule-width", "-moz-column-rule-width", "-webkit-column-rule-width":
+		if w, ok := c.borderWidth(t); ok {
+			st.ColumnRule.Width = w
+		}
+	case "column-rule-style", "-moz-column-rule-style", "-webkit-column-rule-style":
+		if s, ok := borderStyleWord(t); ok {
+			st.ColumnRule.Style = s
+		}
+	case "column-rule-color", "-moz-column-rule-color", "-webkit-column-rule-color":
+		if col, ok := parseColor(v, st.Color); ok {
+			st.ColumnRule.Color = col
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+// applyBackground sets the properties of backgrounds and image resolution; it reports whether
+// name is one of them. t is the first token and word its lower-case text
+// when it is an identifier.
+func (c *ctx) applyBackground(st *Style, name string, v []Token, _ Token, word string) bool {
+	switch name {
 	case "background", "background-color":
 		if name == "background" {
 			// A shorthand made only of things this engine does not draw
@@ -480,15 +628,15 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 				case TokURL, TokIdent, TokHash, TokNumber, TokDimension, TokPercentage:
 					known = true
 				case TokFunction:
-					if _, ok := parseColor([]Token{tk}, st.Color); ok {
+					if _, ok := parseColor([]Token{tk}, st.Color); ok || isGradient(tk) {
 						known = true
 					}
 				}
 			}
 			if !known {
-				return
+				return true
 			}
-			st.BackgroundImage, st.BackgroundRepeat, st.BackgroundSizeKW = "", 0, ""
+			st.BackgroundImage, st.BackgroundGradient, st.BackgroundRepeat, st.BackgroundSizeKW = "", nil, 0, ""
 			st.BackgroundSize = [2]Value{{K: Auto}, {K: Auto}}
 			st.BackgroundPosition = [2]Value{Pct(0), Pct(0)}
 			st.Background = Transparent
@@ -499,6 +647,8 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 				switch {
 				case tk.Type == TokURL:
 					st.BackgroundImage = tk.Text
+				case isGradient(tk):
+					st.BackgroundGradient = c.parseGradient(tk, st.Color)
 				case tk.Type == TokSlash:
 					afterSlash = true
 				case tk.Type == TokIdent && (low == "repeat" || low == "no-repeat" || low == "repeat-x" || low == "repeat-y"):
@@ -524,19 +674,23 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		}
 		if word == "none" || word == "transparent" {
 			st.Background = Transparent
-			return
+			return true
 		}
 		for i := range v {
 			if col, ok := parseColor(v[i:], st.Color); ok {
 				st.Background = col
-				return
+				return true
 			}
 		}
 	case "background-image":
-		st.BackgroundImage = ""
+		st.BackgroundImage, st.BackgroundGradient = "", nil
 		for _, tk := range v {
 			if tk.Type == TokURL {
 				st.BackgroundImage = tk.Text
+				break
+			}
+			if isGradient(tk) {
+				st.BackgroundGradient = c.parseGradient(tk, st.Color)
 				break
 			}
 		}
@@ -551,6 +705,33 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		}
 	case "background-position":
 		st.BackgroundPosition = parseBgPosition(v, c)
+	case "background-image-resolution":
+		st.BackgroundImageResolution = 0
+		for _, tk := range v {
+			if tk.Type == TokDimension && strings.EqualFold(tk.Unit, "dpi") && tk.Num > 0 {
+				st.BackgroundImageResolution = tk.Num
+			}
+		}
+	case "image-resolution":
+		st.ImageResolution = 0
+		for _, tk := range v {
+			if tk.Type == TokDimension && strings.EqualFold(tk.Unit, "dpi") && tk.Num > 0 {
+				st.ImageResolution = tk.Num
+			} else if tk.Type == TokDimension && strings.EqualFold(tk.Unit, "dppx") && tk.Num > 0 {
+				st.ImageResolution = tk.Num * 96
+			}
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+// applyFont sets the properties of colour, fonts, hyphenation and line height; it reports whether
+// name is one of them. t is the first token and word its lower-case text
+// when it is an identifier.
+func (c *ctx) applyFont(st *Style, name string, v []Token, t Token, word string) bool {
+	switch name {
 	case "color":
 		if col, ok := parseColor(v, c.parentColor()); ok {
 			st.Color = col
@@ -586,48 +767,6 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		}
 	case "font":
 		c.fontShorthand(st, v)
-	case "column-rule", "-moz-column-rule", "-webkit-column-rule":
-		tmp := &Style{Color: st.Color}
-		c.borderShorthand(tmp, v, []int{Left})
-		st.ColumnRule = tmp.Border[Left]
-	case "column-rule-width", "-moz-column-rule-width", "-webkit-column-rule-width":
-		if w, ok := c.borderWidth(t); ok {
-			st.ColumnRule.Width = w
-		}
-	case "column-rule-style", "-moz-column-rule-style", "-webkit-column-rule-style":
-		if s, ok := borderStyleWord(t); ok {
-			st.ColumnRule.Style = s
-		}
-	case "column-rule-color", "-moz-column-rule-color", "-webkit-column-rule-color":
-		if col, ok := parseColor(v, st.Color); ok {
-			st.ColumnRule.Color = col
-		}
-	case "flow":
-		// flow: static(name [, policy]) takes the element out of the flow
-		// and lets margin boxes place it with content: flow(name), as a
-		// running element.
-		if t.Type == TokFunction && strings.EqualFold(t.Text, "static") && len(t.Args) > 0 {
-			st.Position = PositionRunning
-			st.Running = t.Args[0].Text
-		} else if word == "normal" && st.Position == PositionRunning {
-			st.Position = PositionStatic
-		}
-	case "background-image-resolution":
-		st.BackgroundImageResolution = 0
-		for _, tk := range v {
-			if tk.Type == TokDimension && strings.EqualFold(tk.Unit, "dpi") && tk.Num > 0 {
-				st.BackgroundImageResolution = tk.Num
-			}
-		}
-	case "image-resolution":
-		st.ImageResolution = 0
-		for _, tk := range v {
-			if tk.Type == TokDimension && strings.EqualFold(tk.Unit, "dpi") && tk.Num > 0 {
-				st.ImageResolution = tk.Num
-			} else if tk.Type == TokDimension && strings.EqualFold(tk.Unit, "dppx") && tk.Num > 0 {
-				st.ImageResolution = tk.Num * 96
-			}
-		}
 	case "text-replace":
 		st.TextReplace = nil
 		if word == "none" {
@@ -667,6 +806,17 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 				st.LineHeight = val
 			}
 		}
+	default:
+		return false
+	}
+	return true
+}
+
+// applyText sets the properties of text alignment, decoration and spacing; it reports whether
+// name is one of them. t is the first token and word its lower-case text
+// when it is an identifier.
+func (c *ctx) applyText(st *Style, name string, v []Token, t Token, word string) bool {
+	switch name {
 	case "text-align":
 		switch word {
 		case "left":
@@ -710,6 +860,57 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 			}
 		}
 		st.TextDecoration = d
+	case "text-indent":
+		if val, ok := c.length(t, true); ok {
+			st.TextIndent = val
+		}
+	case "letter-spacing":
+		if word == "normal" {
+			st.LetterSpacing = 0
+		} else if val, ok := c.length(t, false); ok {
+			st.LetterSpacing = val.V
+		}
+	case "word-spacing":
+		if word == "normal" {
+			st.WordSpacing = 0
+		} else if val, ok := c.length(t, false); ok {
+			st.WordSpacing = val.V
+		}
+	case "vertical-align":
+		switch word {
+		case "baseline":
+			st.VerticalAlign = VAlignBaseline
+		case "top":
+			st.VerticalAlign = VAlignTop
+		case "middle":
+			st.VerticalAlign = VAlignMiddle
+		case "bottom":
+			st.VerticalAlign = VAlignBottom
+		case "text-top":
+			st.VerticalAlign = VAlignTextTop
+		case "text-bottom":
+			st.VerticalAlign = VAlignTextBottom
+		case "sub":
+			st.VerticalAlign = VAlignSub
+		case "super":
+			st.VerticalAlign = VAlignSuper
+		default:
+			if val, ok := c.length(t, true); ok {
+				st.VerticalAlign = VAlignLength
+				st.VerticalAlignLength = val
+			}
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+// applyWrap sets the properties of white space, wrapping and writing direction; it reports whether
+// name is one of them. t is the first token and word its lower-case text
+// when it is an identifier.
+func (c *ctx) applyWrap(st *Style, name string, _ []Token, _ Token, word string) bool {
+	switch name {
 	case "white-space":
 		switch word {
 		case "normal":
@@ -762,46 +963,6 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		default:
 			st.TextWrap = TextWrapAuto
 		}
-	case "text-indent":
-		if val, ok := c.length(t, true); ok {
-			st.TextIndent = val
-		}
-	case "letter-spacing":
-		if word == "normal" {
-			st.LetterSpacing = 0
-		} else if val, ok := c.length(t, false); ok {
-			st.LetterSpacing = val.V
-		}
-	case "word-spacing":
-		if word == "normal" {
-			st.WordSpacing = 0
-		} else if val, ok := c.length(t, false); ok {
-			st.WordSpacing = val.V
-		}
-	case "vertical-align":
-		switch word {
-		case "baseline":
-			st.VerticalAlign = VAlignBaseline
-		case "top":
-			st.VerticalAlign = VAlignTop
-		case "middle":
-			st.VerticalAlign = VAlignMiddle
-		case "bottom":
-			st.VerticalAlign = VAlignBottom
-		case "text-top":
-			st.VerticalAlign = VAlignTextTop
-		case "text-bottom":
-			st.VerticalAlign = VAlignTextBottom
-		case "sub":
-			st.VerticalAlign = VAlignSub
-		case "super":
-			st.VerticalAlign = VAlignSuper
-		default:
-			if val, ok := c.length(t, true); ok {
-				st.VerticalAlign = VAlignLength
-				st.VerticalAlignLength = val
-			}
-		}
 	case "direction":
 		if word == "rtl" {
 			st.Direction = RTL
@@ -823,6 +984,17 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		case "plaintext":
 			st.UnicodeBidi = BidiPlaintext
 		}
+	default:
+		return false
+	}
+	return true
+}
+
+// applyFlex sets the properties of flex containers and the alignment of items; it reports whether
+// name is one of them. t is the first token and word its lower-case text
+// when it is an identifier.
+func (c *ctx) applyFlex(st *Style, name string, v []Token, t Token, word string) bool {
+	switch name {
 	case "flex-direction":
 		if d, ok := flexDirectionWord(word); ok {
 			st.FlexDirection = d
@@ -876,7 +1048,7 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 	case "align-items", "align-self", "align-content":
 		a, ok := alignWord(word)
 		if !ok {
-			return
+			return true
 		}
 		switch name {
 		case "align-items":
@@ -901,6 +1073,17 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 				st.JustifySelf = a
 			}
 		}
+	default:
+		return false
+	}
+	return true
+}
+
+// applyGrid sets the properties of grid containers and their items; it reports whether
+// name is one of them. t is the first token and word its lower-case text
+// when it is an identifier.
+func (c *ctx) applyGrid(st *Style, name string, v []Token, t Token, word string) bool {
+	switch name {
 	case "grid-template-columns", "grid-template-rows", "grid-auto-columns", "grid-auto-rows":
 		tracks := c.parseTracks(v)
 		switch name {
@@ -991,7 +1174,7 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		for _, tk := range v {
 			val, ok := c.length(tk, true, "normal")
 			if !ok {
-				return
+				return true
 			}
 			vals = append(vals, val)
 		}
@@ -1004,6 +1187,17 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		if val, ok := c.length(t, true, "normal"); ok {
 			st.RowGap = val
 		}
+	default:
+		return false
+	}
+	return true
+}
+
+// applyColumns sets the properties of multi-column, table and list layout; it reports whether
+// name is one of them. t is the first token and word its lower-case text
+// when it is an identifier.
+func (c *ctx) applyColumns(st *Style, name string, v []Token, t Token, word string) bool {
+	switch name {
 	case "columns":
 		st.ColumnCount, st.ColumnWidth = 0, Value{K: Auto}
 		for _, tk := range v {
@@ -1042,7 +1236,7 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		for _, tk := range v {
 			val, ok := c.length(tk, false)
 			if !ok {
-				return
+				return true
 			}
 			vals = append(vals, val.V)
 		}
@@ -1064,12 +1258,33 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 					continue
 				}
 				st.ListStyleType = w
-				return
+				return true
 			}
 			if tk.Type == TokString {
 				st.ListStyleType = tk.Text
-				return
+				return true
 			}
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+// applyPage sets the properties of paged media, fragmentation and generated content; it reports whether
+// name is one of them. t is the first token and word its lower-case text
+// when it is an identifier.
+func (c *ctx) applyPage(st *Style, name string, v []Token, t Token, word string) bool {
+	switch name {
+	case "flow":
+		// flow: static(name [, policy]) takes the element out of the flow
+		// and lets margin boxes place it with content: flow(name), as a
+		// running element.
+		if t.Type == TokFunction && strings.EqualFold(t.Text, "static") && len(t.Args) > 0 {
+			st.Position = PositionRunning
+			st.Running = t.Args[0].Text
+		} else if word == "normal" && st.Position == PositionRunning {
+			st.Position = PositionStatic
 		}
 	case "break-inside", "page-break-inside":
 		switch word {
@@ -1154,82 +1369,10 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		} else if len(qs) >= 2 {
 			st.Quotes = qs
 		}
-	case "overflow", "overflow-x", "overflow-y":
-		switch word {
-		case "hidden":
-			st.Overflow = OverflowHidden
-		case "clip":
-			st.Overflow = OverflowClip
-		case "scroll":
-			st.Overflow = OverflowScroll
-		case "auto":
-			st.Overflow = OverflowAuto
-		case "visible":
-			st.Overflow = OverflowVisible
-		}
-	case "object-fit":
-		switch word {
-		case "contain":
-			st.ObjectFit = ObjectContain
-		case "cover":
-			st.ObjectFit = ObjectCover
-		case "none":
-			st.ObjectFit = ObjectNone
-		case "scale-down":
-			st.ObjectFit = ObjectScaleDown
-		default:
-			st.ObjectFit = ObjectFill
-		}
-	case "top", "left", "right", "bottom":
-		val, ok := c.length(t, true, "auto")
-		if !ok {
-			return
-		}
-		switch name {
-		case "top":
-			st.Top = val
-		case "left":
-			st.Left = val
-		case "right":
-			st.Right = val
-		case "bottom":
-			st.Bottom = val
-		}
-	case "transform":
-		st.Transform = c.parseTransform(v)
-	case "transform-origin":
-		var vals []Value
-		for _, tk := range v {
-			switch stripVendor(strings.ToLower(tk.Text)) {
-			case "left", "top":
-				vals = append(vals, Pct(0))
-			case "center":
-				vals = append(vals, Pct(50))
-			case "right", "bottom":
-				vals = append(vals, Pct(100))
-			default:
-				if val, ok := c.length(tk, true); ok {
-					vals = append(vals, val)
-				}
-			}
-		}
-		if len(vals) == 1 {
-			st.TransformOrigin = [2]Value{vals[0], Pct(50)}
-		} else if len(vals) >= 2 {
-			st.TransformOrigin = [2]Value{vals[0], vals[1]}
-		}
-	case "opacity":
-		switch t.Type {
-		case TokNumber:
-			st.Opacity = clamp01(t.Num)
-		case TokPercentage:
-			st.Opacity = clamp01(t.Num / 100)
-		}
-	case "z-index":
-		if t.Type == TokNumber {
-			st.ZIndex = int(t.Num)
-		}
+	default:
+		return false
 	}
+	return true
 }
 
 func (c *ctx) parentColor() Color {
@@ -1893,7 +2036,7 @@ func copyProp(dst, src *Style, name string) {
 		dst.Color = src.Color
 	case "background", "background-color":
 		dst.Background = src.Background
-		dst.BackgroundImage, dst.BackgroundRepeat = src.BackgroundImage, src.BackgroundRepeat
+		dst.BackgroundImage, dst.BackgroundGradient, dst.BackgroundRepeat = src.BackgroundImage, src.BackgroundGradient, src.BackgroundRepeat
 		dst.BackgroundSize, dst.BackgroundSizeKW, dst.BackgroundPosition = src.BackgroundSize, src.BackgroundSizeKW, src.BackgroundPosition
 	case "font-family":
 		dst.FontFamily = src.FontFamily

@@ -16,8 +16,7 @@ linters:
     - zerologlint
   settings:
     gocyclo:
-      # Layout functions are long, switch-heavy passes; the four largest
-      # carry a nolint and are to be split.
+      # Layout and parsing passes are switch-heavy; nothing is exempted.
       min-complexity: 60
     staticcheck:
       checks:

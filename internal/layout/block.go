@@ -605,260 +605,102 @@ func needsAtomic(b *Box) bool {
 	return b.Kind == ReplacedBox
 }
 
+// blockLayout is the state of one block container's layout: its resolved
+// edges and sizes, where it starts once its top margin is settled (by,
+// resolved: a collapsible top margin stays pending in P until the first
+// content or edge resolves it), its float context and the fragment being
+// built.
+type blockLayout struct {
+	d                                 *Doc
+	b                                 *Box
+	st                                *css.Style
+	e                                 edges
+	cw                                float64
+	bx                                float64 // left of the border box
+	y                                 float64 // top of the margin box
+	fh                                float64 // content height, or -1 for auto
+	minH                              float64
+	bfc                               bool
+	hasTopBP, hasBottomBP             bool
+	collapsibleTop, collapsibleBottom bool
+	frag                              *Fragment
+	by                                float64
+	resolved                          bool
+	fl, cfl                           *floatCtx
+	pg                                *pager
+	P                                 *margins
+	fr                                *frame
+	contentX                          float64
+	contentBottom                     float64
+}
+
 // layoutBlockContainer lays out a block container (block flow or inline
 // content).
-//
-//nolint:gocyclo // margin collapsing and pagination together; to be split
 func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool, fl *floatCtx, pg *pager, P *margins, o layoutOpts) *Fragment {
 	st := b.Style
 	e := resolveEdges(st, cbW)
 	cw := d.usedWidth(b, &e, cbW, o)
-	bx := x + e.margin[css.Left]
+	bl := &blockLayout{d: d, b: b, st: st, e: e, cw: cw, bx: x + e.margin[css.Left], y: y, fl: fl, pg: pg, P: P}
 	if !o.noTopMargin && !emptyList(b) {
 		// A list whose items are all empty loses its top margin
 		// (measured: with one, two or whitespace-only items, and with an
 		// explicit margin; an item with text keeps it).
 		P.add(e.margin[css.Top])
 	}
-	hasTopBP := e.border[css.Top] > 0 || e.padding[css.Top] > 0
-	hasBottomBP := e.border[css.Bottom] > 0 || e.padding[css.Bottom] > 0
-	var fh float64
-	if o.forceH >= 0 {
-		fh = o.forceH
-	} else {
-		fh = contentHeight(st, &e, cbH, cbHKnown)
+	bl.hasTopBP = e.border[css.Top] > 0 || e.padding[css.Top] > 0
+	bl.hasBottomBP = e.border[css.Bottom] > 0 || e.padding[css.Bottom] > 0
+	bl.fh = o.forceH
+	if bl.fh < 0 {
+		bl.fh = contentHeight(st, &e, cbH, cbHKnown)
 	}
-	minH := 0.0
 	if st.MinHeight.K != css.Percent || cbHKnown {
-		minH = st.MinHeight.Resolve(cbH, 0)
+		bl.minH = st.MinHeight.Resolve(cbH, 0)
 	}
-	bfc := isBFCRoot(b, o)
-	collapsibleTop := !hasTopBP && !bfc
-	collapsibleBottom := !hasBottomBP && !bfc && fh < 0 && minH == 0
-	frag := &Fragment{Box: b, X: bx, W: cw + e.bpHorizontal()}
+	bl.bfc = isBFCRoot(b, o)
+	bl.collapsibleTop = !bl.hasTopBP && !bl.bfc
+	bl.collapsibleBottom = !bl.hasBottomBP && !bl.bfc && bl.fh < 0 && bl.minH == 0
+	bl.frag = &Fragment{Box: b, X: bl.bx, W: cw + e.bpHorizontal()}
+	bl.by = y
 
-	by := y
-	resolved := false
 	// Streaming: this container is an open frame while it is filled.
-	fr := d.pushFrame(b, !hasInlineChildren(b))
-	defer d.popFrame(fr)
-	if fr != nil {
-		fr.frag = frag
-		fr.y = func() (float64, bool) { return by, resolved }
-		fr.restartPending = pg != nil && !o.noTopMargin && hasTopBP
+	bl.fr = d.pushFrame(b, !hasInlineChildren(b))
+	defer d.popFrame(bl.fr)
+	if fr := bl.fr; fr != nil {
+		fr.frag = bl.frag
+		fr.y = func() (float64, bool) { return bl.by, bl.resolved }
+		fr.restartPending = pg != nil && !o.noTopMargin && bl.hasTopBP
 	}
-	if !collapsibleTop {
-		by = y + P.value()
+	if !bl.collapsibleTop {
+		bl.by = y + P.value()
 		P.reset()
-		resolved = true
+		bl.resolved = true
 	}
-	cfl := fl
-	if bfc || fl == nil {
-		cfl = &floatCtx{}
+	bl.cfl = fl
+	if bl.bfc || fl == nil {
+		bl.cfl = &floatCtx{}
 	}
+	cfl := bl.cfl
 	// Floats placed by a layout pass that is thrown away must go too.
 	startMark := cfl.save()
 	var snap layoutSnap
-	if pg != nil && hasTopBP {
+	if pg != nil && bl.hasTopBP {
 		// Taken in case the box has to start again on the next page.
 		snap = d.snapshot(pg)
 	}
-	contentX := bx + e.border[css.Left] + e.padding[css.Left]
-	contentBottom := 0.0
-	hasContent := false
+	bl.contentX = bl.bx + e.border[css.Left] + e.padding[css.Left]
 
 	if hasInlineChildren(b) {
-		// Inline content: lines resolve pending margins.
-		pending := *P
-		if !resolved {
-			by = y + P.value()
-			P.reset()
-			resolved = true
-		}
-		contentY := by + e.border[css.Top] + e.padding[css.Top]
-		lines, h, _ := d.layoutInline(b, contentX, contentY, cw, fh, fh >= 0, cfl, pg)
-		frag.Children = append(frag.Children, lines...)
-		if len(lines) > 0 && pg != nil && pg.seq != nil {
-			d.contentMax = maxf(d.contentMax, contentY+h)
-		}
-		contentBottom = contentY + h
-		hasContent = len(lines) > 0 || hasTopBP || hasBottomBP || fh > 0 || minH > 0
-		if !hasContent {
-			// Whitespace-only content (perhaps around a float): behaves as
-			// empty, and the margin it would have resolved stays pending.
-			resolved = false
-			*P = pending
-		}
+		bl.layoutInlineContent()
 	} else if len(b.Children) > 0 {
-		childP := P
-		if !collapsibleTop {
-			childP = &margins{}
-		}
-		curY := y
-		if resolved {
-			curY = by + e.border[css.Top] + e.padding[css.Top]
-		}
-		innerKnown := fh >= 0
-		for i, c := range b.Children {
-			if isSideFloat(c.Style) {
-				fy := curY + childP.value()
-				cfl.place(d, c, fy, contentX, cw, pg)
-				continue
-			}
-			if c.Style.Float == css.FloatTop || c.Style.Float == css.FloatBottom {
-				if pg == nil || !pg.active() {
-					continue
-				}
-				if cf := d.pageFloat(c, pg, &curY, childP, contentX, cw, fh, innerKnown); cf != nil {
-					if !resolved {
-						by = curY
-						resolved = true
-					}
-					frag.Children = append(frag.Children, cf)
-				}
-				continue
-			}
-			if c.Style.Clear != css.ClearNone {
-				curY += childP.value()
-				childP.reset()
-				if !resolved {
-					by = curY
-					resolved = true
-				}
-				curY = cfl.clearY(curY, c.Style.Clear)
-			}
-			if c.AfterOutOfFlow && pg != nil && pg.cols == nil {
-				d.boxMax = maxf(d.boxMax, curY)
-			}
-			if pg != nil {
-				// Margins before a forced break are truncated (CSS Fragmentation
-				// §5.2), so the break is measured from the content so far.
-				if ny, ok := d.pageBreakBefore(c, pg, curY); ok {
-					// The margin at the top of the new page collapses with
-					// the page margin (measured: on the element with the
-					// break and on its first child alike). A break taken
-					// in place keeps collapsing as before (measured: a
-					// title page's 6cm margin under the body's padding
-					// stays whole).
-					if ny > curY+0.01 {
-						*childP = d.pageTopMargins(pg, ny)
-					}
-					curY = ny
-					if !resolved {
-						by = curY
-						resolved = true
-					}
-				}
-			}
-			mark := cfl.save()
-			saved := *childP
-			if fr != nil && !framed(c) {
-				// A child without a frame of its own holds its content
-				// back until it is attached below.
-				fr.busy++
-			}
-			cf := d.layoutBlockBox(c, contentX, curY, cw, fh, innerKnown, cfl, pg, childP, layoutOpts{forceW: -1, forceH: -1})
-			if pg != nil && needsAtomic(c) {
-				// Floats placed inside the block count towards the height
-				// that must fit (they do not extend a non-BFC block). A
-				// block taller than a page still starts on a fresh page,
-				// as in the reference, and then breaks inside.
-				ah := cf.H
-				for _, rc := range cfl.rects[mark.n:] {
-					ah = maxf(ah, rc.y+rc.h-cf.Y)
-				}
-				if ah > pg.usable(cf.Y) {
-					ah = pg.usable(cf.Y)
-				}
-				if ny := pg.fit(cf.Y, ah); ny != cf.Y {
-					cfl.restore(mark)
-					*childP = saved
-					childP.reset()
-					cf = d.layoutBlockBox(c, contentX, ny, cw, fh, innerKnown, cfl, pg, childP, layoutOpts{forceW: -1, forceH: -1, noTopMargin: true})
-				}
-			}
-			if pg.active() && c.Style.BreakAfter == css.BreakAvoid && cf.Y > pg.flowTop(cf.Y)+0.01 {
-				// Keep with the next block: when its first line would not
-				// fit under this one, this one moves to the next page or
-				// column with it.
-				if nx := nextInFlow(b.Children[i+1:]); nx != nil {
-					need := cf.Y + cf.H + childP.value() + d.lineHeight(nx.Style)
-					if need > pg.limit(cf.Y)+0.01 {
-						cfl.restore(mark)
-						*childP = saved
-						childP.reset()
-						cf = d.layoutBlockBox(c, contentX, pg.nextTop(cf.Y), cw, fh, innerKnown, cfl, pg, childP, layoutOpts{forceW: -1, forceH: -1, noTopMargin: true})
-					}
-				}
-			}
-			if c.Kind == ReplacedBox && pg != nil && pg.seq != nil && cf.H > pg.usable(cf.Y)+0.01 {
-				// An image taller than its page is monolithic: the page
-				// shows what fits down to its edge, the rest is dropped and
-				// the flow resumes on the next page (measured). Pinned to
-				// its page, it paints unclipped by the page area.
-				cf.FullH = cf.H
-				cf.H = maxf(pg.limit(cf.Y)-cf.Y, 0)
-				cf.Pinned, cf.Page = true, pg.pageOf(cf.Y)
-			}
-			frag.Children = append(frag.Children, cf)
-			if pg != nil && pg.cols == nil {
-				// Page flow only: column strips have their own coordinates.
-				d.boxMax = maxf(d.boxMax, cf.Y)
-			}
-			if fr != nil {
-				if !framed(c) {
-					fr.busy--
-				}
-				if fr.restartPending {
-					// Once the first content sits on this box's own page,
-					// the box will not start again on the next one.
-					if fc := d.firstContent(frag); fc >= 0 && pg.pageOf(fc) == pg.pageOf(by) {
-						fr.restartPending = false
-					}
-				}
-				d.safePoint(pg, cf.Y+cf.H)
-			}
-			if cf.H == 0 && cf.selfCollapsing {
-				continue
-			}
-			if !resolved {
-				by = cf.Y
-				resolved = true
-			}
-			curY = cf.Y + cf.H
-			if c.Style.BreakAfter == css.BreakPage && pg != nil {
-				curY += childP.value()
-				if ny := pg.nextTop(curY); ny > curY+0.01 {
-					// The open ancestors' top edges repeat on the new page
-					// (nextTop already holds the split ones').
-					curY = ny + pg.topEdge - pg.splitEdge
-					pg.markSplit()
-					d.forcedTo = curY
-					*childP = d.pageTopMargins(pg, curY)
-				}
-			}
-		}
-		if resolved {
-			contentBottom = curY
-			if !collapsibleBottom {
-				contentBottom += childP.value()
-				childP.reset()
-			} else if childP != P {
-				P.merge(childP)
-			}
-		} else {
-			// Only self-collapsing children: their margins are in childP.
-			if childP != P {
-				P.merge(childP)
-			}
-		}
+		bl.layoutBlockChildren()
 	}
 
-	if !resolved {
-		if hasTopBP || hasBottomBP || fh > 0 || minH > 0 || bfc {
-			by = y + P.value()
+	frag := bl.frag
+	if !bl.resolved {
+		if bl.hasTopBP || bl.hasBottomBP || bl.fh > 0 || bl.minH > 0 || bl.bfc {
+			bl.by = y + P.value()
 			P.reset()
-			contentBottom = by + e.border[css.Top] + e.padding[css.Top]
+			bl.contentBottom = bl.by + e.border[css.Top] + e.padding[css.Top]
 		} else {
 			// Self-collapsing: zero height, margins pass through.
 			frag.Y = y + P.value()
@@ -868,10 +710,11 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 			return frag
 		}
 	}
+	by, fh := bl.by, bl.fh
 	contentY := by + e.border[css.Top] + e.padding[css.Top]
 	// A box whose first content moved to the next page starts there too
 	// (the reference keeps the top edge, padding and border with the content).
-	if pg != nil && !o.noTopMargin && hasTopBP && len(frag.Children) > 0 {
+	if pg != nil && !o.noTopMargin && bl.hasTopBP && len(frag.Children) > 0 {
 		if first := d.firstContent(frag); first >= 0 && pg.pageOf(first) == pg.pageOf(by)+1 {
 			ny := pg.nextTop(by)
 			if math.Abs(first-d.forcedTo) < 0.01 {
@@ -893,7 +736,7 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 			}
 		}
 	}
-	h := contentBottom - contentY
+	h := bl.contentBottom - contentY
 	if fh >= 0 {
 		h = fh
 	}
@@ -910,13 +753,229 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 	h = clampHeight(st, &e, h, cbH, cbHKnown)
 	frag.Y = by
 	frag.H = h + e.bpVertical()
-	if collapsibleBottom {
+	if bl.collapsibleBottom {
 		P.add(e.margin[css.Bottom])
 	} else {
 		P.reset()
 		P.add(e.margin[css.Bottom])
 	}
 	return frag
+}
+
+// layoutInlineContent lays out a container's inline content as lines,
+// which resolve the pending margins.
+func (bl *blockLayout) layoutInlineContent() {
+	d, e, P := bl.d, &bl.e, bl.P
+	pending := *P
+	if !bl.resolved {
+		bl.by = bl.y + P.value()
+		P.reset()
+		bl.resolved = true
+	}
+	contentY := bl.by + e.border[css.Top] + e.padding[css.Top]
+	lines, h, _ := d.layoutInline(bl.b, bl.contentX, contentY, bl.cw, bl.fh, bl.fh >= 0, bl.cfl, bl.pg)
+	bl.frag.Children = append(bl.frag.Children, lines...)
+	if len(lines) > 0 && bl.pg != nil && bl.pg.seq != nil {
+		d.contentMax = maxf(d.contentMax, contentY+h)
+	}
+	bl.contentBottom = contentY + h
+	hasContent := len(lines) > 0 || bl.hasTopBP || bl.hasBottomBP || bl.fh > 0 || bl.minH > 0
+	if !hasContent {
+		// Whitespace-only content (perhaps around a float): behaves as
+		// empty, and the margin it would have resolved stays pending.
+		bl.resolved = false
+		*P = pending
+	}
+}
+
+// layoutBlockChildren lays out a container's block-level children in
+// flow, one after the other, collapsing margins through childP.
+func (bl *blockLayout) layoutBlockChildren() {
+	d, b, P, pg, fr := bl.d, bl.b, bl.P, bl.pg, bl.fr
+	childP := P
+	if !bl.collapsibleTop {
+		childP = &margins{}
+	}
+	curY := bl.y
+	if bl.resolved {
+		curY = bl.by + bl.e.border[css.Top] + bl.e.padding[css.Top]
+	}
+	for i, c := range b.Children {
+		var skip bool
+		if curY, skip = bl.beforeChild(c, curY, childP); skip {
+			continue
+		}
+		cf := bl.layoutChild(i, c, curY, childP)
+		bl.frag.Children = append(bl.frag.Children, cf)
+		if pg != nil && pg.cols == nil {
+			// Page flow only: column strips have their own coordinates.
+			d.boxMax = maxf(d.boxMax, cf.Y)
+		}
+		if fr != nil {
+			if !framed(c) {
+				fr.busy--
+			}
+			if fr.restartPending {
+				// Once the first content sits on this box's own page,
+				// the box will not start again on the next one.
+				if fc := d.firstContent(bl.frag); fc >= 0 && pg.pageOf(fc) == pg.pageOf(bl.by) {
+					fr.restartPending = false
+				}
+			}
+			d.safePoint(pg, cf.Y+cf.H)
+		}
+		if cf.H == 0 && cf.selfCollapsing {
+			continue
+		}
+		if !bl.resolved {
+			bl.by = cf.Y
+			bl.resolved = true
+		}
+		curY = cf.Y + cf.H
+		if c.Style.BreakAfter == css.BreakPage && pg != nil {
+			curY += childP.value()
+			if ny := pg.nextTop(curY); ny > curY+0.01 {
+				// The open ancestors' top edges repeat on the new page
+				// (nextTop already holds the split ones').
+				curY = ny + pg.topEdge - pg.splitEdge
+				pg.markSplit()
+				d.forcedTo = curY
+				*childP = d.pageTopMargins(pg, curY)
+			}
+		}
+	}
+	if bl.resolved {
+		bl.contentBottom = curY
+		if !bl.collapsibleBottom {
+			bl.contentBottom += childP.value()
+			childP.reset()
+		} else if childP != P {
+			P.merge(childP)
+		}
+	} else {
+		// Only self-collapsing children: their margins are in childP.
+		if childP != P {
+			P.merge(childP)
+		}
+	}
+}
+
+// beforeChild handles what comes before a child enters the flow: side
+// and page floats (placed and skipped), clearance and forced breaks. It
+// returns the child's y and whether the child is done with.
+func (bl *blockLayout) beforeChild(c *Box, curY float64, childP *margins) (float64, bool) {
+	d, pg, cfl := bl.d, bl.pg, bl.cfl
+	if isSideFloat(c.Style) {
+		fy := curY + childP.value()
+		cfl.place(d, c, fy, bl.contentX, bl.cw, pg)
+		return curY, true
+	}
+	if c.Style.Float == css.FloatTop || c.Style.Float == css.FloatBottom {
+		if pg == nil || !pg.active() {
+			return curY, true
+		}
+		if cf := d.pageFloat(c, pg, &curY, childP, bl.contentX, bl.cw, bl.fh, bl.fh >= 0); cf != nil {
+			if !bl.resolved {
+				bl.by = curY
+				bl.resolved = true
+			}
+			bl.frag.Children = append(bl.frag.Children, cf)
+		}
+		return curY, true
+	}
+	if c.Style.Clear != css.ClearNone {
+		curY += childP.value()
+		childP.reset()
+		if !bl.resolved {
+			bl.by = curY
+			bl.resolved = true
+		}
+		curY = cfl.clearY(curY, c.Style.Clear)
+	}
+	if c.AfterOutOfFlow && pg != nil && pg.cols == nil {
+		d.boxMax = maxf(d.boxMax, curY)
+	}
+	if pg != nil {
+		// Margins before a forced break are truncated (CSS Fragmentation
+		// §5.2), so the break is measured from the content so far.
+		if ny, ok := d.pageBreakBefore(c, pg, curY); ok {
+			// The margin at the top of the new page collapses with
+			// the page margin (measured: on the element with the
+			// break and on its first child alike). A break taken
+			// in place keeps collapsing as before (measured: a
+			// title page's 6cm margin under the body's padding
+			// stays whole).
+			if ny > curY+0.01 {
+				*childP = d.pageTopMargins(pg, ny)
+			}
+			curY = ny
+			if !bl.resolved {
+				bl.by = curY
+				bl.resolved = true
+			}
+		}
+	}
+	return curY, false
+}
+
+// layoutChild lays out the i-th child at curY and settles its place on
+// the page: a box that must not split moves whole to the next page, one
+// to keep with the next block moves with it, and an image taller than
+// the page is cut at the page edge.
+func (bl *blockLayout) layoutChild(i int, c *Box, curY float64, childP *margins) *Fragment {
+	d, pg, cfl, fr := bl.d, bl.pg, bl.cfl, bl.fr
+	innerKnown := bl.fh >= 0
+	mark := cfl.save()
+	saved := *childP
+	if fr != nil && !framed(c) {
+		// A child without a frame of its own holds its content
+		// back until it is attached below.
+		fr.busy++
+	}
+	cf := d.layoutBlockBox(c, bl.contentX, curY, bl.cw, bl.fh, innerKnown, cfl, pg, childP, layoutOpts{forceW: -1, forceH: -1})
+	if pg != nil && needsAtomic(c) {
+		// Floats placed inside the block count towards the height
+		// that must fit (they do not extend a non-BFC block). A
+		// block taller than a page still starts on a fresh page,
+		// as in the reference, and then breaks inside.
+		ah := cf.H
+		for _, rc := range cfl.rects[mark.n:] {
+			ah = maxf(ah, rc.y+rc.h-cf.Y)
+		}
+		if ah > pg.usable(cf.Y) {
+			ah = pg.usable(cf.Y)
+		}
+		if ny := pg.fit(cf.Y, ah); ny != cf.Y {
+			cfl.restore(mark)
+			*childP = saved
+			childP.reset()
+			cf = d.layoutBlockBox(c, bl.contentX, ny, bl.cw, bl.fh, innerKnown, cfl, pg, childP, layoutOpts{forceW: -1, forceH: -1, noTopMargin: true})
+		}
+	}
+	if pg.active() && c.Style.BreakAfter == css.BreakAvoid && cf.Y > pg.flowTop(cf.Y)+0.01 {
+		// Keep with the next block: when its first line would not
+		// fit under this one, this one moves to the next page or
+		// column with it.
+		if nx := nextInFlow(bl.b.Children[i+1:]); nx != nil {
+			need := cf.Y + cf.H + childP.value() + d.lineHeight(nx.Style)
+			if need > pg.limit(cf.Y)+0.01 {
+				cfl.restore(mark)
+				*childP = saved
+				childP.reset()
+				cf = d.layoutBlockBox(c, bl.contentX, pg.nextTop(cf.Y), bl.cw, bl.fh, innerKnown, cfl, pg, childP, layoutOpts{forceW: -1, forceH: -1, noTopMargin: true})
+			}
+		}
+	}
+	if c.Kind == ReplacedBox && pg != nil && pg.seq != nil && cf.H > pg.usable(cf.Y)+0.01 {
+		// An image taller than its page is monolithic: the page
+		// shows what fits down to its edge, the rest is dropped and
+		// the flow resumes on the next page (measured). Pinned to
+		// its page, it paints unclipped by the page area.
+		cf.FullH = cf.H
+		cf.H = maxf(pg.limit(cf.Y)-cf.Y, 0)
+		cf.Pinned, cf.Page = true, pg.pageOf(cf.Y)
+	}
+	return cf
 }
 
 // framed reports a child that opens a streaming frame of its own while it
