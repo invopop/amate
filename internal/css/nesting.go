@@ -46,7 +46,13 @@ func flattenRules(src string, parents []string, out *strings.Builder) {
 			case "media", "supports", "layer", "container", "scope":
 				out.WriteString(prelude)
 				out.WriteString("{")
-				flattenRules(body, parents, out)
+				if parents == nil {
+					flattenRules(body, parents, out)
+				} else {
+					// Nested in a style rule: its body is declarations and
+					// rules for the parent selectors.
+					flattenRules(strings.Join(parents, ", ")+"{"+body+"}", nil, out)
+				}
 				out.WriteString("}")
 			default:
 				out.WriteString(prelude)
@@ -72,21 +78,40 @@ func flattenRules(src string, parents []string, out *strings.Builder) {
 		if len(selectors) == 0 {
 			continue
 		}
-		decls, nested := splitNested(body)
-		out.WriteString(strings.Join(selectors, ", "))
-		out.WriteString("{")
-		out.WriteString(decls)
-		out.WriteString("}\n")
-		if nested != "" {
-			flattenRules(nested, selectors, out)
+		// Declarations and nested rules keep their order: declarations
+		// after a nested rule form a rule of their own, which then
+		// follows the nested one in the cascade (CSS Nesting §3.2).
+		sel := strings.Join(selectors, ", ")
+		for _, seg := range splitNested(body) {
+			if seg.rule != "" {
+				flattenRules(seg.rule, selectors, out)
+			} else if strings.TrimSpace(seg.decls) != "" {
+				out.WriteString(sel)
+				out.WriteString("{")
+				out.WriteString(seg.decls)
+				out.WriteString("}\n")
+			}
 		}
 	}
 }
 
-// splitNested separates a style rule's body into its declarations and
-// the nested rules (each as "prelude{body}") in order.
-func splitNested(body string) (decls, nested string) {
-	var d, n strings.Builder
+// nestSeg is a run of declarations or one nested rule ("prelude{body}")
+// of a style rule's body.
+type nestSeg struct {
+	decls, rule string
+}
+
+// splitNested splits a style rule's body into its declarations and
+// nested rules, in order.
+func splitNested(body string) []nestSeg {
+	var segs []nestSeg
+	var d strings.Builder
+	flush := func() {
+		if d.Len() > 0 {
+			segs = append(segs, nestSeg{decls: d.String()})
+			d.Reset()
+		}
+	}
 	i := 0
 	for i < len(body) {
 		j := scanTo(body, i, "{;")
@@ -101,13 +126,12 @@ func splitNested(body string) (decls, nested string) {
 		}
 		// A nested rule: its prelude is what follows the last declaration.
 		end := matchBrace(body, j)
-		n.WriteString(body[i:j])
-		n.WriteString("{")
-		n.WriteString(body[j+1 : end])
-		n.WriteString("}")
+		flush()
+		segs = append(segs, nestSeg{rule: body[i:j] + "{" + body[j+1:end] + "}"})
 		i = end + 1
 	}
-	return d.String(), n.String()
+	flush()
+	return segs
 }
 
 // combineNested joins nested selectors with their parents' (CSS Nesting

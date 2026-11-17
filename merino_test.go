@@ -2,9 +2,13 @@ package merino_test
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
+	"encoding/base64"
 	"errors"
+	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -221,4 +225,59 @@ func TestRenderEffects(t *testing.T) {
 			t.Errorf("output lacks %q", want)
 		}
 	}
+}
+
+// TestRenderResourcePolicy checks what a document may read: local files
+// only under Base, no profile it does not know, and percent-encoded data
+// URLs decoded.
+func TestRenderResourcePolicy(t *testing.T) {
+	dir := t.TempDir()
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir+"/in.png", png, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.WriteFile(outside+"/out.png", png, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	render := func(src string) []byte {
+		out, err := merino.Render(context.Background(), []byte(src), merino.Options{Fetch: offline, CacheDir: t.TempDir(), Base: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if out := render(`<img src="in.png" width="10" height="10">`); !bytes.Contains(out, []byte("/Subtype /Image")) {
+		t.Error("an image under Base was not embedded")
+	}
+	for _, src := range []string{`<img src="../` + filepath.Base(outside) + `/out.png">`, `<img src="` + outside + `/out.png">`, `<img src="file://` + outside + `/out.png">`} {
+		if out := render(src); bytes.Contains(out, []byte("/Subtype /Image")) {
+			t.Errorf("an image outside Base was embedded for %s", src)
+		}
+	}
+	if out := render(`<img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10'/%3E%3C/svg%3E">`); !strings.Contains(contentOf(out), " re\nf\n") {
+		t.Error("a percent-encoded SVG data URL was not drawn")
+	}
+	if _, err := merino.Render(context.Background(), []byte(`<p>x</p>`), merino.Options{Fetch: offline, CacheDir: t.TempDir(), PDFProfile: "PDF/A-1b"}); err == nil {
+		t.Error("an unsupported profile was accepted")
+	}
+}
+
+// contentOf inflates the output's streams and joins them, for checks
+// on drawing operators.
+func contentOf(out []byte) string {
+	var sb strings.Builder
+	for _, m := range regexp.MustCompile(`(?s)stream\n(.*?)\nendstream`).FindAllSubmatch(out, -1) {
+		r, err := zlib.NewReader(bytes.NewReader(m[1]))
+		if err != nil {
+			sb.Write(m[1])
+			continue
+		}
+		b, _ := io.ReadAll(r)
+		sb.Write(b)
+	}
+	return sb.String()
 }

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -329,12 +330,16 @@ func decodeDataURL(u string) ([]byte, error) {
 		return nil, fmt.Errorf("bad data url")
 	}
 	meta, payload := u[5:i], u[i+1:]
-	if strings.HasSuffix(meta, ";base64") {
+	if len(meta) >= 7 && strings.EqualFold(meta[len(meta)-7:], ";base64") {
 		b, err := base64.StdEncoding.DecodeString(payload)
 		if err != nil {
 			b, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(payload, "="))
 		}
 		return b, err
+	}
+	// A plain payload is percent-encoded.
+	if d, err := url.PathUnescape(payload); err == nil {
+		return []byte(d), nil
 	}
 	return []byte(payload), nil
 }

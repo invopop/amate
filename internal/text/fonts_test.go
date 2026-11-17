@@ -53,3 +53,14 @@ func TestAddFontDir(t *testing.T) {
 		t.Errorf("Match should find the registered face, got %+v", face)
 	}
 }
+
+func TestDecodeDataURL(t *testing.T) {
+	b, err := decodeDataURL("data:font/ttf,%00%01%00%00ab")
+	if err != nil || string(b) != "\x00\x01\x00\x00ab" {
+		t.Errorf("percent-encoded payload: %q %v", b, err)
+	}
+	b, err = decodeDataURL("data:font/ttf;BASE64,AAEAAA==")
+	if err != nil || string(b) != "\x00\x01\x00\x00" {
+		t.Errorf("base64 payload: %q %v", b, err)
+	}
+}

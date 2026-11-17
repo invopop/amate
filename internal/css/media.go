@@ -35,10 +35,19 @@ func MediaFor(widthPx, heightPx float64) Media {
 	}
 }
 
-// evalMediaQuery evaluates one comma-free query: [not|only] [type] [and (feature)]*.
+// evalMediaQuery evaluates one comma-free query: [not|only] [type] [and
+// (feature)]*, or alternatives joined by "or", any of which matching.
 func evalMediaQuery(q string, w, h float64) bool {
 	if q == "" {
 		return true
+	}
+	if alts := splitTopLevel(q, " or "); len(alts) > 1 {
+		for _, a := range alts {
+			if evalMediaQuery(strings.TrimSpace(a), w, h) {
+				return true
+			}
+		}
+		return false
 	}
 	neg, ok := false, true
 	for rest := strings.TrimSpace(q); rest != ""; rest = strings.TrimSpace(rest) {
@@ -83,6 +92,25 @@ func evalMediaQuery(q string, w, h float64) bool {
 		return !ok
 	}
 	return ok
+}
+
+// splitTopLevel splits s at sep outside parentheses.
+func splitTopLevel(s, sep string) []string {
+	var out []string
+	depth, start := 0, 0
+	for i := 0; i < len(s); i++ {
+		switch {
+		case s[i] == '(':
+			depth++
+		case s[i] == ')':
+			depth--
+		case depth == 0 && strings.HasPrefix(s[i:], sep):
+			out = append(out, s[start:i])
+			start = i + len(sep)
+			i = start - 1
+		}
+	}
+	return append(out, s[start:])
 }
 
 var rangeOp = regexp.MustCompile(`\s*(<=|>=|<|>|=)\s*`)

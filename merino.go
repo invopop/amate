@@ -14,6 +14,7 @@ import (
 	_ "image/png"  // decoders for <img> sources
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/net/html"
@@ -61,12 +63,14 @@ type Fetcher func(ctx context.Context, url string) ([]byte, error)
 // Options configure a render.
 type Options struct {
 	// Fetch retrieves http(s) resources (fonts, stylesheets, images). Nil
-	// uses an HTTP client with a 20 s timeout per request.
+	// uses an HTTP client with a 20 s timeout per request that refuses
+	// loopback, private and link-local addresses, so a document cannot
+	// reach services beside the renderer; supply a Fetch to allow them.
 	Fetch Fetcher
 	// Base resolves relative references in the document (stylesheets,
 	// fonts, images): a local directory, or an http(s) URL to fetch them
 	// from. Empty refuses local files, so a document can only reach data:
-	// and http(s) URLs.
+	// and http(s) URLs; a directory confines local references to it.
 	Base string
 	// CacheDir caches fetched fonts across runs. Empty uses the user cache.
 	CacheDir string
@@ -193,7 +197,11 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 	if o.Creator == "" {
 		o.Creator = "merino"
 	}
-	pdoc := pdf.New(pdfOptions(o, lang))
+	popts, err := pdfOptions(o, lang)
+	if err != nil {
+		return nil, err
+	}
+	pdoc := pdf.New(popts)
 	var buf bytes.Buffer
 	pdoc.StreamTo(&buf)
 	painter := paint.New(pdoc)
@@ -388,9 +396,17 @@ func (o Options) load(ctx context.Context, ref string) ([]byte, error) {
 	if o.Base == "" {
 		return nil, fmt.Errorf("%s: local files need Options.Base", ref)
 	}
+	base, err := filepath.Abs(o.Base)
+	if err != nil {
+		return nil, err
+	}
 	p := localPath(strings.TrimPrefix(ref, "file://"))
 	if !filepath.IsAbs(p) {
-		p = filepath.Join(o.Base, p)
+		p = filepath.Join(base, p)
+	}
+	// Only files under Base: a document must not read the machine.
+	if rel, err := filepath.Rel(base, filepath.Clean(p)); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil, fmt.Errorf("%s: outside Options.Base", ref)
 	}
 	return os.ReadFile(p)
 }
@@ -447,7 +463,7 @@ func dataURL(src string) (mime string, data []byte, ok bool) {
 	} else {
 		mime = meta
 	}
-	if strings.HasSuffix(meta, ";base64") {
+	if len(meta) >= 7 && strings.EqualFold(meta[len(meta)-7:], ";base64") {
 		b, err := base64.StdEncoding.DecodeString(payload)
 		if err != nil {
 			b, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(payload, "="))
@@ -486,7 +502,31 @@ func mimeFor(name string) string {
 	return "application/octet-stream"
 }
 
-var httpClient = &http.Client{Timeout: 20 * time.Second}
+var httpClient = &http.Client{Timeout: 20 * time.Second, Transport: publicTransport()}
+
+// publicTransport dials public addresses only: a document may fetch
+// its fonts and images from the internet, not from the renderer's host,
+// its network or the cloud metadata service. The check runs on every
+// connection, after name resolution, so redirects and rebinding names
+// are covered too.
+func publicTransport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	d := &net.Dialer{Timeout: 10 * time.Second}
+	d.Control = func(_, address string, _ syscall.RawConn) error {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return err
+		}
+		ip := net.ParseIP(host)
+		if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+			ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+			return fmt.Errorf("merino: %s is not a public address", host)
+		}
+		return nil
+	}
+	t.DialContext = d.DialContext
+	return t
+}
 
 // defaultFetch downloads a URL. The user agent declares a modern Firefox
 // so Google Fonts serves the same woff2 subsets with unicode-range that
@@ -527,6 +567,12 @@ func loadImage(src string, load func(string) ([]byte, error)) *layout.Image {
 		return img
 	}
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil && bytes.Contains(data, []byte("<svg")) {
+		// An SVG whose root comes after a long comment or doctype.
+		img.SVG = true
+		img.W, img.H, _ = svg.Size(data)
+		return img
+	}
 	if err != nil {
 		return nil
 	}
@@ -534,16 +580,21 @@ func loadImage(src string, load func(string) ([]byte, error)) *layout.Image {
 	return img
 }
 
-// pdfOptions turns the render options into the PDF writer's.
-func pdfOptions(o Options, lang string) pdf.Options {
+// pdfOptions turns the render options into the PDF writer's. A profile
+// it does not know is an error rather than a plain PDF, since the
+// caller asked for conformance.
+func pdfOptions(o Options, lang string) (pdf.Options, error) {
 	popts := pdf.Options{Title: o.Title, Creator: o.Creator, Producer: "merino " + Version, Lang: lang, Compress: true}
-	switch strings.ToUpper(strings.TrimPrefix(o.PDFProfile, "PDF/A-")) {
+	switch strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(o.PDFProfile), "PDF/A-")) {
+	case "":
 	case "3A":
 		popts.PDFA = "3A"
 	case "3B":
 		popts.PDFA = "3B"
 	case "3U":
 		popts.PDFA = "3U"
+	default:
+		return popts, fmt.Errorf("unsupported PDF profile %q (PDF/A-3a, 3b or 3u)", o.PDFProfile)
 	}
 	popts.XMP = o.XMP
 	for _, a := range o.Attachments {
@@ -554,5 +605,5 @@ func pdfOptions(o Options, lang string) pdf.Options {
 		popts.Attachments = append(popts.Attachments, pdf.Attachment{Name: a.Filename, Description: a.Description,
 			MIME: mime, Relationship: a.Relationship, Data: a.Data})
 	}
-	return popts
+	return popts, nil
 }

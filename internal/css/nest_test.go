@@ -31,3 +31,21 @@ func TestNestedRules(t *testing.T) {
 		t.Errorf("nested rule not applied: %v", st.Color)
 	}
 }
+
+// TestNestedOrderAndConditionals checks that declarations after a nested
+// rule come after it in the cascade, and that a conditional rule nested
+// in a style rule keeps the parent selector.
+func TestNestedOrderAndConditionals(t *testing.T) {
+	st := styleOfTag(t, ".x { color: red; & { color: blue } color: lime }", `<p class="x">a</p>`, "p")
+	if st.Color != (Color{0, 1, 0, 1}) {
+		t.Errorf("later declaration lost to the nested rule: %v", st.Color)
+	}
+	st = styleOfTag(t, ".foo { color: red; @media print { color: blue; .in { color: lime } } }", `<div class="foo"><p class="in">a</p></div>`, "p")
+	if st.Color != (Color{0, 1, 0, 1}) {
+		t.Errorf("nested @media rule lost its parent selector: %v", st.Color)
+	}
+	st = styleOfTag(t, ".foo { color: red; @media print { color: blue } }", `<p class="foo">a</p>`, "p")
+	if st.Color != (Color{0, 0, 1, 1}) {
+		t.Errorf("nested @media declarations lost their selector: %v", st.Color)
+	}
+}
