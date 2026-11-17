@@ -527,6 +527,12 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 		}
 		return cf, inner
 	}
+	// Cells by starting row, so laying out a row does not scan them all
+	// (a 10,000-row table was quadratic here).
+	rowCells := make([][]*gridCell, len(g.rows))
+	for _, gc := range g.cells {
+		rowCells[gc.row] = append(rowCells[gc.row], gc)
+	}
 	layoutRow := func(ri int, rowY float64) rowResult {
 		r := g.rows[ri]
 		rf := &Fragment{Box: r, X: contentX, Y: rowY, W: W}
@@ -539,10 +545,7 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 			f  *Fragment
 		}
 		var cellsHere []placed
-		for _, gc := range g.cells {
-			if gc.row != ri {
-				continue
-			}
+		for _, gc := range rowCells[ri] {
 			cf, h := cellLayout(gc, rowY)
 			cellsHere = append(cellsHere, placed{gc, cf})
 			if gc.rs == 1 {

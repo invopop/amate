@@ -41,6 +41,7 @@ func main() {
 	var fontDirs multiFlag
 	flag.Var(&fontDirs, "fonts", "directory of font files to make available by family name (repeatable; MERINO_FONTS lists more, colon-separated)")
 	cpuProfile := flag.String("cpuprofile", "", "write a CPU profile to this file")
+	memProfile := flag.String("memprofile", "", "write an allocation profile to this file at the end")
 	flag.Parse()
 	if *cpuProfile != "" {
 		pf, err := os.Create(*cpuProfile)
@@ -120,6 +121,16 @@ func main() {
 	}
 	if *debug {
 		fmt.Fprintf(os.Stderr, "wrote %s (%d bytes) in %s\n", out, len(pdf), time.Since(start).Round(time.Millisecond))
+	}
+	if *memProfile != "" {
+		pf, err := os.Create(*memProfile)
+		if err != nil {
+			fail(err)
+		}
+		if err := pprof.Lookup("allocs").WriteTo(pf, 0); err != nil {
+			fail(err)
+		}
+		pf.Close()
 	}
 }
 

@@ -15,6 +15,7 @@ type Result struct {
 	Pages     []*Page
 	PageStyle *css.PageStyle
 	Root      *Fragment
+	pinned    map[int][]*Fragment // page index → fragments pinned to it (PinnedOn)
 }
 
 // Layout lays the document out on pages. Cross-references to page
@@ -79,6 +80,7 @@ func Layout(doc *html.Node, res *css.Resolver, fonts *text.Fonts, images ImageLo
 	d.counters["pages"] = pages
 	relativeOffsets(rootFrag, d.cw, d.ch, true)
 	d.counterPages = counterAssignments(d.root, fragmentTops(rootFrag), seq)
+	extents(rootFrag)
 
 	out := &Result{PageStyle: ps, Root: rootFrag}
 	for n := 0; n < pages; n++ {
@@ -278,6 +280,38 @@ func stringAssignments(doc *html.Node, res *css.Resolver, root *Box, tops map[*B
 	}
 	walk(root)
 	return out
+}
+
+// extents fills every fragment's SubTop and SubBottom from its own box
+// and its descendants'.
+func extents(f *Fragment) (lo, hi float64) {
+	lo, hi = f.Y, f.Y+f.H
+	for _, c := range f.Children {
+		clo, chi := extents(c)
+		lo, hi = minf(lo, clo), maxf(hi, chi)
+	}
+	f.SubTop, f.SubBottom = lo, hi
+	return lo, hi
+}
+
+// PinnedOn lists the fragments pinned to page index n anywhere under the
+// result's root, in document order.
+func (r *Result) PinnedOn(n int) []*Fragment {
+	if r.pinned == nil {
+		r.pinned = map[int][]*Fragment{}
+		var walk func(f *Fragment)
+		walk = func(f *Fragment) {
+			if f.Pinned {
+				r.pinned[f.Page] = append(r.pinned[f.Page], f)
+				return
+			}
+			for _, c := range f.Children {
+				walk(c)
+			}
+		}
+		walk(r.Root)
+	}
+	return r.pinned[n]
 }
 
 // counterAssignments lists the element counters' resets and increments

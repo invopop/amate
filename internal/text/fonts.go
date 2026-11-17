@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/go-text/typesetting/shaping"
+
 	"github.com/go-text/typesetting/font"
 	ot "github.com/go-text/typesetting/font/opentype"
 	"github.com/go-text/typesetting/fontscan"
@@ -56,6 +58,10 @@ type Face struct {
 	psName   string
 	upem     float64
 	mu       sync.Mutex
+	// shaper keeps the harfbuzz font and buffer between runs: a fresh
+	// shaper per run rebuilt the font's OpenType accelerators each time,
+	// which was most of the time spent on a long table.
+	shaper shaping.HarfbuzzShaper
 }
 
 // Key identifies the face (bytes + instance) for caching and embedding.

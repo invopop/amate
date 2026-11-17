@@ -147,8 +147,8 @@ func (pt *Painter) Render(res *layout.Result) {
 		pt.clipToVisible = false
 		p.Save()
 		p.Transform(1, 0, 0, 1, pt.offX, pt.offY)
-		for _, f := range pg.Content {
-			pt.pinned(f, pg.Index)
+		for _, f := range res.PinnedOn(pg.Index) {
+			pt.fragment(f)
 		}
 		p.Restore()
 		// Margin boxes and overlays are in page coordinates.
@@ -270,6 +270,11 @@ func (pt *Painter) visible(f *layout.Fragment) bool {
 // fragment paints a fragment and its children.
 func (pt *Painter) fragment(f *layout.Fragment) {
 	if f.Pinned && pt.skipPinned {
+		return
+	}
+	if pt.clipToVisible && f.Text == nil && f.SubBottom > f.SubTop && (f.SubBottom < pt.visTop-0.01 || f.SubTop > pt.visBot+0.01) {
+		// The whole subtree lies on another page (extents are filled by
+		// the layout; a degenerate range means they are not).
 		return
 	}
 	if f.Text != nil {
@@ -727,17 +732,4 @@ func (pt *Painter) link(f *layout.Fragment) {
 		}
 	}
 	pt.page.Link(x, y, f.W, f.H, href)
-}
-
-// pinned paints the page floats pinned to page index among f's subtree.
-func (pt *Painter) pinned(f *layout.Fragment, index int) {
-	if f.Pinned {
-		if f.Page == index {
-			pt.fragment(f)
-		}
-		return
-	}
-	for _, c := range f.Children {
-		pt.pinned(c, index)
-	}
 }

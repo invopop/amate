@@ -49,6 +49,10 @@ type Fragment struct {
 	// page: the fragment is clipped to the page (H) and the rest of the
 	// image is dropped, the flow resuming on the next page (measured).
 	FullH float64
+	// SubTop and SubBottom bound the fragment and everything under it
+	// (children may overhang their parent), so a page can skip whole
+	// subtrees that lie off it.
+	SubTop, SubBottom float64
 }
 
 // TextFrag holds the glyphs of a text piece.

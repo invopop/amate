@@ -292,8 +292,7 @@ func (f *Fonts) shapeRun(it Item, start, end int, face *Face, rtl bool) Run {
 			break
 		}
 	}
-	var shaper shaping.HarfbuzzShaper
-	out := shaper.Shape(in)
+	out := face.shaper.Shape(in)
 	scale := it.Size / upem
 	run := Run{Face: face, Size: it.Size, Start: start, End: end, RTL: rtl, Advance: fixedToFloat(out.Advance) * scale}
 	run.Glyphs = make([]Glyph, len(out.Glyphs))
