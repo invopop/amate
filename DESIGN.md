@@ -563,6 +563,13 @@ survives extraction and search; the reference draws its own replacement
 glyph (U+2BD1) with a warning instead. Colour emoji fonts are not
 supported.
 
+`text.Fonts.Shape` memoises its results by the whole request (text,
+families, weight, style, size, direction, language, bidi spans) in two
+generations of 8,192 entries, dropping what is not asked for again: a
+document repeats its codes, amounts and headings, and layout shapes
+every text twice in close succession (the intrinsic widths of a table,
+then its lines). Callers never change the runs they get.
+
 `hyphens: auto` adds hyphenation points to the words of a text item
 (`text.Hyphenate`): Liang's algorithm over the TeX patterns bundled in
 `internal/text/hyph` (English, German, French, Spanish, Portuguese,

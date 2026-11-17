@@ -1,7 +1,9 @@
 package text
 
 import (
+	"fmt"
 	"sort"
+	"strings"
 	"unicode"
 
 	"github.com/go-text/typesetting/di"
@@ -73,6 +75,87 @@ func (f *Fonts) Shape(it Item) []Run {
 	if len(it.Text) == 0 {
 		return nil
 	}
+	key, memo := f.shapeKey(it)
+	if memo {
+		if runs, ok := f.memoised(key); ok {
+			return runs
+		}
+	}
+	runs := f.shape(it)
+	if memo {
+		f.memoise(key, runs)
+	}
+	return runs
+}
+
+// memoised looks a request up in the two generations of the memo, and
+// promotes a hit in the old one.
+func (f *Fonts) memoised(key shapeKey) ([]Run, bool) {
+	f.shapedMu.Lock()
+	defer f.shapedMu.Unlock()
+	if runs, ok := f.shaped[key]; ok {
+		return runs, true
+	}
+	if runs, ok := f.shapedOld[key]; ok {
+		f.memoiseLocked(key, runs)
+		return runs, true
+	}
+	return nil, false
+}
+
+func (f *Fonts) memoise(key shapeKey, runs []Run) {
+	f.shapedMu.Lock()
+	f.memoiseLocked(key, runs)
+	f.shapedMu.Unlock()
+}
+
+// memoiseLocked stores a result; a full generation becomes the old one
+// and the one before it is dropped, so the memo holds at most two
+// generations' worth and forgets what is not asked for again.
+func (f *Fonts) memoiseLocked(key shapeKey, runs []Run) {
+	if f.shaped == nil {
+		f.shaped = map[shapeKey][]Run{}
+	}
+	if len(f.shaped) >= shapedGeneration {
+		f.shapedOld, f.shaped = f.shaped, map[shapeKey][]Run{}
+	}
+	f.shaped[key] = runs
+}
+
+// shapeKey is what Shape's result depends on. Very long texts are not
+// memoised (memo false): they are shaped once per pass and would crowd
+// out the rest.
+type shapeKey struct {
+	text, families, lang, bidi string
+	weight                     int
+	style                      css.FontStyle
+	size                       float64
+	rtl, override              bool
+}
+
+// shapedGeneration is the size of one memo generation: enough for the
+// second shaping of a row's texts to find the first, and for a
+// document's recurring strings, without holding a long table whole.
+const shapedGeneration = 8192
+
+func (f *Fonts) shapeKey(it Item) (shapeKey, bool) {
+	if len(it.Text) > 200 {
+		return shapeKey{}, false
+	}
+	k := shapeKey{text: string(it.Text), families: strings.Join(it.Families, "\x00"), lang: it.Lang,
+		weight: it.Weight, style: it.Style, size: it.Size, rtl: it.RTL, override: it.Override}
+	if it.Bidi != nil {
+		var sb strings.Builder
+		for _, b := range it.Bidi {
+			fmt.Fprintf(&sb, "%d:%d:%t;", b.Start, b.End, b.RTL)
+		}
+		k.bidi = sb.String()
+	}
+	return k, true
+}
+
+// shape does the work of Shape.
+func (f *Fonts) shape(it Item) []Run {
 	primary := f.Match(it.Families, it.Weight, it.Style)
 	if primary == nil {
 		return nil

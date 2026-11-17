@@ -1,6 +1,7 @@
 package text
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -49,5 +50,43 @@ func TestBidiRuns(t *testing.T) {
 		if got := strings.Join(parts, " "); got != c.want {
 			t.Errorf("%q rtl=%v:\n got %s\nwant %s", c.s, c.rtl, got, c.want)
 		}
+	}
+}
+
+// TestShapeMemo checks that a text shaped twice comes back from the
+// memo unchanged, that the memo forgets after two generations, and that
+// a very long text is shaped afresh.
+func TestShapeMemo(t *testing.T) {
+	f := NewFonts(Options{})
+	it := Item{Text: []rune("Total 19,0%"), Families: []string{"Liberation Sans"}, Weight: 400, Size: 10}
+	a := f.Shape(it)
+	b := f.Shape(it)
+	if len(a) == 0 || len(f.shaped) != 1 || &a[0] != &b[0] {
+		t.Errorf("text not memoised: %d runs, %d entries", len(a), len(f.shaped))
+	}
+	long := Item{Text: []rune(strings.Repeat("word ", 50)), Families: []string{"Liberation Sans"}, Weight: 400, Size: 10}
+	if f.Shape(long); len(f.shaped) != 1 {
+		t.Errorf("very long text memoised: %d entries", len(f.shaped))
+	}
+	// A different size is a different request.
+	it.Size = 12
+	b12 := f.Shape(it)
+	if len(f.shaped) != 2 {
+		t.Errorf("size not part of the key: %d entries", len(f.shaped))
+	}
+	// Filling more than two generations drops what was not asked for
+	// again; a request repeated along the way survives.
+	for i := 0; i < 2*shapedGeneration+10; i++ {
+		f.Shape(Item{Text: []rune(fmt.Sprintf("n%d", i)), Families: []string{"Liberation Sans"}, Weight: 400, Size: 10})
+		if i%(shapedGeneration/2) == 0 {
+			f.Shape(it) // kept current
+		}
+	}
+	if c := f.Shape(it); &c[0] != &b12[0] {
+		t.Error("a request repeated in time was shaped again")
+	}
+	it.Size = 10
+	if c := f.Shape(it); &c[0] == &a[0] {
+		t.Error("a request not repeated survived two generations")
 	}
 }

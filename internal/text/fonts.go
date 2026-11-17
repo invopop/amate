@@ -200,6 +200,12 @@ type Fonts struct {
 	sysMu  sync.Mutex
 	mu     sync.Mutex
 	logger *log.Logger
+	// shaped and shapedOld memoise Shape by its whole request, in two
+	// generations: a table repeats its strings, and layout shapes each
+	// text twice in close succession (intrinsic sizes, then lines).
+	// Callers never change the runs they get.
+	shaped, shapedOld map[shapeKey][]Run
+	shapedMu          sync.Mutex
 }
 
 // NewFonts creates an empty font set.
