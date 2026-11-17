@@ -16,6 +16,9 @@ type gridItem struct {
 	rowDef       bool
 	placed       bool
 	frag         *Fragment
+	// paged marks an item laid out in place with the pager, as part of
+	// a row that breaks across pages; its fragment is final.
+	paged bool
 }
 
 // gridTrack is one column or row during sizing.
@@ -59,7 +62,7 @@ func (d *Doc) layoutGrid(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *page
 	g.build(b)
 	g.sizeColumns()
 	g.sizeRows(contentHeight(st, &e, cbH, cbHKnown))
-	rowY, bottom := g.placeRows(contentY, pg)
+	rowY, bottom := g.placeRows(contentX, contentY, pg)
 
 	frag := &Fragment{Box: b, X: bx, Y: by, W: cw + e.bpHorizontal()}
 	for _, it := range g.items {
@@ -184,33 +187,120 @@ func (g *gridLayout) sizeRows(fh float64) {
 	}
 }
 
-// placeRows gives each row its y, moving rows to the next page as
-// units; a row spanned by an item that no longer fits goes along. It
+// placeRows gives each row its y. A row that reaches past the page
+// breaks inside: its items are laid out in place with the pager, so
+// their content flows on to the next page and the row ends there
+// (measured: the reference splits a row even when it would fit whole
+// on the next page). A row spanned by an item, or holding one that
+// avoids breaks inside, moves to the next page whole instead. It
 // returns the rows' tops (and the bottom of the last) and the bottom.
-func (g *gridLayout) placeRows(contentY float64, pg *pager) ([]float64, float64) {
+func (g *gridLayout) placeRows(contentX, contentY float64, pg *pager) ([]float64, float64) {
 	rowY := make([]float64, len(g.rows)+1)
 	curY := contentY
 	for r := range g.rows {
 		if r > 0 {
 			curY += g.rowGap
 		}
-		if pg.active() && g.rows[r].base > 0 {
-			curY = pg.fit(curY, minf(g.rows[r].base, pg.usable(curY)))
+		base := g.rows[r].base
+		if pg.active() && base > 0 {
+			if curY+base > pg.limit(curY)+0.01 && g.splittable(r) {
+				rowY[r] = curY
+				curY = g.layoutPagedRow(r, contentX, curY, pg)
+				continue
+			}
+			curY = pg.fit(curY, minf(base, pg.usable(curY)))
 		}
 		rowY[r] = curY
-		curY += g.rows[r].base
+		curY += base
 	}
 	rowY[len(g.rows)] = curY
 	return rowY, curY
 }
 
+// splittable reports whether row r may break across pages: no item
+// spans it along with other rows, and neither the container nor an item
+// in it avoids breaks inside.
+func (g *gridLayout) splittable(r int) bool {
+	if g.st.BreakInside == css.BreakAvoid {
+		return false
+	}
+	for _, it := range g.items {
+		if it.row <= r && r < it.row+it.rowSpan && (it.rowSpan > 1 || it.box.Style.BreakInside == css.BreakAvoid) {
+			return false
+		}
+	}
+	return true
+}
+
+// layoutPagedRow lays the items of row r out in place from y with the
+// pager and returns the row's bottom. Items stretched to the row are
+// laid out again at its height, so they follow it across the pages.
+func (g *gridLayout) layoutPagedRow(r int, contentX, y float64, pg *pager) float64 {
+	bottom := y
+	type laid struct {
+		it   *gridItem
+		snap layoutSnap
+	}
+	var items []laid
+	for _, it := range g.items {
+		if it.row != r || it.rowSpan != 1 {
+			continue
+		}
+		snap := g.d.snapshot(pg)
+		it.frag = g.layoutItemAt(it, contentX+g.colX[it.col], y, -1, pg)
+		it.paged = true
+		items = append(items, laid{it, snap})
+		bottom = maxf(bottom, it.frag.Y+it.frag.H+it.e.margin[css.Bottom])
+	}
+	for _, l := range items {
+		it := l.it
+		align := it.box.Style.AlignSelf
+		if align == css.AlignAuto {
+			align = g.st.AlignItems
+		}
+		if (align == css.AlignStretch || align == css.AlignAuto) && it.box.Style.Height.IsAuto() &&
+			it.frag.Y+it.frag.H+it.e.margin[css.Bottom] < bottom-0.01 {
+			g.d.restore(l.snap, pg)
+			it.frag = g.layoutItemAt(it, contentX+g.colX[it.col], y, maxf(bottom-y-it.e.vertical(), 0), pg)
+		}
+	}
+	return bottom
+}
+
+// layoutItemAt lays an item out at its area's width with its margin box
+// at (x, y), through the pager, forceH high when not negative.
+func (g *gridLayout) layoutItemAt(it *gridItem, x, y, forceH float64, pg *pager) *Fragment {
+	w := g.areaW(it)
+	opts := layoutOpts{forceW: -1, forceH: forceH}
+	justify := it.box.Style.JustifySelf
+	if justify == css.AlignAuto {
+		justify = g.st.JustifyItems
+	}
+	if cwid := contentWidth(it.box.Style, &it.e, w); cwid >= 0 {
+		opts.forceW = cwid
+	} else if justify == css.AlignStretch || justify == css.AlignAuto {
+		opts.forceW = maxf(w-it.e.horizontal(), 0)
+	} else {
+		opts.shrink, opts.avail = true, w
+	}
+	return g.d.layoutBlockBox(it.box, x, y, w, 0, false, &floatCtx{}, pg, &margins{}, opts)
+}
+
 // placeItem positions an item in its area, stretching or aligning it.
 func (g *gridLayout) placeItem(it *gridItem, contentX float64, rowY []float64) *Fragment {
+	if it.paged {
+		return it.frag
+	}
 	st := g.st
 	ax := contentX + g.colX[it.col]
 	ay := rowY[it.row]
 	aw := g.areaW(it)
-	ah := rowY[it.row+it.rowSpan] - ay // gaps are inside the span
+	// The rows' tops are a gap apart from the previous row's bottom: the
+	// area reaches the last spanned row's bottom, gaps inside the span.
+	ah := rowY[it.row+it.rowSpan] - ay
+	if it.row+it.rowSpan < len(g.rows) {
+		ah -= g.rowGap
+	}
 	align := it.box.Style.AlignSelf
 	if align == css.AlignAuto {
 		align = st.AlignItems

@@ -533,9 +533,15 @@ reference PDF:
   max-content, spanning items spread what they still need over the
   content-sized tracks they span, tracks grow to their limits, flexible
   tracks share the rest, and auto tracks stretch under `justify-content:
-  normal`. Rows are laid out from the items at their column widths and
-  move to the next page as units. `display: contents` hoists an
-  element's children into its parent.
+  normal`. Rows are laid out from the items at their column widths. A
+  row that reaches past the page breaks inside: its items are laid out
+  in place with the pager, so their content flows on and items stretched
+  to the row follow it across the pages (measured: the reference splits
+  a row even when it would fit whole on the next page, probe
+  `gridsplit.html`/`gridfit.html`); a row spanned by an item, or with
+  `break-inside: avoid` on the container or an item, moves to the next
+  page whole. `display: contents` hoists an element's children into its
+  parent.
 - **CSS Nesting** (`css.flattenNesting`): nested rules are flattened
   before tokenizing (the tokenizer cannot read a nested rule that starts
   with `#`, a combinator or `&`): a nested selector is combined with
@@ -546,8 +552,7 @@ Not implemented from those samples: continuous named flows
 (`flow-into`/`flow()` that pour across pages), MathML, the fonts built
 into the reference binary, script-defined content functions, a column count that
 follows each page's width (`columns: 25em` on a landscape first page
-followed by portrait pages), grid items whose content breaks across
-pages, column-flow auto-placement and subgrids.
+followed by portrait pages), column-flow auto-placement and subgrids.
 
 ## Text
 
