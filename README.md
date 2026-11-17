@@ -9,6 +9,12 @@ longer documents need: `@page` with margins, named pages and margin
 boxes, running headers and footers, page counters and cross-references,
 footnotes, page floats and multi-column layout.
 
+Copyright [Invopop S.L.](https://invopop.com) 2026. Released publicly under the
+[Apache License Version 2.0](LICENSE). For commercial licenses, please contact
+the [dev team at invopop](mailto:dev@invopop.com). To accept contributions to
+this library, we require transferring copyrights to Invopop S.L. Third-party
+components and their licences are listed in [NOTICE](NOTICE).
+
 ## Status
 
 Against the production renderer's output for the same HTML, measured by a

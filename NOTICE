@@ -1,0 +1,92 @@
+merino (https://github.com/invopop/merino)
+Copyright 2026 Invopop S.L.
+
+This product includes software developed by Invopop S.L.
+(https://invopop.com).
+
+This product also includes the following third party components. Their
+licence texts are in each module's source and, for the bundled data
+files, alongside the files.
+
+Go modules compiled into the library and the command-line tool:
+
+- goja (https://github.com/dop251/goja)
+  The MIT License
+  Copyright (c) 2016 Dmitry Panov, Copyright (c) 2012 Robert Krimen
+
+- regexp2 (https://github.com/dlclark/regexp2)
+  The MIT License
+  Copyright (c) Doug Clark
+
+- sourcemap (https://github.com/go-sourcemap/sourcemap)
+  BSD 2-Clause License
+  Copyright (c) 2016 The github.com/go-sourcemap/sourcemap Contributors
+
+- go-text typesetting (https://github.com/go-text/typesetting)
+  The Unlicense or the BSD 3-Clause License
+  Copyright 2021 The go-text authors
+
+- cascadia (https://github.com/andybalholm/cascadia)
+  BSD 2-Clause License
+  Copyright (c) 2011 Andy Balholm
+
+- brotli (https://github.com/andybalholm/brotli)
+  The MIT License
+  Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors
+
+- tdewolff/parse (https://github.com/tdewolff/parse)
+  The MIT License
+  Copyright (c) 2015 Taco de Wolff
+
+- tdewolff/font (https://github.com/tdewolff/font)
+  The MIT License
+  Copyright (c) 2024 Taco de Wolff
+
+- oksvg (https://github.com/srwiley/oksvg)
+  BSD 3-Clause License
+  Copyright (c) 2018, Steven R Wiley
+
+- rasterx (https://github.com/srwiley/rasterx)
+  BSD 3-Clause License
+  Copyright (c) 2018, Steven R Wiley
+
+- freetype-go (https://github.com/golang/freetype)
+  The FreeType License (chosen over the alternative GPLv2)
+  Copyright 2010 The Freetype-Go Authors
+  Portions of this software are copyright © The FreeType Project
+  (www.freetype.org). All rights reserved.
+
+- Go Image, Networking, Text and System packages (golang.org/x/image,
+  golang.org/x/net, golang.org/x/text, golang.org/x/sys)
+  BSD 3-Clause License
+  Copyright 2009 The Go Authors
+
+Build and profiling tools (not compiled into the library):
+
+- mage (https://github.com/magefile/mage)
+  Apache License 2.0
+
+- pprof (https://github.com/google/pprof)
+  Apache License 2.0
+
+Data files:
+
+- Liberation Fonts (https://github.com/liberationfonts), Sans, Serif and
+  Mono: internal/text/fonts, SIL Open Font License 1.1
+  (LICENSE-Liberation.txt). Digitized data copyright (c) 2010 Google
+  Corporation with Reserved Font Names Arimo, Tinos and Cousine;
+  Copyright (c) 2012 Red Hat, Inc. with Reserved Font Name Liberation.
+
+- Noto Sans Arabic (https://github.com/googlefonts/noto-fonts):
+  internal/text/fonts, SIL Open Font License 1.1 (LICENSE-Noto.txt),
+  Copyright 2010, 2012-2020 Google Inc., 2015-2020 Google LLC
+
+- sRGB IEC61966-2.1 black scaled ICC profile (https://www.color.org):
+  internal/pdf/icc, Copyright International Color Consortium 2009,
+  distributed under the ICC's terms (LICENSE-ICC.txt)
+
+- TeX hyphenation patterns from hyph-utf8
+  (https://github.com/hyphenation/tex-hyphen): internal/text/hyph, one
+  file per language with its own copyright and licence in its header
+  (MIT, BSD 3-Clause, LPPL or a free-copying notice; see README.md
+  there)
