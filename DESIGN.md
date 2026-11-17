@@ -124,6 +124,22 @@ streaming layout and 650 MB with the streaming writer (peak live heap
 which are built whole before the layout starts, plus the garbage
 collector's headroom.
 
+Time on the same table went from 10 s to 6 s (a 10,000-row one from
+3.5 s to 2.2 s) by shaping less and shaping on every core. Less: the
+face a rune gets in a font set is remembered (`Fonts.runeFaces`), the
+paragraph's break opportunities are handed to the shaper instead of
+found again per item, glyph texts and PDF numbers are built without
+`fmt`, and `Shape` memoises recent requests. On every core: each face
+lends shaping slots (a go-text face of its own, since faces cache and
+are not safe to share, plus a harfbuzz shaper), a table with 256 or
+more plain-text cells measures their intrinsic widths in parallel
+before the column algorithm reads them (`measureCells`), and while its
+rows are laid out a prefetcher shapes the plain-text cells of the next
+64 rows (`prefetchCells`; `flatten` takes the ready paragraph). Page
+bodies are compressed on other goroutines and written when ready
+(`Page.EndBody`, `Document.setAsync`), which Finish waits for. What is
+left is sequential: building the box tree, building lines, painting.
+
 ## Paged-media extensions we reproduce
 
 - `position: running(name)` + `@page { @bottom-center { content: element(name) } }`

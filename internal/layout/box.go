@@ -44,6 +44,9 @@ type Box struct {
 	Image     *Image
 	Pseudo    string
 	Anonymous bool
+	// para is the box's inline content shaped ahead of its layout by a
+	// table's prefetcher (see layoutTable); flatten takes it, once.
+	para *paraFuture
 	// BaselineFirst makes an inline-block align on its first line's
 	// baseline, as an inline table does (a list box).
 	BaselineFirst bool

@@ -53,6 +53,8 @@ type PlacedGlyph struct {
 	Text string // the characters this glyph represents, for text extraction
 }
 
+const hexDigits = "0123456789ABCDEF"
+
 // EndBody writes the page's content so far as its first content stream
 // (compressed, and out to the document's output when it is streaming).
 // Drawing may go on: it lands in a second stream that follows the first,
@@ -62,7 +64,12 @@ func (p *Page) EndBody() {
 		return
 	}
 	p.bodyObj = p.doc.alloc()
-	p.doc.set(p.bodyObj, p.doc.stream(map[string]string{}, p.buf.Bytes(), true))
+	if p.doc.out != nil && p.doc.opts.Compress {
+		// Compressed on another goroutine, written when ready.
+		p.doc.setAsync(p.bodyObj, map[string]string{}, p.buf.Bytes())
+	} else {
+		p.doc.set(p.bodyObj, p.doc.stream(map[string]string{}, p.buf.Bytes(), true))
+	}
 	p.buf = bytes.Buffer{}
 }
 
@@ -324,7 +331,8 @@ func (p *Page) Glyphs(face *text.Face, size float64, c Color, glyphs []PlacedGly
 			if len(pending) > 0 {
 				p.buf.WriteByte('<')
 				for _, pg := range pending {
-					fmt.Fprintf(&p.buf, "%04X", f.code(pg.GID, pg.Text))
+					c := f.code(pg.GID, pg.Text)
+					p.buf.Write([]byte{hexDigits[c>>12], hexDigits[c>>8&15], hexDigits[c>>4&15], hexDigits[c&15]})
 				}
 				p.buf.WriteByte('>')
 				pending = pending[:0]
@@ -335,7 +343,7 @@ func (p *Page) Glyphs(face *text.Face, size float64, c Color, glyphs []PlacedGly
 			gap := g.X - pen
 			if math.Abs(gap) > 0.001 {
 				flush()
-				fmt.Fprintf(&p.buf, "%s", num(-gap*1000/size))
+				p.buf.WriteString(num(-gap * 1000 / size))
 			}
 			pending = append(pending, g)
 			pen = g.X + glyphAdvance(face, g.GID)*scale

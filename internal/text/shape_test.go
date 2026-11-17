@@ -3,6 +3,7 @@ package text
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -88,5 +89,44 @@ func TestShapeMemo(t *testing.T) {
 	it.Size = 10
 	if c := f.Shape(it); &c[0] == &a[0] {
 		t.Error("a request not repeated survived two generations")
+	}
+}
+
+// TestShapeConcurrent shapes from several goroutines at once and checks
+// they all get the same glyphs (the race detector covers the rest).
+func TestShapeConcurrent(t *testing.T) {
+	f := NewFonts(Options{})
+	texts := []string{"Total 19,0%", "Qty", "Description of the item", "EUR 1.234,56", "AVAWA fi fl"}
+	want := make([][]Run, len(texts))
+	for i, s := range texts {
+		want[i] = f.Shape(Item{Text: []rune(s), Families: []string{"Liberation Sans"}, Weight: 400, Size: 10})
+	}
+	f.shaped, f.shapedOld = nil, nil // force real shaping
+	var wg sync.WaitGroup
+	errs := make(chan string, 64)
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for n := 0; n < 50; n++ {
+				i := (g + n) % len(texts)
+				got := f.shape(Item{Text: []rune(texts[i]), Families: []string{"Liberation Sans"}, Weight: 400, Size: 10})
+				if len(got) != len(want[i]) {
+					errs <- fmt.Sprintf("%q: %d runs, want %d", texts[i], len(got), len(want[i]))
+					return
+				}
+				for r := range got {
+					if len(got[r].Glyphs) != len(want[i][r].Glyphs) || got[r].Advance != want[i][r].Advance {
+						errs <- fmt.Sprintf("%q: run %d differs", texts[i], r)
+						return
+					}
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
+	close(errs)
+	for e := range errs {
+		t.Error(e)
 	}
 }

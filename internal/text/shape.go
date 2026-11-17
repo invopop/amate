@@ -51,6 +51,11 @@ type Item struct {
 	// whole paragraph (so neutrals at item edges take their real
 	// direction). Nil resolves the item on its own.
 	Bidi []BidiSpan
+	// Breaks, when set, lists the break opportunities inside Text (rune
+	// positions after which a line may break, ascending, excluding 0 and
+	// the end) the caller already found, so shaping need not find them
+	// again; nil finds them.
+	Breaks []int
 }
 
 // BidiSpan is a directional run of a rune slice.
@@ -142,7 +147,7 @@ func (f *Fonts) shapeKey(it Item) (shapeKey, bool) {
 	if len(it.Text) > 200 {
 		return shapeKey{}, false
 	}
-	k := shapeKey{text: string(it.Text), families: strings.Join(it.Families, "\x00"), lang: it.Lang,
+	k := shapeKey{text: string(it.Text), families: familyKey(it.Families), lang: it.Lang,
 		weight: it.Weight, style: it.Style, size: it.Size, rtl: it.RTL, override: it.Override}
 	if it.Bidi != nil {
 		var sb strings.Builder
@@ -154,12 +159,22 @@ func (f *Fonts) shapeKey(it Item) (shapeKey, bool) {
 	return k, true
 }
 
+// familyKey joins a family list into one map key.
+func familyKey(families []string) string {
+	if len(families) == 1 {
+		return families[0]
+	}
+	return strings.Join(families, "\x00")
+}
+
 // shape does the work of Shape.
 func (f *Fonts) shape(it Item) []Run {
 	primary := f.Match(it.Families, it.Weight, it.Style)
 	if primary == nil {
 		return nil
 	}
+	lang := language.NewLanguage(langOr(it.Lang))
+	famKey := familyKey(it.Families)
 	var runs []Run
 	spans := bidiRuns(it.Text, it.RTL, it.Override)
 	if it.Bidi != nil && !it.Override {
@@ -176,11 +191,15 @@ func (f *Fonts) shape(it Item) []Run {
 	// before a run of spaces too: a space keeps its full advance after a
 	// letter it has a kerning pair with (measured: "A x" in Liberation
 	// Sans, where the font kerns A and space).
-	var brk []int
-	for _, b := range Breaks(it.Text) {
-		if b.Pos > 0 && b.Pos < len(it.Text) {
-			brk = append(brk, b.Pos)
+	brk := it.Breaks
+	if brk == nil {
+		for _, b := range Breaks(it.Text) {
+			if b.Pos > 0 && b.Pos < len(it.Text) {
+				brk = append(brk, b.Pos)
+			}
 		}
+	} else {
+		brk = append([]int(nil), brk...)
 	}
 	for i := 1; i < len(it.Text); i++ {
 		if it.Text[i] == ' ' && it.Text[i-1] != ' ' {
@@ -189,7 +208,7 @@ func (f *Fonts) shape(it Item) []Run {
 	}
 	sort.Ints(brk)
 	for _, br := range spans {
-		for _, fr := range f.faceRuns(it.Text, br.start, br.end, primary, it) {
+		for _, fr := range f.faceRuns(it.Text, br.start, br.end, primary, it, famKey) {
 			for _, sr := range scriptRuns(it.Text, fr.start, fr.end) {
 				s := sr.start
 				for _, p := range brk {
@@ -199,10 +218,10 @@ func (f *Fonts) shape(it Item) []Run {
 					if p >= sr.end {
 						break
 					}
-					runs = append(runs, f.shapeRun(it, s, p, fr.face, br.rtl))
+					runs = append(runs, f.shapeRun(it, s, p, fr.face, br.rtl, lang))
 					s = p
 				}
-				runs = append(runs, f.shapeRun(it, s, sr.end, fr.face, br.rtl))
+				runs = append(runs, f.shapeRun(it, s, sr.end, fr.face, br.rtl, lang))
 			}
 		}
 	}
@@ -278,25 +297,37 @@ func isRTL(r rune) bool {
 // faceRuns assigns a face to each rune: the first requested family whose
 // face covers it (unicode-range and glyph), otherwise a fallback. Spaces
 // and combining marks stick to the surrounding face.
-func (f *Fonts) faceRuns(text []rune, start, end int, primary *Face, it Item) []span {
+func (f *Fonts) faceRuns(text []rune, start, end int, primary *Face, it Item, famKey string) []span {
 	var out []span
 	cur := primary
 	runStart := start
 	// Per-rune family matching: Google Fonts splits a family into
-	// unicode-range subsets, so the face depends on the rune.
-	cache := map[rune]*Face{}
+	// unicode-range subsets, so the face depends on the rune. The
+	// answer is kept per font set, as a document asks for the same
+	// runes in the same style over and over.
 	pick := func(r rune) *Face {
-		if face, ok := cache[r]; ok {
+		key := runeKey{famKey, it.Weight, it.Style, r}
+		f.runeMu.RLock()
+		face, ok := f.runeFaces[key]
+		f.runeMu.RUnlock()
+		if ok {
 			return face
 		}
-		face := f.MatchRune(r, it.Families, it.Weight, it.Style)
+		face = f.MatchRune(r, it.Families, it.Weight, it.Style)
 		if face == nil {
 			face = f.Fallback(r, it.Weight, it.Style)
 		}
 		if face == nil {
 			face = primary // .notdef
 		}
-		cache[r] = face
+		f.runeMu.Lock()
+		if f.runeFaces == nil {
+			f.runeFaces = map[runeKey]*Face{}
+		}
+		if len(f.runeFaces) < 1<<16 {
+			f.runeFaces[key] = face
+		}
+		f.runeMu.Unlock()
 		return face
 	}
 	for i := start; i < end; i++ {
@@ -348,9 +379,9 @@ func scriptRuns(text []rune, start, end int) []span {
 	return out
 }
 
-func (f *Fonts) shapeRun(it Item, start, end int, face *Face, rtl bool) Run {
-	face.mu.Lock()
-	defer face.mu.Unlock()
+func (f *Fonts) shapeRun(it Item, start, end int, face *Face, rtl bool, lang language.Language) Run {
+	slot := face.shaper()
+	defer face.putShaper(slot)
 	// go-text rounds the requested size up to whole points before scaling
 	// (7.5pt shapes like 8pt), so shape in font units and scale ourselves.
 	upem := face.upem
@@ -358,9 +389,9 @@ func (f *Fonts) shapeRun(it Item, start, end int, face *Face, rtl bool) Run {
 		Text:     it.Text,
 		RunStart: start,
 		RunEnd:   end,
-		Face:     face.face,
+		Face:     slot.face,
 		Size:     fixed.I(int(upem)),
-		Language: language.NewLanguage(langOr(it.Lang)),
+		Language: lang,
 	}
 	in.Direction = di.DirectionLTR
 	if rtl {
@@ -375,7 +406,7 @@ func (f *Fonts) shapeRun(it Item, start, end int, face *Face, rtl bool) Run {
 			break
 		}
 	}
-	out := face.shaper.Shape(in)
+	out := slot.shaper.Shape(in)
 	scale := it.Size / upem
 	run := Run{Face: face, Size: it.Size, Start: start, End: end, RTL: rtl, Advance: fixedToFloat(out.Advance) * scale}
 	run.Glyphs = make([]Glyph, len(out.Glyphs))

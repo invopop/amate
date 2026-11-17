@@ -28,7 +28,7 @@ rasterised ink:
 
 The remaining document differs only in how the text extractor splits an
 Arabic amount. The median word drift is 0.06 pt. A 10,000-row table
-renders in 2.8 s, and long documents stream pages out of the layout and
+renders in about 2 s, and long documents stream pages out of the layout and
 into the file as they become final, so memory stays bounded. The harness and its corpus
 hold customer documents and live outside this repository.
 

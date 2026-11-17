@@ -10,8 +10,11 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"runtime"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/invopop/merino/internal/text"
@@ -68,6 +71,12 @@ type Document struct {
 	pos     int64
 	offsets []int64
 	err     error
+	// outMu serialises the output and the object table, which page
+	// bodies compressed on other goroutines also write to; jobs counts
+	// those compressions, which Finish waits for.
+	outMu sync.Mutex
+	jobs  sync.WaitGroup
+	sem   chan struct{}
 
 	// The structure tree of a tagged document (see struct.go): its
 	// objects, the elements not written yet, the stack of entered
@@ -101,7 +110,9 @@ func (d *Document) StreamTo(w io.Writer) {
 	}
 	d.hash = md5.New()
 	d.out = io.MultiWriter(w, d.hash)
+	d.outMu.Lock()
 	d.write([]byte("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n"))
+	d.outMu.Unlock()
 }
 
 // write sends bytes to the output, keeping the position and the first
@@ -119,6 +130,8 @@ func (d *Document) write(b []byte) {
 
 // alloc reserves an object number.
 func (d *Document) alloc() int {
+	d.outMu.Lock()
+	defer d.outMu.Unlock()
 	d.objs = append(d.objs, nil)
 	d.offsets = append(d.offsets, 0)
 	return len(d.objs)
@@ -127,6 +140,8 @@ func (d *Document) alloc() int {
 // set gives an object its body: written out at once when the document
 // is streaming, kept until then otherwise.
 func (d *Document) set(num int, body []byte) {
+	d.outMu.Lock()
+	defer d.outMu.Unlock()
 	if d.out != nil {
 		d.emit(num, body)
 		return
@@ -134,7 +149,7 @@ func (d *Document) set(num int, body []byte) {
 	d.objs[num-1] = body
 }
 
-// emit writes one object.
+// emit writes one object; the caller holds outMu.
 func (d *Document) emit(num int, body []byte) {
 	d.offsets[num-1] = d.pos
 	d.write([]byte(fmt.Sprintf("%d 0 obj\n", num)))
@@ -144,6 +159,21 @@ func (d *Document) emit(num int, body []byte) {
 	d.write(body)
 	d.write([]byte("\nendobj\n"))
 	d.objs[num-1] = nil
+}
+
+// setAsync compresses and writes a stream object on another goroutine,
+// bounded to one per processor; Finish waits for them all.
+func (d *Document) setAsync(num int, dict map[string]string, data []byte) {
+	if d.sem == nil {
+		d.sem = make(chan struct{}, runtime.GOMAXPROCS(0))
+	}
+	d.jobs.Add(1)
+	d.sem <- struct{}{}
+	go func() {
+		defer d.jobs.Done()
+		defer func() { <-d.sem }()
+		d.set(num, d.stream(dict, data, true))
+	}()
 }
 
 // stream builds a stream object body from a dictionary and data.
@@ -202,6 +232,7 @@ func (d *Document) Finish() error {
 	if d.out == nil {
 		return errors.New("pdf: Finish before StreamTo")
 	}
+	d.jobs.Wait()
 	// Fixed object numbers first.
 	catalog := d.alloc()
 	pagesObj := d.alloc()
@@ -323,6 +354,8 @@ func (d *Document) Finish() error {
 	// Whatever was set before the output existed, then the objects
 	// allocated but never set (null), the cross-reference table and the
 	// trailer. The identifier digests the file up to the trailer.
+	d.outMu.Lock()
+	defer d.outMu.Unlock()
 	for i := range d.objs {
 		if d.offsets[i] == 0 {
 			d.emit(i+1, d.objs[i])
@@ -377,19 +410,14 @@ func dateString(t time.Time) string {
 }
 
 // num formats a coordinate compactly.
-func num(v float64) string {
-	s := fmt.Sprintf("%.3f", v)
+func num(v float64) string { return trimNum(strconv.FormatFloat(v, 'f', 3, 64)) }
+
+func num2(v float64) string { return trimNum(strconv.FormatFloat(v, 'f', 2, 64)) }
+
+// trimNum drops a fixed-point number's trailing zeros and point.
+func trimNum(s string) string {
 	s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
 	if s == "" || s == "-0" || s == "-" {
-		return "0"
-	}
-	return s
-}
-
-func num2(v float64) string {
-	s := fmt.Sprintf("%.2f", v)
-	s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
-	if s == "" || s == "-0" {
 		return "0"
 	}
 	return s

@@ -65,7 +65,46 @@ func (p *paragraph) breakAt(pos int) bool {
 }
 
 // flatten walks the inline content of a block container.
+// paraFuture is a paragraph being shaped by another goroutine; done
+// closes when p is set.
+type paraFuture struct {
+	done chan struct{}
+	p    *paragraph
+}
+
+// flatten turns the box's inline content into a paragraph, taking the
+// one a prefetcher shaped ahead when there is one (plain text only, so
+// the containing block's size cannot matter).
 func (d *Doc) flatten(b *Box, cbW, cbH float64, cbHKnown bool) *paragraph {
+	if f := b.para; f != nil {
+		b.para = nil
+		<-f.done
+		if f.p != nil {
+			return f.p
+		}
+	}
+	return d.flattenNow(b, cbW, cbH, cbHKnown)
+}
+
+// plainText reports a box whose content is text boxes of real text:
+// no inline boxes, generated content or small caps, so its paragraph
+// depends on nothing but the text and the fonts.
+func plainText(b *Box) bool {
+	if b.Style != nil && b.Style.FontVariantCaps {
+		return false
+	}
+	for _, c := range b.Children {
+		if c.Kind != TextBox && c.Kind != LineBreakBox {
+			return false
+		}
+		if c.Pseudo != "" || (c.Style != nil && c.Style.FontVariantCaps) {
+			return false
+		}
+	}
+	return len(b.Children) > 0
+}
+
+func (d *Doc) flattenNow(b *Box, cbW, cbH float64, cbHKnown bool) *paragraph {
 	p := &paragraph{rtl: b.Style.Direction == css.RTL}
 	var prevSpace = true // collapse leading spaces
 	var walk func(n *Box)
@@ -201,9 +240,23 @@ func (d *Doc) flatten(b *Box, cbW, cbH float64, cbHKnown bool) *paragraph {
 		if spans == nil {
 			spans = []text.BidiSpan{{Start: 0, End: len(it.runes), RTL: p.rtl}}
 		}
+		// The paragraph's break opportunities inside the item (not the
+		// hyphenator's: a word stays one run for kerning) spare shaping
+		// its own search for them.
+		brk := []int{}
+		for _, b := range p.breaks {
+			rel := b.Pos - it.start
+			if rel <= 0 || rel >= len(it.runes) {
+				continue
+			}
+			if b.Hyphen && it.runes[rel-1] != '\u00ad' {
+				continue
+			}
+			brk = append(brk, rel)
+		}
 		it.runs = d.fonts.Shape(text.Item{Text: it.runes, Families: it.style.FontFamily, Weight: it.style.FontWeight,
 			Style: it.style.FontStyle, Size: it.style.FontSize, RTL: p.rtl, Lang: d.lang,
-			Override: it.style.UnicodeBidi == css.BidiOverride, Bidi: spans})
+			Override: it.style.UnicodeBidi == css.BidiOverride, Bidi: spans, Breaks: brk})
 		it.prefix = prefixAdvances(it.runs, len(it.runes), it.style.LetterSpacing)
 	}
 	return p
@@ -1153,6 +1206,22 @@ func clusterTexts(run text.Run, runes []rune) []string {
 	if len(run.Glyphs) == 0 {
 		return out
 	}
+	// The common case: one glyph per rune, in order.
+	if len(run.Glyphs) == run.End-run.Start && run.End <= len(runes) {
+		simple := true
+		for i, g := range run.Glyphs {
+			if g.Cluster != run.Start+i {
+				simple = false
+				break
+			}
+		}
+		if simple {
+			for i := range out {
+				out[i] = string(runes[run.Start+i])
+			}
+			return out
+		}
+	}
 	// Distinct cluster starts in increasing order.
 	starts := make([]int, 0, len(run.Glyphs))
 	seen := map[int]bool{}
@@ -1191,7 +1260,11 @@ func clusterTexts(run text.Run, runes []rune) []string {
 		cl := runes[lo:hi]
 		n := len(gis)
 		if n == 1 {
-			out[gis[0]] = string(cl)
+			if len(cl) == 1 {
+				out[gis[0]] = string(cl[0])
+			} else {
+				out[gis[0]] = string(cl)
+			}
 			continue
 		}
 		for k, gi := range gis {

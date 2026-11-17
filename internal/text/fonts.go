@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -58,11 +59,43 @@ type Face struct {
 	key      string
 	psName   string
 	upem     float64
-	mu       sync.Mutex
-	// shaper keeps the harfbuzz font and buffer between runs: a fresh
-	// shaper per run rebuilt the font's OpenType accelerators each time,
-	// which was most of the time spent on a long table.
+	mu       sync.Mutex // guards the face's own glyph lookups
+	// shapers lends out shaping slots, one per concurrent caller. A slot
+	// has a go-text face of its own (faces cache glyph lookups and are
+	// not safe to share; the font behind them is) and a harfbuzz shaper,
+	// which keeps the font's OpenType accelerators and a buffer between
+	// runs: a fresh shaper per run rebuilt them each time, which was most
+	// of the time spent on a long table. newFace makes a slot's face.
+	shapers chan *shaperSlot
+	newFace func() *font.Face
+}
+
+// shaperSlot is what one goroutine shapes with.
+type shaperSlot struct {
+	face   *font.Face
 	shaper shaping.HarfbuzzShaper
+}
+
+// shaper lends a slot; putShaper returns it. A slot that finds the pool
+// full is dropped.
+func (f *Face) shaper() *shaperSlot {
+	select {
+	case s := <-f.shapers:
+		return s
+	default:
+		return &shaperSlot{face: f.newFace()}
+	}
+}
+
+func (f *Face) putShaper(s *shaperSlot) {
+	select {
+	case f.shapers <- s:
+	default:
+	}
+}
+
+func newShaperPool() chan *shaperSlot {
+	return make(chan *shaperSlot, runtime.GOMAXPROCS(0))
 }
 
 // Key identifies the face (bytes + instance) for caching and embedding.
@@ -79,12 +112,16 @@ func (f *Face) GoFace() *font.Face { return f.face }
 
 // HasGlyph reports whether the font maps the rune.
 func (f *Face) HasGlyph(r rune) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	_, ok := f.face.NominalGlyph(r)
 	return ok
 }
 
 // GID returns the glyph the font maps the rune to.
 func (f *Face) GID(r rune) (uint32, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	g, ok := f.face.NominalGlyph(r)
 	return uint32(g), ok
 }
@@ -208,6 +245,18 @@ type Fonts struct {
 	// Callers never change the runs they get.
 	shaped, shapedOld map[shapeKey][]Run
 	shapedMu          sync.Mutex
+	// runeFaces remembers which face a rune gets in a font set.
+	runeFaces map[runeKey]*Face
+	runeMu    sync.RWMutex
+}
+
+// runeKey identifies a rune's face lookup: the families asked for, the
+// weight and style, and the rune.
+type runeKey struct {
+	families string
+	weight   int
+	style    css.FontStyle
+	r        rune
 }
 
 // NewFonts creates an empty font set.
@@ -539,10 +588,14 @@ func (f *Fonts) instance(lf *loadedFace, weight int) *Face {
 	if face, ok := f.byKey[key]; ok {
 		return face
 	}
-	gf := font.NewFace(lf.parsed)
-	if lf.axes {
-		gf.SetVariations([]font.Variation{{Tag: ot.MustNewTag("wght"), Value: float32(w)}})
+	mk := func() *font.Face {
+		gf := font.NewFace(lf.parsed)
+		if lf.axes {
+			gf.SetVariations([]font.Variation{{Tag: ot.MustNewTag("wght"), Value: float32(w)}})
+		}
+		return gf
 	}
+	gf := mk()
 	desc := lf.parsed.Describe()
 	ps := strings.ReplaceAll(desc.Family, " ", "")
 	if ps == "" {
@@ -553,7 +606,7 @@ func (f *Fonts) instance(lf *loadedFace, weight int) *Face {
 		ps += "Italic"
 	}
 	face := &Face{face: gf, Family: lf.decl.Family, Weight: w, Style: lf.decl.Style, Data: lf.data,
-		Variable: lf.axes, key: key, psName: ps, upem: float64(lf.parsed.Upem())}
+		shapers: newShaperPool(), newFace: mk, Variable: lf.axes, key: key, psName: ps, upem: float64(lf.parsed.Upem())}
 	f.byKey[key] = face
 	return face
 }
@@ -653,6 +706,7 @@ func (f *Fonts) systemFace(family string, weight int, style css.FontStyle, r run
 		st = css.FontItalic
 	}
 	face := &Face{face: gf, Family: fam, Weight: int(asp.Weight), Style: st, Data: data,
+		shapers: newShaperPool(), newFace: func() *font.Face { return font.NewFace(gf.Font) },
 		key: key, psName: strings.ReplaceAll(fam, " ", "") + "-" + weightName(int(asp.Weight)), upem: float64(gf.Upem())}
 	if loc.Index > 0 {
 		// Collections need the right face extracted; keep bytes but flag.

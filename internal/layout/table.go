@@ -2,6 +2,8 @@ package layout
 
 import (
 	"math"
+	"runtime"
+	"sync"
 
 	"github.com/invopop/merino/internal/css"
 )
@@ -115,6 +117,146 @@ func cellEdges(c *Box, collapse bool, cbW float64) edges {
 	return e
 }
 
+// prefetcher shapes the plain-text cells of the rows ahead of the one
+// being laid out, on every core, so a long table's layout finds its
+// paragraphs ready instead of shaping each cell in turn. It looks a
+// bounded number of rows ahead, so it holds little at a time.
+type prefetcher struct {
+	d        *Doc
+	rowCells [][]*gridCell
+	work     chan prefetchJob
+	wg       sync.WaitGroup
+	next     int // first row not handed to the workers yet
+}
+
+// prefetchJob is a cell to shape and the future that receives it.
+type prefetchJob struct {
+	b *Box
+	f *paraFuture
+}
+
+const prefetchRows = 64
+
+// prefetchCells starts the prefetcher for a table with enough plain
+// cells; for a small one it does nothing (nil is safe to use).
+func (d *Doc) prefetchCells(rowCells [][]*gridCell) *prefetcher {
+	workers := runtime.GOMAXPROCS(0)
+	if workers < 2 {
+		return nil
+	}
+	plain := 0
+	for _, row := range rowCells {
+		for _, gc := range row {
+			if plainText(gc.box) {
+				plain++
+			}
+		}
+	}
+	if plain < 256 {
+		return nil
+	}
+	pf := &prefetcher{d: d, rowCells: rowCells, work: make(chan prefetchJob, 4096)}
+	for i := 0; i < workers; i++ {
+		pf.wg.Add(1)
+		go func() {
+			defer pf.wg.Done()
+			for j := range pf.work {
+				j.f.p = d.flattenNow(j.b, 0, 0, false)
+				close(j.f.done)
+			}
+		}()
+	}
+	return pf
+}
+
+// ahead hands the workers the cells of the rows up to prefetchRows
+// past row ri.
+func (pf *prefetcher) ahead(ri int) {
+	if pf == nil {
+		return
+	}
+	for pf.next < len(pf.rowCells) && pf.next <= ri+prefetchRows {
+		for _, gc := range pf.rowCells[pf.next] {
+			if plainText(gc.box) {
+				f := &paraFuture{done: make(chan struct{})}
+				gc.box.para = f
+				pf.work <- prefetchJob{gc.box, f}
+			}
+		}
+		pf.next++
+	}
+}
+
+// stop lets the workers finish and waits for them.
+func (pf *prefetcher) stop() {
+	if pf == nil {
+		return
+	}
+	close(pf.work)
+	pf.wg.Wait()
+}
+
+// measureCells finds the intrinsic widths of a large table's cells in
+// parallel before columnWidths reads them, which it then finds on the
+// boxes: shaping is the bulk of a long table's cost. Only cells whose
+// content is plain inline text take part; one with an atomic inline, a
+// block or small caps is measured in turn, as measuring it touches the
+// document's state.
+func (d *Doc) measureCells(cells []*gridCell) {
+	const minCells = 256
+	if len(cells) < minCells {
+		return
+	}
+	var boxes []*Box
+	for _, gc := range cells {
+		if plainInline(gc.box) {
+			boxes = append(boxes, gc.box)
+		}
+	}
+	if len(boxes) < minCells {
+		return
+	}
+	workers := runtime.GOMAXPROCS(0)
+	if workers < 2 {
+		return
+	}
+	var wg sync.WaitGroup
+	next := make(chan *Box)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for b := range next {
+				d.intrinsic(b)
+			}
+		}()
+	}
+	for _, b := range boxes {
+		next <- b
+	}
+	close(next)
+	wg.Wait()
+}
+
+// plainInline reports a box whose content is text and inline boxes only.
+func plainInline(b *Box) bool {
+	if b.Style != nil && b.Style.FontVariantCaps {
+		return false
+	}
+	for _, c := range b.Children {
+		switch c.Kind {
+		case TextBox, LineBreakBox:
+		case InlineBox:
+			if c.Image != nil || c.Marker || !plainInline(c) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // columnWidths runs the automatic table layout algorithm.
 func (d *Doc) columnWidths(t *Box, g *tableGrid, cbW float64, tableContentW float64, haveWidth bool) ([]column, float64) {
 	st := t.Style
@@ -127,6 +269,7 @@ func (d *Doc) columnWidths(t *Box, g *tableGrid, cbW float64, tableContentW floa
 	for i := range cols {
 		cols[i].fixed = -1
 	}
+	d.measureCells(g.cells)
 	// Non-spanning cells first.
 	for _, gc := range g.cells {
 		if gc.cs != 1 {
@@ -540,8 +683,11 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 	for _, gc := range g.cells {
 		rowCells[gc.row] = append(rowCells[gc.row], gc)
 	}
+	pf := d.prefetchCells(rowCells)
+	defer pf.stop()
 	layoutRow := func(ri int, rowY float64) rowResult {
 		d.checkCtx()
+		pf.ahead(ri)
 		r := g.rows[ri]
 		rf := &Fragment{Box: r, X: contentX, Y: rowY, W: W}
 		rowH := 0.0
