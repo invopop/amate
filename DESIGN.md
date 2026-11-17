@@ -99,6 +99,15 @@ rewriting once the fonts are known; only fonts, page dictionaries,
 metadata and the cross-reference table wait for `Finish`. The file
 identifier is a digest of the bytes written.
 
+Objects go out in the order they are set: a page body compressed on
+another goroutine takes its turn in that order (`queued`, `flush`), so
+compressions finishing early or late under load do not change the
+file, and a document renders to the same bytes every time (dates
+aside). A panic on one of those goroutines, or on the ones that
+measure a long table's cells, is carried to the waiting goroutine
+(`internal/guard`) and comes out of `Render` as an error with the
+worker's stack: a bug fails the document, not the process.
+
 ## Tagging
 
 A PDF/A-3a document carries a structure tree, which the painter builds

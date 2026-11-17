@@ -6,11 +6,13 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -404,5 +406,69 @@ func TestRenderInlineSVG(t *testing.T) {
 	}
 	if bytes.Contains(out, []byte("/Subtype /Image")) {
 		t.Error("an inline svg must not be rasterised")
+	}
+}
+
+// TestRenderRecovers checks that a panic met while rendering (here in
+// the caller's Fetch) comes back as an error carrying the stack, not
+// as a crash of the process.
+func TestRenderRecovers(t *testing.T) {
+	boom := func(context.Context, string) ([]byte, error) { panic("boom") }
+	_, err := merino.Render(context.Background(), []byte(`<link rel="stylesheet" href="https://example.com/a.css"><p>x</p>`), merino.Options{Fetch: boom, CacheDir: t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "internal error: panic: boom") || !strings.Contains(err.Error(), "merino_test.go") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// volatile matches what legitimately differs between two renders of
+// the same document: the dates and the file identifier made from them.
+var volatile = regexp.MustCompile(`\(D:\d{14}[^)]*\)|/ID \[<[0-9a-f]+> <[0-9a-f]+>\]|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[^<"]*`)
+
+// TestRenderConcurrent renders the fixtures on many goroutines at once,
+// with scripting and the hybrid profile, as a service does, and checks
+// that every result equals a render of the same document on its own.
+func TestRenderConcurrent(t *testing.T) {
+	files, err := filepath.Glob("testdata/*.html")
+	if err != nil || len(files) == 0 {
+		t.Fatal("no fixtures", err)
+	}
+	opts := merino.Options{Fetch: offline, CacheDir: t.TempDir(), Scripting: true, PDFProfile: "PDF/A-3b"}
+	type doc struct {
+		name      string
+		src, want []byte
+	}
+	var docs []doc
+	for _, f := range files {
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := merino.Render(context.Background(), src, opts)
+		if err != nil {
+			t.Fatal(f, err)
+		}
+		docs = append(docs, doc{f, src, volatile.ReplaceAll(out, nil)})
+	}
+	const rounds = 4
+	var wg sync.WaitGroup
+	errs := make(chan error, rounds*len(docs))
+	for range rounds {
+		for _, d := range docs {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				out, err := merino.Render(context.Background(), d.src, opts)
+				if err != nil {
+					errs <- fmt.Errorf("%s: %w", d.name, err)
+				} else if !bytes.Equal(volatile.ReplaceAll(out, nil), d.want) {
+					errs <- fmt.Errorf("%s: a concurrent render differs from the serial one", d.name)
+				}
+			}()
+		}
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
 	}
 }

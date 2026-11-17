@@ -4,8 +4,10 @@ import (
 	"math"
 	"runtime"
 	"sync"
+	"sync/atomic"
 
 	"github.com/invopop/merino/internal/css"
+	"github.com/invopop/merino/internal/guard"
 )
 
 type gridCell struct {
@@ -161,7 +163,7 @@ func (d *Doc) prefetchCells(rowCells [][]*gridCell) *prefetcher {
 		go func() {
 			defer pf.wg.Done()
 			for j := range pf.work {
-				j.f.p = d.flattenNow(j.b, 0, 0, false)
+				j.f.fail = guard.Run(func() { j.f.p = d.flattenNow(j.b, 0, 0, false) })
 				close(j.f.done)
 			}
 		}()
@@ -221,13 +223,16 @@ func (d *Doc) measureCells(cells []*gridCell) {
 		return
 	}
 	var wg sync.WaitGroup
+	var failed atomic.Pointer[guard.PanicError] // the first worker panic, raised again here
 	next := make(chan *Box)
 	for i := 0; i < workers; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for b := range next {
-				d.intrinsic(b)
+				if p := guard.Run(func() { d.intrinsic(b) }); p != nil {
+					failed.CompareAndSwap(nil, p)
+				}
 			}
 		}()
 	}
@@ -236,6 +241,9 @@ func (d *Doc) measureCells(cells []*gridCell) {
 	}
 	close(next)
 	wg.Wait()
+	if p := failed.Load(); p != nil {
+		panic(p)
+	}
 }
 
 // plainInline reports a box whose content is text and inline boxes only.

@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"github.com/invopop/merino/internal/css"
+	"github.com/invopop/merino/internal/guard"
 	"github.com/invopop/merino/internal/text"
 )
 
@@ -66,10 +67,11 @@ func (p *paragraph) breakAt(pos int) bool {
 
 // flatten walks the inline content of a block container.
 // paraFuture is a paragraph being shaped by another goroutine; done
-// closes when p is set.
+// closes when p is set, or fail when the shaping panicked.
 type paraFuture struct {
 	done chan struct{}
 	p    *paragraph
+	fail *guard.PanicError
 }
 
 // flatten turns the box's inline content into a paragraph, taking the
@@ -79,6 +81,9 @@ func (d *Doc) flatten(b *Box, cbW, cbH float64, cbHKnown bool) *paragraph {
 	if f := b.para; f != nil {
 		b.para = nil
 		<-f.done
+		if f.fail != nil {
+			panic(f.fail)
+		}
 		if f.p != nil {
 			return f.p
 		}

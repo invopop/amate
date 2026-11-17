@@ -15,7 +15,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/invopop/merino/internal/guard"
 
 	"github.com/invopop/merino/internal/text"
 )
@@ -74,9 +77,11 @@ type Document struct {
 	// outMu serialises the output and the object table, which page
 	// bodies compressed on other goroutines also write to; jobs counts
 	// those compressions, which Finish waits for.
-	outMu sync.Mutex
-	jobs  sync.WaitGroup
-	sem   chan struct{}
+	outMu  sync.Mutex
+	jobs   sync.WaitGroup
+	failed atomic.Pointer[guard.PanicError] // the first panic of a job, reported by Finish
+	sem    chan struct{}
+	queue  []*queued // objects set while an earlier body is still compressing
 
 	// The structure tree of a tagged document (see struct.go): its
 	// objects, the elements not written yet, the stack of entered
@@ -148,11 +153,16 @@ func (d *Document) alloc() int {
 func (d *Document) set(num int, body []byte) {
 	d.outMu.Lock()
 	defer d.outMu.Unlock()
-	if d.out != nil {
+	if d.out == nil {
+		d.objs[num-1] = body
+		return
+	}
+	if len(d.queue) == 0 {
 		d.emit(num, body)
 		return
 	}
-	d.objs[num-1] = body
+	// Behind a body still being compressed: written in its turn.
+	d.queue = append(d.queue, &queued{num: num, body: body, ready: true})
 }
 
 // emit writes one object; the caller holds outMu.
@@ -167,19 +177,57 @@ func (d *Document) emit(num int, body []byte) {
 	d.objs[num-1] = nil
 }
 
-// setAsync compresses and writes a stream object on another goroutine,
-// bounded to one per processor; Finish waits for them all.
+// queued is an object waiting its turn to be written. Objects go out in
+// the order they are set, so a body compressed on another goroutine
+// (setAsync) finishing early or late does not change the file: a
+// document renders to the same bytes every time.
+type queued struct {
+	num   int
+	body  []byte
+	ready bool
+}
+
+// setAsync compresses a stream object on another goroutine, bounded to
+// one per processor, and writes it in its turn; Finish waits for them
+// all.
 func (d *Document) setAsync(num int, dict map[string]string, data []byte) {
 	if d.sem == nil {
 		d.sem = make(chan struct{}, runtime.GOMAXPROCS(0))
 	}
+	q := &queued{num: num}
+	d.outMu.Lock()
+	if d.out != nil {
+		d.queue = append(d.queue, q)
+	}
+	d.outMu.Unlock()
 	d.jobs.Add(1)
 	d.sem <- struct{}{}
 	go func() {
 		defer d.jobs.Done()
 		defer func() { <-d.sem }()
-		d.set(num, d.stream(dict, data, true))
+		var body []byte
+		if p := guard.Run(func() { body = d.stream(dict, data, true) }); p != nil {
+			d.failed.CompareAndSwap(nil, p)
+		}
+		d.outMu.Lock()
+		defer d.outMu.Unlock()
+		if d.out == nil {
+			d.objs[num-1] = body
+			return
+		}
+		q.body, q.ready = body, true
+		d.flush()
 	}()
+}
+
+// flush writes the queued objects whose bodies are ready, in order, up
+// to the first still being compressed; the caller holds outMu.
+func (d *Document) flush() {
+	for len(d.queue) > 0 && d.queue[0].ready {
+		d.emit(d.queue[0].num, d.queue[0].body)
+		d.queue[0] = nil
+		d.queue = d.queue[1:]
+	}
 }
 
 // stream builds a stream object body from a dictionary and data.
@@ -239,6 +287,9 @@ func (d *Document) Finish() error {
 		return errors.New("pdf: Finish before StreamTo")
 	}
 	d.jobs.Wait()
+	if p := d.failed.Load(); p != nil {
+		return fmt.Errorf("pdf: %w", p)
+	}
 	// Links to named places, now that every page has been painted.
 	d.writeLinks()
 	// Fixed object numbers first.

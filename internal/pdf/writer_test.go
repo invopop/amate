@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -95,5 +96,37 @@ func TestWriteMatchesStreaming(t *testing.T) {
 	}
 	if New(Options{}).Finish() == nil {
 		t.Error("Finish before StreamTo should fail")
+	}
+}
+
+// TestStreamOrder checks that a streamed document writes its objects in
+// the order they were set, whatever order the compressions on other
+// goroutines finish in, so a document renders to the same bytes every
+// time: here page bodies of falling size, each followed by a link
+// annotation set in between.
+func TestStreamOrder(t *testing.T) {
+	var buf bytes.Buffer
+	d := New(Options{CreationDate: testDate, Compress: true})
+	d.StreamTo(&buf)
+	var want []int
+	for i := range 6 {
+		p := d.AddPage(200, 100)
+		for j := range 3000 * (6 - i) {
+			p.FillRect(float64(j%200), float64(j%100), 1, 1, Color{})
+		}
+		p.EndBody()
+		p.Link(10, 10, 20, 10, "https://example.com")
+		want = append(want, p.bodyObj, p.annots[len(p.annots)-1])
+	}
+	if err := d.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	var got []int
+	for _, m := range regexp.MustCompile(`(?m)^(\d+) 0 obj`).FindAllStringSubmatch(buf.String(), -1) {
+		n, _ := strconv.Atoi(m[1])
+		got = append(got, n)
+	}
+	if len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
+		t.Errorf("objects written in order %v, want %v first", got, want)
 	}
 }

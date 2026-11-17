@@ -33,6 +33,7 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/invopop/merino/internal/css"
+	"github.com/invopop/merino/internal/guard"
 	"github.com/invopop/merino/internal/layout"
 	"github.com/invopop/merino/internal/paint"
 	"github.com/invopop/merino/internal/pdf"
@@ -106,7 +107,15 @@ type Options struct {
 // Render converts an HTML document to PDF bytes. ctx bounds the resource
 // fetches and ends the layout early (it is checked once per page and per
 // table row).
-func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
+func Render(ctx context.Context, src []byte, o Options) (out []byte, err error) {
+	// A bug met while rendering fails the document, not the process: a
+	// panic anywhere in the render, on the worker goroutines included
+	// (internal/guard), comes back as an error with its stack.
+	defer func() {
+		if r := recover(); r != nil {
+			out, err = nil, fmt.Errorf("internal error: %w", guard.From(r))
+		}
+	}()
 	// The document's own encoding (a BOM or a meta charset, else UTF-8
 	// when valid and windows-1252 otherwise, as HTML says) is decoded
 	// first. Without scripting, noscript content is parsed as elements
