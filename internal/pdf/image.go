@@ -9,6 +9,10 @@ import (
 	_ "image/gif" // decoders for image sources
 	"image/jpeg"
 	_ "image/png" // decoders for image sources
+
+	_ "golang.org/x/image/bmp"  // decoders for image sources
+	_ "golang.org/x/image/tiff" // decoders for image sources
+	_ "golang.org/x/image/webp" // decoders for image sources
 )
 
 // Image is a raster image resource.

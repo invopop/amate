@@ -12,6 +12,10 @@ import (
 	_ "image/gif"  // decoders for <img> sources
 	_ "image/jpeg" // decoders for <img> sources
 	_ "image/png"  // decoders for <img> sources
+
+	_ "golang.org/x/image/bmp"  // decoders for <img> sources
+	_ "golang.org/x/image/tiff" // decoders for <img> sources
+	_ "golang.org/x/image/webp" // decoders for <img> sources
 	"io"
 	"math"
 	"net"
@@ -132,7 +136,8 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 
 	// Media queries measure the page, which the stylesheets themselves
 	// set: evaluate them for A4 first and again when @page says otherwise.
-	sheets, title, lang := collectSheets(doc, load, css.PrintMedia, o.Base)
+	sheets, head := collectSheets(doc, load, css.PrintMedia, o.Base)
+	lang := head.Lang
 	newResolver := func() *css.Resolver {
 		res := css.NewResolver(doc, sheets...)
 		if !o.Scripting {
@@ -142,7 +147,7 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 	}
 	res := newResolver()
 	if ps := res.Page(); ps != nil && (math.Abs(ps.Width-a4WidthPt) > 1 || math.Abs(ps.Height-a4HeightPt) > 1) {
-		sheets, _, _ = collectSheets(doc, load, css.MediaFor(ps.Width*96/72, ps.Height*96/72), o.Base)
+		sheets, _ = collectSheets(doc, load, css.MediaFor(ps.Width*96/72, ps.Height*96/72), o.Base)
 		res = newResolver()
 	}
 
@@ -191,13 +196,20 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 		return img
 	}
 
+	// The document's head fills in what the options leave open, as the
+	// reference does: the title, the generator as the creating
+	// application, the author and the keywords.
 	if o.Title == "" {
-		o.Title = title
+		o.Title = head.Title
+	}
+	if o.Creator == "" {
+		o.Creator = head.Generator
 	}
 	if o.Creator == "" {
 		o.Creator = "merino"
 	}
 	popts, err := pdfOptions(o, lang)
+	popts.Author, popts.Keywords = head.Author, head.Keywords
 	if err != nil {
 		return nil, err
 	}
@@ -248,14 +260,19 @@ func Render(ctx context.Context, src []byte, o Options) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// docHead is what the document's head says about it.
+type docHead struct {
+	Title, Lang, Author, Keywords, Generator string
+}
+
 // collectSheets gathers the document's stylesheets in cascade order:
 // <style> contents and <link rel=stylesheet> targets whose media applies,
 // each preceded by its @import targets (loaded through load, nested up to
 // a fixed depth, never twice). References inside a linked or imported
 // sheet (its imports and @font-face sources) resolve against that
 // sheet's own location, as a remote font stylesheet needs. It also picks
-// up the title and language.
-func collectSheets(doc *html.Node, load func(string) ([]byte, error), media css.Media, docBase string) (sheets []*css.Stylesheet, title, lang string) {
+// up the head's title, language, author, keywords and generator.
+func collectSheets(doc *html.Node, load func(string) ([]byte, error), media css.Media, docBase string) (sheets []*css.Stylesheet, head docHead) {
 	seen := map[string]bool{}
 	var add func(data []byte, base string, depth int)
 	add = func(data []byte, base string, depth int) {
@@ -305,10 +322,20 @@ func collectSheets(doc *html.Node, load func(string) ([]byte, error), media css.
 		if n.Type == html.ElementNode {
 			switch n.Data {
 			case "html":
-				lang = attr(n, "lang")
+				head.Lang = attr(n, "lang")
 			case "title":
-				if n.FirstChild != nil && title == "" {
-					title = strings.TrimSpace(n.FirstChild.Data)
+				if n.FirstChild != nil && head.Title == "" {
+					head.Title = strings.TrimSpace(n.FirstChild.Data)
+				}
+			case "meta":
+				content := strings.TrimSpace(attr(n, "content"))
+				switch strings.ToLower(attr(n, "name")) {
+				case "author":
+					head.Author = content
+				case "keywords":
+					head.Keywords = content
+				case "generator":
+					head.Generator = content
 				}
 			case "style":
 				if m := attr(n, "media"); m != "" && !media(m) {
@@ -337,7 +364,7 @@ func collectSheets(doc *html.Node, load func(string) ([]byte, error), media css.
 		}
 	}
 	walk(doc)
-	return sheets, title, lang
+	return sheets, head
 }
 
 // A4 in points, the page the first media evaluation assumes.

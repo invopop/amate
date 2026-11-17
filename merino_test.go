@@ -317,3 +317,41 @@ func contentOf(out []byte) string {
 	}
 	return sb.String()
 }
+
+// TestRenderImageFormats checks that WebP and BMP images are decoded
+// and embedded like PNGs.
+func TestRenderImageFormats(t *testing.T) {
+	webp := "data:image/webp;base64,UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoCAAIAAgA0JaACdLoB+AADsAD+8MQL/yC5YXXI1/8gP+QH/ID/+PIAAAA="
+	bmp := "data:image/bmp;base64,Qk2aAAAAAAAAAIoAAAB8AAAAAgAAAAIAAAABABgAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AAD/AAD/AAAAAAAA/0JHUnOPwvUoUbgeFR6F6wEzMzMTZmZmJmZmZgaZmZkJPQrXAyhcjzIAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAA/wAA/wAAAAD/AAD/AAAAAA=="
+	out, err := merino.Render(context.Background(), []byte(`<img src="`+webp+`" width="20" height="20"><img src="`+bmp+`" width="20" height="20">`),
+		merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := bytes.Count(out, []byte("/Subtype /Image")); n != 2 {
+		t.Errorf("%d images embedded, want 2 (WebP and BMP)", n)
+	}
+}
+
+// TestRenderHeadMetadata checks that the head's author, keywords and
+// generator reach the PDF, as the reference writes them, and that the
+// options win when set.
+func TestRenderHeadMetadata(t *testing.T) {
+	src := []byte(`<html><head><title>Invoice INV-7</title><meta name="author" content="Acme S.L."><meta name="keywords" content="invoice, acme"><meta name="generator" content="gobl.html"></head><body>x</body></html>`)
+	out, err := merino.Render(context.Background(), src, merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"/Title (Invoice INV-7)", "/Author (Acme S.L.)", "/Keywords (invoice, acme)", "/Creator (gobl.html)"} {
+		if !bytes.Contains(out, []byte(want)) {
+			t.Errorf("output lacks %s", want)
+		}
+	}
+	out, err = merino.Render(context.Background(), src, merino.Options{Fetch: offline, CacheDir: t.TempDir(), Creator: "invopop.com", Title: "Other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(out, []byte("/Creator (invopop.com)")) || !bytes.Contains(out, []byte("/Title (Other)")) {
+		t.Error("the options did not override the head")
+	}
+}
