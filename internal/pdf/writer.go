@@ -88,6 +88,12 @@ type Document struct {
 	stack      []*StructElem
 	ptree      []string
 	nextKey    int
+
+	// Named destinations, the links to them and the bookmarks (see
+	// outline.go), resolved and written by Finish.
+	dests    map[string]dest
+	links    []pendingLink
+	outlines []*outlineItem
 }
 
 // New creates a document.
@@ -233,6 +239,8 @@ func (d *Document) Finish() error {
 		return errors.New("pdf: Finish before StreamTo")
 	}
 	d.jobs.Wait()
+	// Links to named places, now that every page has been painted.
+	d.writeLinks()
 	// Fixed object numbers first.
 	catalog := d.alloc()
 	pagesObj := d.alloc()
@@ -342,6 +350,9 @@ func (d *Document) Finish() error {
 		extra = " " + x
 	}
 	if x := d.writeStructTree(); x != "" {
+		extra += " " + x
+	}
+	if x := d.writeOutlines(); x != "" {
 		extra += " " + x
 	}
 	cat := fmt.Sprintf("<< /Type /Catalog /Pages %d 0 R", pagesObj)

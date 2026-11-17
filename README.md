@@ -7,6 +7,7 @@ produce the invoices and receipts that
 it implements the layout those templates use and the paged-media CSS that
 longer documents need: `@page` with margins, named pages and margin
 boxes, running headers and footers, page counters and cross-references,
+links and PDF bookmarks,
 footnotes, page floats and multi-column layout.
 
 Copyright [Invopop S.L.](https://invopop.com) 2026. Released publicly under the

@@ -1392,6 +1392,19 @@ func (c *ctx) applyPage(st *Style, name string, v []Token, t Token, word string)
 		}
 	case "page-group":
 		st.PageGroupStart = word == "start"
+	case "bookmark-level":
+		st.BookmarkLevel = 0
+		if t.Type == TokNumber && t.Num >= 1 {
+			st.BookmarkLevel = int(t.Num)
+		}
+	case "bookmark-label":
+		// A string is the label; content() or none means the text.
+		st.BookmarkLabel = ""
+		if t.Type == TokString {
+			st.BookmarkLabel = t.Text
+		}
+	case "bookmark-state":
+		// Entries are written open; the state is accepted and ignored.
 	case "orphans":
 		if t.Type == TokNumber {
 			st.Orphans = int(t.Num)
@@ -2085,6 +2098,10 @@ func copyProp(dst, src *Style, name string) {
 		src = initial()
 	}
 	switch name {
+	case "bookmark-level":
+		dst.BookmarkLevel = src.BookmarkLevel
+	case "bookmark-label":
+		dst.BookmarkLabel = src.BookmarkLabel
 	case "font-variant", "font-variant-caps":
 		dst.FontVariantCaps, dst.FontFeatures = src.FontVariantCaps, src.FontFeatures
 	case "font-variant-numeric", "font-variant-ligatures", "font-feature-settings", "font-kerning":

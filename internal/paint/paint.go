@@ -4,6 +4,8 @@ package paint
 import (
 	"image"
 	"math"
+	"net/url"
+	"strings"
 
 	"github.com/invopop/merino/internal/css"
 	"github.com/invopop/merino/internal/layout"
@@ -34,6 +36,9 @@ type Painter struct {
 	tagged bool
 	elems  map[*layout.Box]*structEntry
 	cur    *pdf.StructElem
+	// placed records the boxes whose anchor and bookmark are written,
+	// so a box continued over pages registers once, where it starts.
+	placed map[*layout.Box]bool
 }
 
 // SetFonts lets SVG images draw their <text> with the document's fonts.
@@ -84,7 +89,7 @@ type imageKey struct {
 // New creates a painter for a document.
 func New(doc *pdf.Document) *Painter {
 	return &Painter{doc: doc, images: map[imageKey]*pdf.Image{}, svgs: map[*layout.Image]*svg.Image{},
-		tagged: doc.Tagged(), elems: map[*layout.Box]*structEntry{}}
+		tagged: doc.Tagged(), elems: map[*layout.Box]*structEntry{}, placed: map[*layout.Box]bool{}}
 }
 
 // Render draws every page of the layout result. Pages streamed during
@@ -384,6 +389,7 @@ func (pt *Painter) fragment(f *layout.Fragment) {
 	if leaf && !pt.visible(f) {
 		return
 	}
+	pt.place(f)
 	if f.Box != nil && len(f.Box.Style.Transform) > 0 && f.Box.Kind != layout.InlineBox {
 		// A transformed box paints its whole subtree under the transform
 		// about its transform-origin; layout is unaffected (CSS
@@ -807,7 +813,7 @@ func (pt *Painter) link(f *layout.Fragment) {
 		return
 	}
 	href := f.Box.Href
-	if len(href) == 0 || href[0] == '#' {
+	if len(href) == 0 {
 		return
 	}
 	x := f.X + pt.offX
@@ -823,7 +829,67 @@ func (pt *Painter) link(f *layout.Fragment) {
 			y = top
 		}
 	}
+	if href[0] == '#' {
+		// An internal link: to the element with that id, on whatever
+		// page it lands.
+		name := href[1:]
+		if u, err := url.PathUnescape(name); err == nil {
+			name = u
+		}
+		pt.page.LinkTo(x, y, f.W, f.H, name)
+		return
+	}
 	pt.page.Link(x, y, f.W, f.H, href)
+}
+
+// place registers what a box's first visible fragment stands for: its
+// id (and an anchor's name) as a destination for links, and a heading
+// as a bookmark.
+func (pt *Painter) place(f *layout.Fragment) {
+	b := f.Box
+	if b == nil || b.Node == nil || pt.placed[b] || !pt.visible(f) {
+		return
+	}
+	if pt.clipToVisible && f.Y+f.H < pt.visTop-0.01 {
+		return
+	}
+	pt.placed[b] = true
+	x, y := f.X+pt.offX, f.Y+pt.offY
+	if pt.clipToVisible && f.Y < pt.visTop {
+		y = pt.visTop + pt.offY
+	}
+	for _, a := range b.Node.Attr {
+		if a.Key == "id" || (a.Key == "name" && b.Node.Data == "a") {
+			pt.page.Anchor(a.Val, x, y)
+		}
+	}
+	if lvl := b.Style.BookmarkLevel; lvl > 0 {
+		title := b.Style.BookmarkLabel
+		if title == "" {
+			title = boxText(b)
+		}
+		pt.page.Bookmark(lvl, title, x, y)
+	}
+}
+
+// boxText is the text of a box's content, white space collapsed,
+// generated text left out.
+func boxText(b *layout.Box) string {
+	var sb strings.Builder
+	var walk func(b *layout.Box)
+	walk = func(b *layout.Box) {
+		for _, c := range b.Children {
+			if c.Kind == layout.TextBox {
+				if c.Pseudo == "" {
+					sb.WriteString(string(c.Text))
+				}
+				continue
+			}
+			walk(c)
+		}
+	}
+	walk(b)
+	return strings.Join(strings.Fields(sb.String()), " ")
 }
 
 // clampRadius keeps corner radii within half the box, as CSS scales

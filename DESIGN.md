@@ -22,7 +22,7 @@ HTML bytes
   → text       fonts (woff2/ttf, variable instances, fallback), shaping, break opportunities
   → layout     box tree → fragments laid out on pages (block, inline, flex, table, floats, running elements)
   → paint      fragments → display list (rects, glyph runs, images, links, clips, transforms)
-  → pdf        display list → PDF (synthesised TrueType subsets, images, links, XMP, PDF/A-3)
+  → pdf        display list → PDF (synthesised TrueType subsets, images, links, bookmarks, XMP, PDF/A-3)
 ```
 
 Units: everything after CSS parsing is in points (1/72 in), float64,
@@ -41,7 +41,9 @@ origin top-left. The pdf package flips to PDF space.
 - `paint.List`: ordered drawing ops; one list per page.
 - `pdf.Document`: `AddPage(w, h) *Page`, page ops in top-left points
   (`FillRect`, `Path`/`DrawPath`, `Glyphs`, `Image`, `Link`, clips and
-  transforms), `AddImage`, `StreamTo(io.Writer)` + `Finish()` (or
+  transforms), `Anchor`/`LinkTo`/`Bookmark` for named places, internal
+  links and the outline (resolved by `Finish`, since a target may lie on
+  a later page), `AddImage`, `StreamTo(io.Writer)` + `Finish()` (or
   `Write(io.Writer)` for both at once). Fonts are embedded as TrueType
   subsets synthesised from `text.Face` outlines at the variation
   instance; PDF/A-3 (B, U, or A with the structure tree described under
@@ -152,6 +154,17 @@ left is sequential: building the box tree, building lines, painting.
 
 Each of these was measured with a small HTML probe rendered by the
 production renderer image and is mirrored in the code noted.
+
+- **Bookmarks, internal links and head metadata** (probe `meta.html`;
+  `paint.place`, `pdf/outline.go`, `collectSheets`): every `h1`–`h6`
+  makes an outline entry at its level by default (`bookmark-level`
+  1–6 in the UA sheet; `bookmark-level: none` and `bookmark-label`
+  override), entries are written open and nest under the nearest
+  earlier heading of a lower level; an `href="#id"` becomes a link
+  annotation with a `/Dest [page /XYZ 0 top 0]` destination to the
+  element's top, as does each bookmark. The head's `author` and
+  `keywords` metas go to Author and Keywords, `generator` to Creator;
+  `description` is not mapped.
 
 - **Page breaks reserve the bottom edges of open boxes.** Content fits a
   page only above the sum of the bottom padding and border of every

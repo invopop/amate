@@ -11,7 +11,11 @@ type Style struct {
 	// starts a page group whose first page matches :first.
 	PageName       string
 	PageGroupStart bool
-	Float          Float
+	// BookmarkLevel puts the element in the PDF outline at that level
+	// (0: none); BookmarkLabel is its title when set, else its text.
+	BookmarkLevel int
+	BookmarkLabel string
+	Float         Float
 	// Inline says the display was inline-level before blockification (a
 	// floated or positioned span, inline-block or image): the reference
 	// places such a float on the line it is met on when it fits there.

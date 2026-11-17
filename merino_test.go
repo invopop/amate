@@ -355,3 +355,36 @@ func TestRenderHeadMetadata(t *testing.T) {
 		t.Error("the options did not override the head")
 	}
 }
+
+// TestRenderLinksAndBookmarks checks that headings make the outline,
+// ids are destinations and anchor links reach them, as the reference
+// writes by default; bookmark-level and bookmark-label steer it.
+func TestRenderLinksAndBookmarks(t *testing.T) {
+	src := `<style>h3 { bookmark-level: none } .lbl { bookmark-level: 2; bookmark-label: "Custom" } @page { size: 200pt 200pt }</style>
+<h1 id="top">Heading <em>one</em></h1><p>See <a href="#second">section two</a> and <a href="#nowhere">nothing</a>.</p>
+<h2 id="second" style="margin-top: 300pt">Heading two</h2><h3>Not listed</h3><div class="lbl">Text</div>`
+	out, err := merino.Render(context.Background(), []byte(src), merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"/Type /Outlines", "/Title (Heading one)", "/Title (Heading two)", "/Title (Custom)", "/Count 3"} {
+		if !bytes.Contains(out, []byte(want)) {
+			t.Errorf("output lacks %s", want)
+		}
+	}
+	if bytes.Contains(out, []byte("/Title (Not listed)")) {
+		t.Error("bookmark-level: none still made a bookmark")
+	}
+	// Two link annotations: one with a destination on the second page,
+	// one without.
+	links := regexp.MustCompile(`/Subtype /Link [^>]*`).FindAll(out, -1)
+	if len(links) != 2 {
+		t.Fatalf("%d links, want 2", len(links))
+	}
+	if !bytes.Contains(links[0], []byte("/Dest [")) || bytes.Contains(links[1], []byte("/Dest [")) {
+		t.Errorf("destinations: %s | %s", links[0], links[1])
+	}
+	if !regexp.MustCompile(`/Type /Page /Parent \d+ 0 R /MediaBox \[0 0 200 200\]`).Match(out) || bytes.Count(out, []byte("/Type /Page ")) < 2 {
+		t.Error("expected two small pages")
+	}
+}

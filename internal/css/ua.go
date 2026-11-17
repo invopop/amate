@@ -10,6 +10,8 @@ h1, h2, h3, h4, h5, h6, ul, ol, dl, dd, dt, pre, blockquote, figure, figcaption,
 hr, form, fieldset, legend, details, summary, menu, address, center { display: block; }
 head, script, style, title, meta, link, base, template, noscript, [hidden] { display: none; }
 h1, h2, h3, h4, h5, h6 { font-weight: bold; break-inside: avoid; break-after: avoid; }
+h1 { bookmark-level: 1; } h2 { bookmark-level: 2; } h3 { bookmark-level: 3; }
+h4 { bookmark-level: 4; } h5 { bookmark-level: 5; } h6 { bookmark-level: 6; }
 h1 { font-size: 24pt; margin: 16pt 0; }
 h2 { font-size: 18pt; margin: 15pt 0; }
 h3 { font-size: 14pt; margin: 14pt 0; }
