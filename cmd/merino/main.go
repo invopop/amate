@@ -130,7 +130,9 @@ func main() {
 		if err := pprof.Lookup("allocs").WriteTo(pf, 0); err != nil {
 			fail(err)
 		}
-		pf.Close()
+		if err := pf.Close(); err != nil {
+			fail(err)
+		}
 	}
 }
 
