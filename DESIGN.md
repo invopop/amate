@@ -670,6 +670,45 @@ Arabic faces, then system fonts when enabled. A family nobody provides
 falls back to the generic family's bundled face, so a document that
 names fonts only the reference ships with still renders, in Liberation.
 
+A glyph no requested family has goes through a fallback chain
+(`internal/text/system.go`) measured on the production image, which
+ships Debian's fonts-noto-core, Lohit, TLWG, KhmerOS, LKLUG, Baekmuk,
+AR PL UMing and OpenSymbol (probes: every script in sans-serif, serif
+and monospace, then gobl.html's own family lists, with and without
+Inter loaded). The family list picks the chain: the first of `serif`
+and `sans-serif` in it decides, and a list with neither (`Inter` alone,
+`"Geist Mono", monospace`, `system-ui`) takes the serif chain. The sans
+chain is Liberation Sans, Noto Sans Arabic, Liberation Serif, then the
+installed Noto Sans face of each script (Thai, the Indic scripts,
+Sinhala, Khmer, Lao, Myanmar), OpenSymbol, Baekmuk Gulim and AR PL
+UMing CN; the serif chain is Liberation Serif, Noto Naskh Arabic, Noto
+Sans Arabic, Liberation Sans, then Garuda, the Lohit faces, Noto Serif
+Gurmukhi, LKLUG, Khmer OS, Noto Serif Lao and Myanmar, OpenSymbol, AR
+PL UMing CN and Baekmuk Batang; Noto Emoji closes both. Bundled faces
+serve on any machine; installed ones need `Options.SystemFonts` and the
+fonts present, so production's image keeps the font packages the
+reference image has. A rune the chain does not reach takes any
+installed face that covers it, families in name order: the reference
+draws its replacement glyph for Georgian, Armenian, Ethiopic and emoji,
+merino draws the text. Installed fonts are indexed once per process by
+go-text's scanner (the usual directories plus those a fontconfig
+configuration names, `FONTCONFIG_FILE`), parsed once and shared across
+renders, and named in the PDF by their own PostScript name
+(`Baekmuk-Gulim`, `UMingCN`), as the reference names them.
+
+The text layer maps each glyph to text by cluster
+(`text.ClusterTexts`): a glyph the font's cmap maps from one of the
+cluster's runes takes that rune, so a vowel sign drawn before its
+consonant (Bengali ি, Devanagari ि) or a reph reads back where it is
+drawn, as the reference's text does; what no glyph claims (a ligature,
+a contextual or half form) goes to the first glyph without a rune of
+its own; a cluster with more glyphs than runes is retried on its
+compatibility decomposition, so Thai sara am's two glyphs read ํ and า.
+A glyph's text is therefore the same wherever it appears, which the PDF
+needs: a ToUnicode map has one entry per glyph. Measured on a corpus of
+invoices with Thai, Hindi, Bengali, Chinese, Japanese, Korean, Hebrew
+and Arabic names: text, fonts and ink match the reference.
+
 ## Resources
 
 `Options.Fetch` serves http(s) URLs and `Options.Base` resolves relative

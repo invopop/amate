@@ -23,7 +23,6 @@ import (
 
 	"github.com/go-text/typesetting/font"
 	ot "github.com/go-text/typesetting/font/opentype"
-	"github.com/go-text/typesetting/fontscan"
 	tdfont "github.com/tdewolff/font"
 
 	"github.com/invopop/merino/internal/css"
@@ -236,8 +235,6 @@ type Fonts struct {
 	opts   Options
 	faces  []*loadedFace
 	byKey  map[string]*Face
-	system *fontscan.FontMap
-	sysMu  sync.Mutex
 	mu     sync.Mutex
 	logger *log.Logger
 	// shaped and shapedOld memoise Shape by its whole request, in two
@@ -587,8 +584,14 @@ func (f *Fonts) Match(families []string, weight int, style css.FontStyle) *Face 
 	}
 	if f.opts.SystemFonts {
 		for _, fam := range families {
-			if face := f.systemFace(fam, weight, style, -1); face != nil {
-				return face
+			names := []string{fam}
+			if g, ok := genericFamilies[strings.ToLower(fam)]; ok {
+				names = g
+			}
+			for _, name := range names {
+				if face := f.systemFamily(name, -1, weight, style); face != nil {
+					return face
+				}
 			}
 		}
 	}
@@ -628,25 +631,25 @@ func (f *Fonts) MatchRune(r rune, families []string, weight int, style css.FontS
 }
 
 // Fallback finds a face outside the requested families that has a glyph
-// for r: the bundled fallback chain (what the production image falls back to),
-// then system fonts.
-func (f *Fonts) Fallback(r rune, weight int, style css.FontStyle) *Face {
+// for r: the chain the family list selects (system.go), bundled fonts
+// and, with SystemFonts, installed ones, then any installed font that
+// has the glyph.
+func (f *Fonts) Fallback(r rune, families []string, weight int, style css.FontStyle) *Face {
 	bundled := loadBundled()
-	for _, fam := range fallbackOrder {
-		lf := bestOf(bundled, fam, weight, style)
-		if lf == nil {
+	for _, e := range fallbackChain(families) {
+		if e.bundled {
+			if lf := bestOf(bundled, e.family, weight, style); lf != nil {
+				if _, ok := lf.parsed.NominalGlyph(r); ok {
+					return f.instance(lf, weight)
+				}
+			}
 			continue
 		}
-		if _, ok := lf.parsed.NominalGlyph(r); ok {
-			return f.instance(lf, weight)
-		}
-	}
-	if f.opts.SystemFonts {
-		if face := f.systemFace("", weight, style, r); face != nil {
+		if face := f.systemFamily(e.family, r, weight, style); face != nil {
 			return face
 		}
 	}
-	return nil
+	return f.systemAny(r, weight, style)
 }
 
 // bestDeclared picks the @font-face of a family nearest to weight/style
@@ -758,89 +761,6 @@ func weightName(w int) string {
 		return "ExtraBold"
 	}
 	return "Black"
-}
-
-// systemFace resolves through the system font map. r < 0 means any face
-// of the family; otherwise one that has the rune.
-func (f *Fonts) systemFace(family string, weight int, style css.FontStyle, r rune) *Face {
-	if !f.opts.SystemFonts {
-		return nil
-	}
-	f.sysMu.Lock()
-	defer f.sysMu.Unlock()
-	if f.system == nil {
-		fm := fontscan.NewFontMap(f.logger)
-		cache := ""
-		if f.opts.CacheDir != "" {
-			cache = filepath.Join(f.opts.CacheDir, "fontscan")
-		}
-		if err := fm.UseSystemFonts(cache); err != nil {
-			f.logger.Printf("system fonts: %v", err)
-			return nil
-		}
-		f.system = fm
-	}
-	fams := []string{}
-	if family != "" {
-		if g, ok := genericFamilies[strings.ToLower(family)]; ok {
-			fams = append(fams, g...)
-		} else {
-			fams = append(fams, family)
-		}
-	}
-	aspect := font.Aspect{Weight: font.Weight(weight), Style: font.StyleNormal}
-	if style != css.FontNormal {
-		aspect.Style = font.StyleItalic
-	}
-	f.system.SetQuery(fontscan.Query{Families: fams, Aspect: aspect})
-	probe := r
-	if probe < 0 {
-		probe = 'a'
-	}
-	gf := f.system.ResolveFace(probe)
-	if gf == nil {
-		return nil
-	}
-	if r < 0 && family != "" {
-		// Make sure we got the family asked for, not an arbitrary fallback.
-		fam, _ := f.system.FontMetadata(gf.Font)
-		want := fams
-		found := false
-		for _, w := range want {
-			if strings.EqualFold(fam, w) {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return nil
-		}
-	}
-	loc := f.system.FontLocation(gf.Font)
-	data, err := os.ReadFile(loc.File)
-	if err != nil {
-		return nil
-	}
-	fam, asp := f.system.FontMetadata(gf.Font)
-	key := fmt.Sprintf("sys-%s-%d-%d", loc.File, loc.Index, int(asp.Style))
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if face, ok := f.byKey[key]; ok {
-		return face
-	}
-	st := css.FontNormal
-	if asp.Style == font.StyleItalic {
-		st = css.FontItalic
-	}
-	face := &Face{face: gf, Family: fam, Weight: int(asp.Weight), Style: st, Data: data,
-		shapers: newShaperPool(), newFace: func() *font.Face { return font.NewFace(gf.Font) },
-		key: key, psName: strings.ReplaceAll(fam, " ", "") + "-" + weightName(int(asp.Weight)), upem: float64(gf.Upem())}
-	if loc.Index > 0 {
-		// Collections need the right face extracted; keep bytes but flag.
-		face.Variable = true
-	}
-	f.byKey[key] = face
-	return face
 }
 
 // AddFontDir registers every font file under dir (TrueType, OpenType,

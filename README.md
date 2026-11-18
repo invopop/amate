@@ -97,7 +97,8 @@ early. The options that matter:
   blocks.
 - `FontDirs` and `Fonts` add your own font files ahead of the bundled
   Liberation, Noto Sans Arabic and Noto Emoji faces; `SystemFonts` allows the
-  machine's fonts as a last resort.
+  machine's fonts as a last resort, which the scripts the bundled faces
+  lack need (Fonts below).
 - `PDFProfile` (`PDF/A-3a`, `PDF/A-3b` or `PDF/A-3u`), `XMP`,
   `Attachments`, `Title` and `Creator` set the PDF's metadata and
   embedded files.
@@ -151,3 +152,14 @@ alongside) as one brotli-compressed tar, decoded on first use. Document
 fonts come from `@font-face` rules, Google Fonts' woff2 subsets
 included; a family nobody provides falls back to the bundled face of its
 generic family.
+
+Scripts beyond those (Thai, the Indic scripts, Khmer, Lao, Myanmar,
+Chinese, Japanese, Korean) come from the machine's fonts when
+`SystemFonts` is on, through the fallback chain the production image was
+measured to use (`DESIGN.md`, Fonts); the pdf.go image keeps the font
+packages the reference image has for that. go-text scans the usual
+directories and any a fontconfig configuration names, so the tests that
+need those fonts (`TestSystemChain`, `TestClusterTexts`,
+`TestPostScriptName`; skipped otherwise) run against a copy of the
+image's `/usr/share/fonts` with `FONTCONFIG_FILE` pointing at a
+`fonts.conf` whose `<dir>` names it.

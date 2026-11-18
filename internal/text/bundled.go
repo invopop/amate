@@ -66,10 +66,6 @@ var bundledSpecs = []bundledSpec{
 	{"NotoEmoji-Regular.ttf", "Noto Emoji", 400, css.FontNormal},
 }
 
-// fallbackOrder lists bundled families tried for glyphs the document's
-// fonts lack.
-var fallbackOrder = []string{"Liberation Sans", "Noto Sans Arabic", "Liberation Serif", "Noto Emoji"}
-
 // aliases map generic and well-known family names to bundled families.
 var aliases = map[string]string{
 	"sans-serif": "Liberation Sans", "system-ui": "Liberation Sans", "ui-sans-serif": "Liberation Sans",

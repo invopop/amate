@@ -1183,7 +1183,7 @@ func (d *Doc) textFragment(it *item, from, to int, justify float64, rtl bool) *T
 		if tf.Face == nil {
 			tf.Face = run.Face
 		}
-		texts := clusterTexts(run, it.runes)
+		texts := text.ClusterTexts(run, it.runes)
 		for gi, g := range run.Glyphs {
 			if g.Cluster < from || g.Cluster >= to {
 				continue
@@ -1201,94 +1201,6 @@ func (d *Doc) textFragment(it *item, from, to int, justify float64, rtl bool) *T
 	}
 	tf.Width = pen
 	return tf
-}
-
-// clusterTexts assigns the runes of each cluster to its glyphs: ligatures
-// carry every rune they replace, marks keep their own, so the PDF text
-// layer loses nothing.
-func clusterTexts(run text.Run, runes []rune) []string {
-	out := make([]string, len(run.Glyphs))
-	if len(run.Glyphs) == 0 {
-		return out
-	}
-	// The common case: one glyph per rune, in order.
-	if len(run.Glyphs) == run.End-run.Start && run.End <= len(runes) {
-		simple := true
-		for i, g := range run.Glyphs {
-			if g.Cluster != run.Start+i {
-				simple = false
-				break
-			}
-		}
-		if simple {
-			for i := range out {
-				out[i] = string(runes[run.Start+i])
-			}
-			return out
-		}
-	}
-	// Distinct cluster starts in increasing order.
-	starts := make([]int, 0, len(run.Glyphs))
-	seen := map[int]bool{}
-	for _, g := range run.Glyphs {
-		if !seen[g.Cluster] {
-			seen[g.Cluster] = true
-			starts = append(starts, g.Cluster)
-		}
-	}
-	sort.Ints(starts)
-	end := map[int]int{}
-	for i, c := range starts {
-		if i+1 < len(starts) {
-			end[c] = starts[i+1]
-		} else {
-			end[c] = run.End
-		}
-	}
-	// Glyphs of a cluster in array order share its runes one by one; the
-	// first glyph takes whatever is left over.
-	byCluster := map[int][]int{}
-	for gi, g := range run.Glyphs {
-		byCluster[g.Cluster] = append(byCluster[g.Cluster], gi)
-	}
-	for c, gis := range byCluster {
-		lo, hi := c, end[c]
-		if lo < 0 {
-			lo = 0
-		}
-		if hi > len(runes) {
-			hi = len(runes)
-		}
-		if hi <= lo {
-			continue
-		}
-		cl := runes[lo:hi]
-		n := len(gis)
-		if n == 1 {
-			if len(cl) == 1 {
-				out[gis[0]] = string(cl[0])
-			} else {
-				out[gis[0]] = string(cl)
-			}
-			continue
-		}
-		for k, gi := range gis {
-			switch k {
-			case 0:
-				if len(cl) > n-1 {
-					out[gi] = string(cl[:len(cl)-(n-1)])
-				} else if len(cl) > 0 {
-					out[gi] = string(cl[:1])
-				}
-			default:
-				idx := len(cl) - (n - k)
-				if idx >= 0 && idx < len(cl) {
-					out[gi] = string(cl[idx])
-				}
-			}
-		}
-	}
-	return out
 }
 
 // lineHasImage reports whether a line holds an inline image.

@@ -21,7 +21,7 @@ func TestBundledFallback(t *testing.T) {
 		{'🎉', "Noto Emoji"},
 		{'☕', "Noto Emoji"},
 	} {
-		fb := f.Fallback(c.r, 400, css.FontNormal)
+		fb := f.Fallback(c.r, []string{"Inter", "sans-serif"}, 400, css.FontNormal)
 		if fb == nil || fb.Family != c.want {
 			t.Errorf("%c: fallback %+v, want %s", c.r, fb, c.want)
 		}

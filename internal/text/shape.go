@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 
+	"golang.org/x/text/unicode/norm"
+
 	ot "github.com/go-text/typesetting/font/opentype"
 
 	"github.com/go-text/typesetting/di"
@@ -332,7 +334,7 @@ func (f *Fonts) faceRuns(text []rune, start, end int, primary *Face, it Item, fa
 		}
 		face = f.MatchRune(r, it.Families, it.Weight, it.Style)
 		if face == nil {
-			face = f.Fallback(r, it.Weight, it.Style)
+			face = f.Fallback(r, it.Families, it.Weight, it.Style)
 		}
 		if face == nil {
 			face = primary // .notdef
@@ -529,4 +531,121 @@ func Graphemes(text []rune) []int {
 	}
 	out = append(out, len(text))
 	return out
+}
+
+// ClusterTexts assigns the runes of a run to its glyphs for the PDF
+// text layer, cluster by cluster. A glyph the font maps from one of
+// the cluster's runes (a letter, a mark, a vowel sign drawn before its
+// consonant) takes that rune, so the glyph reads the same wherever it
+// appears; what no glyph claims goes to the first glyph without one (a
+// ligature, a contextual or half form, a reph), or to the last glyph.
+// A cluster with glyphs left over is tried again on its compatibility
+// decomposition: Thai sara am shapes as two glyphs.
+func ClusterTexts(run Run, runes []rune) []string {
+	out := make([]string, len(run.Glyphs))
+	if len(run.Glyphs) == 0 {
+		return out
+	}
+	// The common case: one glyph per rune, in order.
+	if len(run.Glyphs) == run.End-run.Start && run.End <= len(runes) {
+		simple := true
+		for i, g := range run.Glyphs {
+			if g.Cluster != run.Start+i {
+				simple = false
+				break
+			}
+		}
+		if simple {
+			for i := range out {
+				out[i] = string(runes[run.Start+i])
+			}
+			return out
+		}
+	}
+	// Distinct cluster starts in increasing order give each cluster its
+	// rune range.
+	starts := make([]int, 0, len(run.Glyphs))
+	seen := map[int]bool{}
+	byCluster := map[int][]int{}
+	for gi, g := range run.Glyphs {
+		if !seen[g.Cluster] {
+			seen[g.Cluster] = true
+			starts = append(starts, g.Cluster)
+		}
+		byCluster[g.Cluster] = append(byCluster[g.Cluster], gi)
+	}
+	sort.Ints(starts)
+	for i, c := range starts {
+		lo, hi := c, run.End
+		if i+1 < len(starts) {
+			hi = starts[i+1]
+		}
+		lo = max(lo, 0)
+		hi = min(hi, len(runes))
+		if hi <= lo {
+			continue
+		}
+		cl := runes[lo:hi]
+		gis := byCluster[c]
+		if len(gis) == 1 {
+			out[gis[0]] = string(cl)
+			continue
+		}
+		texts, empty := claimRunes(run, gis, cl)
+		if empty > 0 && len(gis) > len(cl) {
+			if d := []rune(norm.NFKD.String(string(cl))); len(d) > len(cl) {
+				if t2, e2 := claimRunes(run, gis, d); e2 < empty {
+					texts = t2
+				}
+			}
+		}
+		for k, gi := range gis {
+			out[gi] = texts[k]
+		}
+	}
+	return out
+}
+
+// claimRunes gives each glyph of a cluster the rune the font maps to it
+// and the rest to the first unclaimed glyph; it reports how many glyphs
+// got no text.
+func claimRunes(run Run, gis []int, cl []rune) (texts []string, empty int) {
+	texts = make([]string, len(gis))
+	used := make([]bool, len(cl))
+	first := -1 // the first glyph without a rune of its own
+	for k, gi := range gis {
+		gid := run.Glyphs[gi].GID
+		for ri, r := range cl {
+			if used[ri] {
+				continue
+			}
+			if g, ok := run.Face.GID(r); ok && g == gid {
+				used[ri] = true
+				texts[k] = string(r)
+				break
+			}
+		}
+		if texts[k] == "" && first < 0 {
+			first = k
+		}
+	}
+	var left []rune
+	for ri, r := range cl {
+		if !used[ri] {
+			left = append(left, r)
+		}
+	}
+	if len(left) > 0 {
+		k := first
+		if k < 0 {
+			k = len(gis) - 1
+		}
+		texts[k] += string(left)
+	}
+	for _, t := range texts {
+		if t == "" {
+			empty++
+		}
+	}
+	return texts, empty
 }

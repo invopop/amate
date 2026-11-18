@@ -19,7 +19,7 @@ func TestSystemFallback(t *testing.T) {
 	if !face.HasGlyph('a') {
 		t.Errorf("face has no 'a'")
 	}
-	fb := f.Fallback('ع', 400, css.FontNormal)
+	fb := f.Fallback('ع', []string{"sans-serif"}, 400, css.FontNormal)
 	if fb != nil {
 		t.Logf("arabic fallback → %s", fb.Family)
 	} else {

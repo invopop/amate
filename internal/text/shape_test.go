@@ -2,6 +2,7 @@ package text
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -147,5 +148,52 @@ func TestShapeFeatures(t *testing.T) {
 	kerned := width(nil)
 	if plain := width([]css.FontFeature{{Tag: "kern", Value: 0}}); plain <= kerned+0.2 {
 		t.Errorf("kerning off gives %.3f pt, kerned %.3f", plain, kerned)
+	}
+}
+
+// TestClusterTexts checks the text each glyph carries into the PDF: a
+// mark keeps its own rune, every rune of an Arabic word lands on one
+// glyph (its contextual forms have no cmap entry and take what is
+// left), and, with the production image's fonts installed, Bengali's
+// vowel signs drawn before their consonant and Thai's sara am read
+// back as the reference renders them.
+func TestClusterTexts(t *testing.T) {
+	f := NewFonts(Options{SystemFonts: true})
+	join := func(s string, families []string) (string, []string) {
+		runes := []rune(s)
+		var parts []string
+		for _, run := range f.Shape(Item{Text: runes, Families: families, Weight: 400, Size: 10}) {
+			parts = append(parts, ClusterTexts(run, runes)...)
+		}
+		return strings.Join(parts, ""), parts
+	}
+	if got, _ := join("éx", []string{"Liberation Sans"}); got != "éx" {
+		t.Errorf("combining mark: glyphs read %q", got)
+	}
+	got, parts := join("شركة", []string{"Noto Sans Arabic"})
+	want := []rune("شركة")
+	have := []rune(got)
+	sort.Slice(want, func(i, j int) bool { return want[i] < want[j] })
+	sort.Slice(have, func(i, j int) bool { return have[i] < have[j] })
+	if string(have) != string(want) {
+		t.Errorf("arabic: glyphs read %q (%q), want every rune once", got, parts)
+	}
+	for _, p := range parts {
+		if p == "" {
+			t.Errorf("arabic: a glyph without text in %q", parts)
+		}
+	}
+	sans := []string{"Inter", "sans-serif"}
+	if f.systemFamily("Noto Sans Bengali", -1, 400, css.FontNormal) == nil {
+		t.Skip("the production image's fonts are not installed")
+	}
+	if got, parts := join("লিমিটেড", sans); got != "িলিমেটড" {
+		t.Errorf("bengali: glyphs read %q (%q), want the vowel signs before their consonants", got, parts)
+	}
+	if got, parts := join("จำกัด", sans); got != "จํากัด" {
+		t.Errorf("thai: glyphs read %q (%q), want sara am as its two glyphs", got, parts)
+	}
+	if got, parts := join("परामर्श", sans); got != "परामशर्" {
+		t.Errorf("devanagari: glyphs read %q (%q), want the reph last", got, parts)
 	}
 }

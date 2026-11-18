@@ -64,16 +64,9 @@ func (s svgShaper) Shape(str string, families []string, weight int, italic bool,
 	for _, run := range s.fonts.Shape(text.Item{Text: runes, Families: families, Weight: weight, Style: style, Size: size}) {
 		sr := svg.ShapedRun{Face: run.Face, Advance: run.Advance}
 		pen := 0.0
+		texts := text.ClusterTexts(run, runes)
 		for i, g := range run.Glyphs {
-			end := run.End
-			if i+1 < len(run.Glyphs) && run.Glyphs[i+1].Cluster > g.Cluster {
-				end = run.Glyphs[i+1].Cluster
-			}
-			txt := ""
-			if g.Cluster >= 0 && g.Cluster < end && end <= len(runes) {
-				txt = string(runes[g.Cluster:end])
-			}
-			sr.Glyphs = append(sr.Glyphs, pdf.PlacedGlyph{GID: g.GID, X: pen + g.XOffset, Y: -g.YOffset, Text: txt})
+			sr.Glyphs = append(sr.Glyphs, pdf.PlacedGlyph{GID: g.GID, X: pen + g.XOffset, Y: -g.YOffset, Text: texts[i]})
 			pen += g.Advance
 		}
 		out = append(out, sr)
