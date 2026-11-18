@@ -653,7 +653,7 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 	if bl.fh < 0 {
 		bl.fh = contentHeight(st, &e, cbH, cbHKnown)
 	}
-	if st.MinHeight.K != css.Percent || cbHKnown {
+	if !st.MinHeight.IsPercent() || cbHKnown {
 		bl.minH = st.MinHeight.Resolve(cbH, 0)
 	}
 	bl.bfc = isBFCRoot(b, o)
@@ -1091,7 +1091,7 @@ func (d *Doc) replacedSize(b *Box, cbW float64, cbHKnown bool, cbH float64) (flo
 			w = mx
 		}
 	}
-	if !st.MaxHeight.IsAuto() && (st.MaxHeight.K != css.Percent || cbHKnown) {
+	if !st.MaxHeight.IsAuto() && (!st.MaxHeight.IsPercent() || cbHKnown) {
 		mx := st.MaxHeight.Resolve(cbH, math.Inf(1))
 		if h > mx && h > 0 {
 			if cw < 0 {

@@ -271,8 +271,8 @@ func TestMinMaxClamp(t *testing.T) {
 			t.Errorf("margin %d: got %+v, want %+v", i, got, want)
 		}
 	}
-	if st.Padding[0] != Pt(2.25) {
-		t.Errorf("a min() of mixed kinds should be dropped, got padding-top %+v", st.Padding[0])
+	if pt := st.Padding[0]; pt.K != Calc || pt.Resolve(100, -1) != 100 || pt.Resolve(400, -1) != 300 {
+		t.Errorf("a min() of mixed kinds is kept for layout, got padding-top %v", pt)
 	}
 	if st.Width != Pt(5*20) { // 5em at the clamped font size
 		t.Errorf("clamp with its minimum above its maximum: got %+v, want the minimum", st.Width)

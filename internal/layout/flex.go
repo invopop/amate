@@ -189,8 +189,8 @@ func (fc *flexContainer) baseSize(it *flexItem) {
 	base := -1.0
 	if basis.K == css.Length {
 		base = basis.V
-	} else if basis.K == css.Percent && fc.mainKnown {
-		base = basis.V / 100 * fc.mainSize
+	} else if basis.IsPercent() && fc.mainKnown {
+		base = basis.Resolve(fc.mainSize, 0)
 	} else if basis.K == css.Auto {
 		if row {
 			if w := contentWidth(cs, &it.e, cw); w >= 0 {
@@ -228,13 +228,13 @@ func (fc *flexContainer) baseSize(it *flexItem) {
 	// min/max main size.
 	it.min, it.max = 0, math.Inf(1)
 	if row {
-		if cs.MaxWidth.K == css.Length || (cs.MaxWidth.K == css.Percent) {
+		if cs.MaxWidth.K == css.Length || cs.MaxWidth.IsPercent() {
 			it.max = cs.MaxWidth.Resolve(cw, math.Inf(1))
 			if cs.BoxSizing == css.BorderBox {
 				it.max -= bp
 			}
 		}
-		if cs.MinWidth.K == css.Length || cs.MinWidth.K == css.Percent {
+		if cs.MinWidth.K == css.Length || cs.MinWidth.IsPercent() {
 			it.min = cs.MinWidth.Resolve(cw, 0)
 			if cs.BoxSizing == css.BorderBox {
 				it.min -= bp
@@ -250,13 +250,13 @@ func (fc *flexContainer) baseSize(it *flexItem) {
 			}
 		}
 	} else {
-		if cs.MaxHeight.K == css.Length || (cs.MaxHeight.K == css.Percent && fc.mainKnown) {
+		if cs.MaxHeight.K == css.Length || (cs.MaxHeight.IsPercent() && fc.mainKnown) {
 			it.max = cs.MaxHeight.Resolve(fc.mainSize, math.Inf(1))
 			if cs.BoxSizing == css.BorderBox {
 				it.max -= bp
 			}
 		}
-		if cs.MinHeight.K == css.Length || (cs.MinHeight.K == css.Percent && fc.mainKnown) {
+		if cs.MinHeight.K == css.Length || (cs.MinHeight.IsPercent() && fc.mainKnown) {
 			it.min = cs.MinHeight.Resolve(fc.mainSize, 0)
 			if cs.BoxSizing == css.BorderBox {
 				it.min -= bp

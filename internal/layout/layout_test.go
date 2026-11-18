@@ -203,3 +203,33 @@ func TestFontUnits(t *testing.T) {
 		}
 	}
 }
+
+// TestCalcMixedUnits lays out calc(), min() and clamp() values that
+// mix percentages and lengths: they resolve against the containing
+// block like percentages, and count as percentages for intrinsic
+// sizes.
+func TestCalcMixedUnits(t *testing.T) {
+	r := layoutHTML(t, `<style>body{margin:0;font-family:"Liberation Sans";font-size:10pt} div{margin:0}</style>`+
+		`<div style="width:400pt">`+
+		`<div id="a" style="width:calc(100% - 20px)">x</div>`+
+		`<div id="b" style="margin-left:min(50%, 100pt);width:10%">x</div>`+
+		`<div style="height:100pt"><div id="c" style="padding-left:clamp(10pt, 50%, calc(100% - 300pt));height:calc(10pt + 5%)">x</div></div>`+
+		`<div style="display:flex;width:400pt"><div id="f" style="flex:0 0 calc(50% - 50pt)">x</div><div style="flex:1">x</div></div>`+
+		`</div>`)
+	if a := byID(t, r, "a"); !near(a.W, 385) {
+		t.Errorf("width calc(100%% - 20px) in 400pt: w=%.2f, want 385", a.W)
+	}
+	if b := byID(t, r, "b"); !near(b.X, 100) || !near(b.W, 40) {
+		t.Errorf("margin-left min(50%%, 100pt): x=%.2f w=%.2f, want 100 and 40", b.X, b.W)
+	}
+	c := byID(t, r, "c")
+	if len(lines(c)) == 0 || !near(lines(c)[0].X, 100) {
+		t.Errorf("padding-left clamp(10pt, 50%%, calc(100%% - 300pt)) in 400pt: content x=%.2f, want 100", lines(c)[0].X)
+	}
+	if !near(c.H, 15) {
+		t.Errorf("height calc(10pt + 5%%) under a 100pt block: h=%.2f, want 15", c.H)
+	}
+	if f := byID(t, r, "f"); !near(f.W, 150) {
+		t.Errorf("flex-basis calc(50%% - 50pt) in 400pt: w=%.2f, want 150", f.W)
+	}
+}

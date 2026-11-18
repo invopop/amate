@@ -314,7 +314,7 @@ func contentHeight(st *css.Style, e *edges, cbH float64, cbHKnown bool) float64 
 		// Content-based keywords on height are the content height.
 		return -1
 	}
-	if st.Height.K == css.Percent && !cbHKnown {
+	if st.Height.IsPercent() && !cbHKnown {
 		return -1
 	}
 	h := st.Height.Resolve(cbH, 0)
@@ -326,7 +326,7 @@ func contentHeight(st *css.Style, e *edges, cbH float64, cbHKnown bool) float64 
 
 // clampHeight applies min/max-height to a content height.
 func clampHeight(st *css.Style, e *edges, h, cbH float64, cbHKnown bool) float64 {
-	if !st.MaxHeight.IsAuto() && (st.MaxHeight.K != css.Percent || cbHKnown) {
+	if !st.MaxHeight.IsAuto() && (!st.MaxHeight.IsPercent() || cbHKnown) {
 		mx := st.MaxHeight.Resolve(cbH, math.Inf(1))
 		if st.BoxSizing == css.BorderBox {
 			mx -= e.bpVertical()
@@ -335,7 +335,7 @@ func clampHeight(st *css.Style, e *edges, h, cbH float64, cbHKnown bool) float64
 			h = mx
 		}
 	}
-	if st.MinHeight.K != css.Percent || cbHKnown {
+	if !st.MinHeight.IsPercent() || cbHKnown {
 		mn := st.MinHeight.Resolve(cbH, 0)
 		if st.BoxSizing == css.BorderBox {
 			mn -= e.bpVertical()
@@ -452,7 +452,7 @@ func (d *Doc) intrinsic(b *Box) (minW, maxW float64) {
 			if st.MaxWidth.K == css.Length && cmax > st.MaxWidth.V {
 				cmax = st.MaxWidth.V
 			}
-			if st.Width.K == css.Percent || st.MaxWidth.K == css.Percent {
+			if st.Width.IsPercent() || st.MaxWidth.IsPercent() {
 				// A percentage width or max-width resolves against the
 				// box being sized, so it counts as zero for min-content
 				// (CSS Sizing 3 §5.2.1) while max-content keeps the natural
@@ -462,7 +462,7 @@ func (d *Doc) intrinsic(b *Box) (minW, maxW float64) {
 				// from widening its flex column).
 				cmin = 0
 			}
-			if st.Width.K == css.Percent && d.pctAvail > 0 {
+			if st.Width.IsPercent() && d.pctAvail > 0 {
 				cmax = st.Width.Resolve(d.pctAvail, 0)
 			}
 		} else {

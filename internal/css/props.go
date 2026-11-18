@@ -1,7 +1,6 @@
 package css
 
 import (
-	"math"
 	"strings"
 )
 
@@ -88,86 +87,12 @@ func (c *ctx) length(t Token, pct bool, autoWords ...string) (Value, bool) {
 			return Value{K: FitContent}, true
 		}
 	case TokFunction:
-		switch strings.ToLower(t.Text) {
-		case "calc":
-			return c.calc(t.Args, pct)
-		case "min", "max", "clamp":
-			return c.minMax(strings.ToLower(t.Text), t.Args, pct)
+		switch name := strings.ToLower(t.Text); name {
+		case "calc", "min", "max", "clamp":
+			return c.calcFunc(name, t.Args, pct)
 		}
 	}
 	return Value{}, false
-}
-
-// minMax handles min(), max() and clamp() over operands of one kind,
-// lengths or percentages, each of which may be a calc() expression.
-// Operands of mixed kinds, min(100%, 25rem), need the percentage's base,
-// which the computed value does not know: the declaration is dropped,
-// as a calc() of mixed units is.
-func (c *ctx) minMax(fn string, args []Token, pct bool) (Value, bool) {
-	var vals []Value
-	start := 0
-	for i := 0; i <= len(args); i++ {
-		if i < len(args) && args[i].Type != TokComma {
-			continue
-		}
-		v, ok := c.calc(args[start:i], pct)
-		if !ok || (len(vals) > 0 && v.K != vals[0].K) {
-			return Value{}, false
-		}
-		vals = append(vals, v)
-		start = i + 1
-	}
-	out := vals[0]
-	switch fn {
-	case "min":
-		for _, v := range vals[1:] {
-			out.V = math.Min(out.V, v.V)
-		}
-	case "max":
-		for _, v := range vals[1:] {
-			out.V = math.Max(out.V, v.V)
-		}
-	default: // clamp(min, value, max): the minimum wins over the maximum
-		if len(vals) != 3 {
-			return Value{}, false
-		}
-		out = vals[1]
-		out.V = math.Max(vals[0].V, math.Min(vals[1].V, vals[2].V))
-	}
-	return out, true
-}
-
-// calc handles the simple additive forms (a + b, a - b) of calc().
-func (c *ctx) calc(args []Token, pct bool) (Value, bool) {
-	var total Value
-	sign := 1.0
-	first := true
-	for _, a := range args {
-		if a.Type == TokDelim && (a.Text == "+" || a.Text == "-") {
-			if a.Text == "-" {
-				sign = -1
-			} else {
-				sign = 1
-			}
-			continue
-		}
-		v, ok := c.length(a, pct)
-		if !ok {
-			return Value{}, false
-		}
-		if first {
-			total = v
-			total.V *= sign
-			first = false
-			continue
-		}
-		if v.K != total.K {
-			return Value{}, false // mixed units unsupported
-		}
-		total.V += sign * v.V
-		sign = 1
-	}
-	return total, !first
 }
 
 // sides expands 1–4 values into top/right/bottom/left.
@@ -897,7 +822,10 @@ func (c *ctx) applyFont(st *Style, name string, v []Token, t Token, word string)
 		case t.Type == TokPercentage:
 			st.LineHeight = Pt(t.Num / 100 * c.fontSize)
 		default:
-			if val, ok := c.length(t, false); ok {
+			if val, ok := c.length(t, true); ok {
+				if val.IsPercent() {
+					val = Pt(val.Resolve(c.fontSize, 0))
+				}
 				st.LineHeight = val
 			}
 		}
@@ -1579,11 +1507,13 @@ func (c *ctx) fontSizeValue(v []Token) (float64, bool) {
 	if t.Type == TokDimension && t.Unit == "em" {
 		return c.parentFont * t.Num, true
 	}
-	val, ok := c.length(t, false)
-	if !ok || val.K != Length {
+	// em and % in a calc() are the parent's font size: the element's own
+	// is still the inherited one while font-size is computed.
+	val, ok := c.length(t, true)
+	if !ok || (val.K != Length && !val.IsPercent()) {
 		return 0, false
 	}
-	return val.V, true
+	return val.Resolve(c.parentFont, 0), true
 }
 
 func (c *ctx) fontShorthand(st *Style, v []Token) {

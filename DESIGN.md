@@ -33,10 +33,15 @@ origin top-left. The pdf package flips to PDF space.
 - `css.Resolver`: `Style(node)`, `Pseudo(node, "before"|"after")`,
   `Page()`, `FontFaces()`. `css.Style` is the computed style: typed
   fields, lengths already in points, percentages kept as percentages.
-  `calc()`, `min()`, `max()` and `clamp()` are folded when computing
-  the value, when their operands are of one kind; a mix of percentages
-  and lengths (`min(100%, 25rem)`) needs a base only the layout has,
-  and such a declaration is dropped.
+  `calc()`, `min()`, `max()` and `clamp()` (sums, products and
+  quotients by numbers, nested) are folded when computing the value
+  when nothing in them, or everything, is a percentage; a mix of
+  percentages and lengths (`calc(100% - 2rem)`, `min(100%, 25rem)`)
+  needs a base only the layout has, so the value keeps the expression
+  (`css.Expr`, kind `Calc`) and `Value.Resolve` evaluates it against
+  the reference length; where layout asks whether a value depends on
+  its container (`Value.IsPercent`) such an expression answers as a
+  percentage does. As a table column's width it still counts as auto.
 - `text.Fonts`: `Match(families, weight, style) *Face`, per-rune
   fallback, `Shape(run) []Glyph` (advances in points at the run's size,
   cluster → rune index), `Breaks(text) []Break` (UAX#14 opportunities).

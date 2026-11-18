@@ -22,13 +22,16 @@ const (
 	MaxContent             // intrinsic keywords (rare)
 	MinContent
 	FitContent
+	Calc // a calc() mixing percentages and lengths, in X
 )
 
 // Value is a computed length-like value. Lengths are already in points;
 // em and rem were resolved against the element's font size when computing.
+// A Calc keeps the expression in X until the layout can resolve it.
 type Value struct {
 	K Kind
 	V float64
+	X *Expr
 }
 
 // Pt builds a length value.
@@ -43,6 +46,10 @@ func Num(v float64) Value { return Value{K: Number, V: v} }
 // IsAuto reports the auto/normal/none state.
 func (v Value) IsAuto() bool { return v.K == Auto }
 
+// IsPercent reports a value that needs its reference length: a
+// percentage, or a calc() mixing percentages and lengths.
+func (v Value) IsPercent() bool { return v.K == Percent || v.K == Calc }
+
 // Resolve turns the value into points against a reference length for
 // percentages. Auto resolves to def.
 func (v Value) Resolve(ref, def float64) float64 {
@@ -53,6 +60,8 @@ func (v Value) Resolve(ref, def float64) float64 {
 		return ref * v.V / 100
 	case Number:
 		return v.V
+	case Calc:
+		return v.X.Eval(ref)
 	}
 	return def
 }
@@ -60,7 +69,7 @@ func (v Value) Resolve(ref, def float64) float64 {
 // ResolveOr resolves a value whose percentage reference may be unknown
 // (indefinite container size): percentages then become def.
 func (v Value) ResolveOr(ref float64, refKnown bool, def float64) float64 {
-	if v.K == Percent && !refKnown {
+	if v.IsPercent() && !refKnown {
 		return def
 	}
 	return v.Resolve(ref, def)
@@ -74,6 +83,8 @@ func (v Value) String() string {
 		return fmt.Sprintf("%.3g%%", v.V)
 	case Number:
 		return fmt.Sprintf("%.3g", v.V)
+	case Calc:
+		return v.X.String()
 	case MaxContent:
 		return "max-content"
 	case MinContent:

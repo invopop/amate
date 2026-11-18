@@ -492,8 +492,8 @@ func (pt *Painter) backgroundImage(f *layout.Fragment, img *layout.Image) {
 		return
 	}
 	offset := func(v css.Value, box, im float64) float64 {
-		if v.K == css.Percent {
-			return (box - im) * v.V / 100
+		if v.IsPercent() {
+			return v.Resolve(box-im, 0)
 		}
 		return v.Resolve(box, 0)
 	}

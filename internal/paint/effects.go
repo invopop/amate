@@ -117,7 +117,7 @@ func stopPositions(stops []css.GradientStop, length float64) []pdf.ShadingStop {
 			if s.Pos.K == css.Percent {
 				pos[i] = s.Pos.V / 100
 			} else if length > 0 {
-				pos[i] = s.Pos.V / length
+				pos[i] = s.Pos.Resolve(length, 0) / length
 			}
 			known[i] = true
 		}

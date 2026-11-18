@@ -176,7 +176,7 @@ func relativeOffsets(f *Fragment, cbW, cbH float64, cbHKnown bool) {
 			}
 			e := resolveEdges(st, cbW)
 			w, h = c.W-e.bpHorizontal(), c.H-e.bpVertical()
-			known = st.Height.K == css.Length || (st.Height.K == css.Percent && cbHKnown)
+			known = st.Height.K == css.Length || (st.Height.IsPercent() && cbHKnown)
 		}
 		relativeOffsets(c, w, h, known)
 	}
@@ -205,9 +205,9 @@ func relativeOffset(st *css.Style, cbW, cbH float64, cbHKnown bool) (dx, dy floa
 		dx = -st.Right.Resolve(cbW, 0)
 	}
 	switch {
-	case !st.Top.IsAuto() && (st.Top.K != css.Percent || cbHKnown):
+	case !st.Top.IsAuto() && (!st.Top.IsPercent() || cbHKnown):
 		dy = st.Top.Resolve(cbH, 0)
-	case !st.Bottom.IsAuto() && (st.Bottom.K != css.Percent || cbHKnown):
+	case !st.Bottom.IsAuto() && (!st.Bottom.IsPercent() || cbHKnown):
 		dy = -st.Bottom.Resolve(cbH, 0)
 	}
 	return dx, dy

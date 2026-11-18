@@ -300,6 +300,8 @@ func (s *Style) LineHeightPt(normal float64) float64 {
 		return s.LineHeight.V
 	case Percent:
 		return s.LineHeight.V / 100 * s.FontSize
+	case Calc:
+		return s.LineHeight.X.Eval(s.FontSize)
 	}
 	return normal
 }
