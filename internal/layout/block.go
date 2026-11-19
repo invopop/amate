@@ -69,6 +69,10 @@ type pager struct {
 	topEdge   float64
 	edges     []*edgeEntry
 	splitEdge float64
+	// cloneEdge sums the top edges of the open boxes that clone their
+	// decorations (box-decoration-break: clone), which repeat at every
+	// break, in columns too; splitEdge counts them as well.
+	cloneEdge float64
 }
 
 // edgeEntry is an open box's top edge and whether a forced break has
@@ -92,7 +96,7 @@ func (p *pager) markSplit() {
 // below a top page float's space and the split boxes' repeated edges.
 func (p *pager) pageStart(b float64) float64 {
 	if p.seq == nil {
-		return b + p.topReserve(b)
+		return b + p.topReserve(b) + p.cloneEdge
 	}
 	return b + p.topReserve(b) + p.splitEdge
 }
@@ -407,11 +411,21 @@ func (d *Doc) layoutBlockBox(b *Box, x, y, cbW, cbH float64, cbHKnown bool, fl *
 			ent := &edgeEntry{top: te}
 			pg.topEdge += te
 			pg.edges = append(pg.edges, ent)
+			clone := b.Style.DecorationClone
+			if clone {
+				// Repeated at every break, as if split already.
+				ent.split = true
+				pg.splitEdge += te
+				pg.cloneEdge += te
+			}
 			defer func() {
 				pg.edges = pg.edges[:len(pg.edges)-1]
 				pg.topEdge -= te
 				if ent.split {
 					pg.splitEdge -= te
+				}
+				if clone {
+					pg.cloneEdge -= te
 				}
 			}()
 		}

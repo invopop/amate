@@ -344,3 +344,30 @@ func TestMulticolIntrinsic(t *testing.T) {
 		}
 	}
 }
+
+// TestCloneEdgeRepeats checks that a box cloning its decorations
+// repeats its top padding and border at a natural page break: the first
+// line on the next page starts below them, where a sliced box's starts
+// at the page top.
+func TestCloneEdgeRepeats(t *testing.T) {
+	for _, tc := range []struct {
+		deco string
+		want float64
+	}{
+		{"clone", 4 + 10},
+		{"slice", 0},
+	} {
+		r := layoutHTML(t, `<style>@page{size:200pt 100pt;margin:0} body{margin:0;font:10pt/20pt "Liberation Sans"}
+div{border-top:4pt solid;padding-top:10pt;box-decoration-break:`+tc.deco+`}</style><div>`+strings.Repeat("x<br>", 8)+`x</div>`)
+		var first *Fragment
+		findFrag(r, func(f *Fragment) bool {
+			if f.IsLine && first == nil && f.Y >= r.Pages[1].OffsetY-0.01 {
+				first = f
+			}
+			return false
+		})
+		if first == nil || !near(first.Y-r.Pages[1].OffsetY, tc.want) {
+			t.Errorf("%s: first line of page 2 at %+v, want %.1f below its top", tc.deco, first, tc.want)
+		}
+	}
+}
