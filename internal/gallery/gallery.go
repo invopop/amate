@@ -157,7 +157,13 @@ func renderFile(ctx context.Context, path, base string, fetch amate.Fetcher) ([]
 	}
 	ctx, cancel := context.WithTimeout(ctx, renderTime)
 	defer cancel()
-	return amate.Render(ctx, src, amate.Options{Base: base, Fetch: fetch, Scripting: true})
+	o := amate.Options{Base: base, Fetch: fetch, Scripting: true}
+	if strings.Contains(filepath.Base(path), "-print") {
+		// Print reftests run on 5in by 3in pages with half-inch margins
+		// (web-platform-tests, print reftests).
+		o.UserAgentCSS = "@page { size: 5in 3in; margin: 0.5in }"
+	}
+	return amate.Render(ctx, src, o)
 }
 
 var (

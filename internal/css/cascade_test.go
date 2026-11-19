@@ -195,3 +195,29 @@ func TestShorthands(t *testing.T) {
 		t.Errorf("inherited font-size = %v", ss.FontSize)
 	}
 }
+
+// TestUserAgentPageRules checks that page rules added to the user
+// agent's stylesheet apply, and that the document's override them.
+func TestUserAgentPageRules(t *testing.T) {
+	for _, tc := range []struct {
+		author string
+		want   float64
+	}{
+		{"", 36},
+		{"@page { margin: 10pt }", 10},
+	} {
+		doc, _ := html.Parse(strings.NewReader("<p>x</p>"))
+		var sheets []*Stylesheet
+		if tc.author != "" {
+			sh, _ := Parse([]byte(tc.author), nil)
+			sheets = append(sheets, sh)
+		}
+		r := NewResolver(doc, sheets...)
+		ua, _ := Parse([]byte("@page { size: 5in 3in; margin: 0.5in }"), nil)
+		r.AddUserAgentSheet(ua)
+		ps := r.PageFor(PageSelector{First: true})
+		if ps.Width != 360 || ps.Height != 216 || ps.Margin[Top] != tc.want {
+			t.Errorf("author %q: page %gx%g, margin %g; want 360x216, margin %g", tc.author, ps.Width, ps.Height, ps.Margin[Top], tc.want)
+		}
+	}
+}

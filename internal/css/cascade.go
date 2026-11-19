@@ -112,6 +112,12 @@ func (r *Resolver) NoScript() {
 	r.add(sh, originUA)
 }
 
+// AddUserAgentSheet adds a stylesheet to the user agent's own, after it:
+// defaults the document's style sheets override.
+func (r *Resolver) AddUserAgentSheet(sh *Stylesheet) {
+	r.add(sh, originUA)
+}
+
 // AddSheet appends another author stylesheet (e.g. fetched @import or
 // font CSS). It invalidates nothing: call before resolving styles.
 func (r *Resolver) AddSheet(sh *Stylesheet) {
@@ -132,9 +138,14 @@ func (r *Resolver) add(sh *Stylesheet, o origin) {
 			r.rules = append(r.rules, matchRule{origin: o, sel: s.Sel, spec: s.Spec, order: r.order, pseudo: s.Pseudo, decls: rule.Decls})
 		}
 	}
-	if o == originAuthor {
+	switch o {
+	case originAuthor:
 		r.pages = append(r.pages, sh.Pages...)
 		r.faces = append(r.faces, sh.FontFaces...)
+	case originUA:
+		// The user agent's page rules come before the document's, which
+		// override them.
+		r.pages = append(append([]PageRule(nil), sh.Pages...), r.pages...)
 	}
 }
 

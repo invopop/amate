@@ -100,6 +100,10 @@ type Options struct {
 	PDFProfile  string
 	XMP         []byte
 	Attachments []Attachment
+	// UserAgentCSS is a stylesheet added to the user agent's: defaults
+	// the document's own style sheets override (a page size and margins,
+	// say).
+	UserAgentCSS string
 	// Debug receives a dump of the fragment tree when set.
 	Debug io.Writer
 }
@@ -147,6 +151,11 @@ func Render(ctx context.Context, src []byte, o Options) (out []byte, err error) 
 		res := css.NewResolver(doc, sheets...)
 		if !o.Scripting {
 			res.NoScript()
+		}
+		if o.UserAgentCSS != "" {
+			if sh, err := css.Parse([]byte(o.UserAgentCSS), nil); err == nil {
+				res.AddUserAgentSheet(sh)
+			}
 		}
 		return res
 	}
