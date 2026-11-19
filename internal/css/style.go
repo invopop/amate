@@ -173,10 +173,10 @@ type Style struct {
 	CounterReset     []CounterOp
 	Quotes           []string
 
-	Overflow                 Overflow
+	Overflow Overflow
 	// OverflowX and OverflowY are overflow per axis, what the painter
 	// clips; Overflow is the one that clips most, what layout reads.
-	OverflowX, OverflowY Overflow
+	OverflowX, OverflowY     Overflow
 	Contain                  Contain
 	ObjectFit                ObjectFit
 	Top, Left, Right, Bottom Value

@@ -26,9 +26,9 @@ func box(grey float64, set func(st *css.Style), kids ...*layout.Fragment) *layou
 }
 
 // paintPage paints a page holding root and returns its content stream.
-func paintPage(t *testing.T, root *layout.Fragment, opts pdf.Options) string {
+func paintPage(t *testing.T, root *layout.Fragment) string {
 	t.Helper()
-	doc := pdf.New(opts)
+	doc := pdf.New(pdf.Options{})
 	pt := New(doc)
 	pt.Body(&layout.Page{W: 100, H: 100, Content: []*layout.Fragment{root}}, nil)
 	var buf bytes.Buffer
@@ -65,7 +65,7 @@ func TestPaintOrder(t *testing.T) {
 			box(0.7, pos(css.PositionRelative, -5, true))),
 		box(0.8, nil),
 	)
-	if got, want := fills(paintPage(t, root, pdf.Options{})), "1 5 4 8 3 6 7 2"; got != want {
+	if got, want := fills(paintPage(t, root)), "1 5 4 8 3 6 7 2"; got != want {
 		t.Errorf("fills in order %s, want %s", got, want)
 	}
 }
@@ -78,7 +78,7 @@ func TestPaintOpacity(t *testing.T) {
 	half := box(0.2, func(st *css.Style) { st.Opacity = 0.5 })
 	root := box(0.1, nil, half, inner)
 	inner.Box.Parent = half.Box // its containing block is the root
-	out := paintPage(t, root, pdf.Options{})
+	out := paintPage(t, root)
 	for _, want := range []string{"/Subtype /Form", "/Group << /S /Transparency >>", "/ca 0.5 /CA 0.5"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %s", want)
@@ -99,7 +99,7 @@ func TestPaintClipAxes(t *testing.T) {
 	clipX := box(0.2, func(st *css.Style) {
 		st.Overflow, st.OverflowX, st.OverflowY = css.OverflowClip, css.OverflowClip, css.OverflowVisible
 	}, box(0.3, nil))
-	out := paintPage(t, box(0.1, nil, clipX), pdf.Options{})
+	out := paintPage(t, box(0.1, nil, clipX))
 	if !strings.Contains(out, "0 -1000000 10 2000010 re W n") {
 		t.Errorf("no clip along x alone in:\n%s", out)
 	}
@@ -118,7 +118,7 @@ func TestPaintPiecesTogether(t *testing.T) {
 	rel.Box.Parent = root.Box
 	// The two pieces share a colour, set once when they paint together
 	// (apart, the order would read 1 2 3 2).
-	if got, want := fills(paintPage(t, root, pdf.Options{})), "1 2 3"; got != want {
+	if got, want := fills(paintPage(t, root)), "1 2 3"; got != want {
 		t.Errorf("fills in order %s, want %s", got, want)
 	}
 }
