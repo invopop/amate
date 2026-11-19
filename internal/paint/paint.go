@@ -39,6 +39,12 @@ type Painter struct {
 	// placed records the boxes whose anchor and bookmark are written,
 	// so a box continued over pages registers once, where it starts.
 	placed map[*layout.Box]bool
+	// deferred holds the boxes a stacking context paints in its layers
+	// (stack.go), which the tree-order walk passes over.
+	deferred map[*layout.Fragment]bool
+	pending  map[*layout.Box][]layer
+	// root is the fragment of the root element, the root stacking context.
+	root *layout.Fragment
 }
 
 // SetFonts lets SVG images draw their <text> with the document's fonts.
@@ -82,7 +88,7 @@ type imageKey struct {
 // New creates a painter for a document.
 func New(doc *pdf.Document) *Painter {
 	return &Painter{doc: doc, images: map[imageKey]*pdf.Image{}, svgs: map[*layout.Image]*svg.Image{},
-		tagged: doc.Tagged(), elems: map[*layout.Box]*structEntry{}, placed: map[*layout.Box]bool{}}
+		tagged: doc.Tagged(), elems: map[*layout.Box]*structEntry{}, placed: map[*layout.Box]bool{}, deferred: map[*layout.Fragment]bool{}, pending: map[*layout.Box][]layer{}}
 }
 
 // Render draws every page of the layout result. Pages streamed during
@@ -176,8 +182,10 @@ func (pt *Painter) Body(pg *layout.Page, pinned []*layout.Fragment) *pdf.Page {
 	p.Transform(1, 0, 0, 1, pt.offX, pt.offY)
 	pt.skipPinned = true
 	for _, f := range pg.Content {
+		pt.root = f
 		pt.fragment(f)
 	}
+	pt.root = nil
 	p.Restore()
 	// Page floats pinned to this page: unclipped, so they may hang into
 	// the margin as the reference lets them.
@@ -329,7 +337,7 @@ func (pt *Painter) visible(f *layout.Fragment) bool {
 
 // fragment paints a fragment and its children.
 func (pt *Painter) fragment(f *layout.Fragment) {
-	if f.Pinned && pt.skipPinned {
+	if f.Pinned && pt.skipPinned || pt.deferred[f] {
 		return
 	}
 	if pt.clipToVisible && f.Text == nil && f.SubBottom > f.SubTop && (f.SubBottom < pt.visTop-0.01 || f.SubTop > pt.visBot+0.01) {
@@ -364,6 +372,10 @@ func (pt *Painter) fragment(f *layout.Fragment) {
 				pt.page.Save()
 				pt.applyTransform(f.Box.Style.Transform, f, f.Box.Style.TransformOrigin)
 			}
+			if op := f.Box.Style.Opacity; op < 1 {
+				pt.page.BeginGroup(op)
+				defer pt.page.EndGroup()
+			}
 			pt.decoration(f, true)
 			pt.image(f)
 			pt.decoration(f, false)
@@ -397,21 +409,20 @@ func (pt *Painter) fragment(f *layout.Fragment) {
 		defer pt.page.Restore()
 		pt.applyTransform(f.Box.Style.Transform, f, f.Box.Style.TransformOrigin)
 	}
+	if f.Box != nil && f.Box.Style.Opacity < 1 {
+		pt.page.BeginGroup(f.Box.Style.Opacity)
+		defer pt.page.EndGroup()
+	}
 	if pt.visible(f) {
 		pt.decoration(f, true)
 		pt.decoration(f, false)
 	}
-	clip := false
-	if f.Box != nil && (f.Box.Style.Overflow != css.OverflowVisible || f.Box.Style.Contain&css.ContainPaint != 0) && f.Box.Kind != layout.InlineBox {
-		clip = true
+	clip := clips(f)
+	if clip {
 		pt.page.Save()
-		st := f.Box.Style
-		pt.page.ClipRect(f.X+st.BorderWidth(css.Left), f.Y+st.BorderWidth(css.Top),
-			f.W-st.BorderWidth(css.Left)-st.BorderWidth(css.Right), f.H-st.BorderWidth(css.Top)-st.BorderWidth(css.Bottom))
+		pt.clip(f)
 	}
-	for _, c := range f.Children {
-		pt.fragment(c)
-	}
+	pt.children(f, f == pt.root || stacking(f.Box))
 	if clip {
 		pt.page.Restore()
 	}

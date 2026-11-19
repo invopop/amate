@@ -675,6 +675,22 @@ These came from the reftests under `testdata/examples/wpt`.
   content of its own), `inline-size` its width alone, `layout` and
   `paint` start a formatting context and a containing block for
   absolutely positioned boxes, and `paint` clips to the padding box.
+- **Painting order** (CSS 2 Appendix E, `paint/stack.go`): a stacking
+  context (the root; a positioned box, or a flex or grid item, with a
+  z-index; fixed position; opacity below 1; a transform; `contain:
+  layout` or `paint`) paints its background and borders, its layers
+  with a negative z-index, its in-flow content in tree order, its
+  positioned boxes with z-index auto or 0 in tree order, then the
+  positive layers. A layer belongs to the nearest stacking context in
+  the box tree, not the fragment tree, so an absolutely positioned box
+  placed by a containing block outside a translucent parent still paints
+  in that parent's group; it keeps the overflow clips between it and its
+  context. Floats and block backgrounds are not yet separated from
+  inline content.
+- **Opacity** paints the box and everything in its stacking context as
+  one transparency group (`pdf/group.go`), a form XObject drawn with the
+  opacity. A tagged document scales each drawing's alpha instead, since
+  its marked content must stay in the page's content stream.
 
 ## Text
 

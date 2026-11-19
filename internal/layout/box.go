@@ -759,6 +759,7 @@ func anonymousStyle(parent *css.Style) *css.Style {
 	st.StringSet = nil
 	st.CounterReset, st.CounterIncrement = nil, nil
 	st.Transform = nil
+	st.Opacity, st.ZIndex, st.ZIndexSet = 1, 0, false
 	st.Overflow = css.OverflowVisible
 	st.Contain = 0
 	st.FlexGrow, st.FlexShrink, st.FlexBasis = 0, 1, css.Value{K: css.Auto}

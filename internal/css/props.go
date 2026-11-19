@@ -400,8 +400,11 @@ func (c *ctx) applyEffects(st *Style, name string, v []Token, t Token, word stri
 			st.Opacity = clamp01(t.Num / 100)
 		}
 	case "z-index":
-		if t.Type == TokNumber {
-			st.ZIndex = int(t.Num)
+		switch {
+		case t.Type == TokNumber:
+			st.ZIndex, st.ZIndexSet = int(t.Num), true
+		case t.Is("auto"):
+			st.ZIndex, st.ZIndexSet = 0, false
 		}
 	default:
 		return false
@@ -2100,6 +2103,10 @@ func copyProp(dst, src *Style, name string) {
 		src = initial()
 	}
 	switch name {
+	case "z-index":
+		dst.ZIndex, dst.ZIndexSet = src.ZIndex, src.ZIndexSet
+	case "opacity":
+		dst.Opacity = src.Opacity
 	case "bookmark-level":
 		dst.BookmarkLevel = src.BookmarkLevel
 	case "bookmark-label":

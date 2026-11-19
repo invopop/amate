@@ -336,10 +336,13 @@ func (d *Document) Finish() error {
 			}
 			res.WriteString(">> ")
 		}
-		if len(p.xobjs) > 0 {
+		if len(p.xobjs) > 0 || len(p.forms) > 0 {
 			res.WriteString("/XObject << ")
 			for _, name := range sortedKeys(p.xobjs) {
 				fmt.Fprintf(&res, "/%s %d 0 R ", name, p.xobjs[name].obj)
+			}
+			for _, name := range sortedKeys(p.forms) {
+				fmt.Fprintf(&res, "/%s %d 0 R ", name, p.forms[name].obj)
 			}
 			res.WriteString(">> ")
 		}
@@ -358,6 +361,7 @@ func (d *Document) Finish() error {
 			res.WriteString(">> ")
 		}
 		res.WriteString(">>")
+		p.writeForms(res.String())
 		var annots string
 		if len(p.annots) > 0 {
 			var refs []string

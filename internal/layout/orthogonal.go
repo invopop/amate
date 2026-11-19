@@ -135,6 +135,7 @@ func (d *Doc) layoutOrthogonal(b *Box, x, y, cbW, cbH float64, cbHKnown bool, P 
 	inner.MaxWidth, inner.MaxHeight = css.Value{K: css.Auto}, css.Value{K: css.Auto}
 	inner.Position, inner.Float = css.PositionStatic, css.FloatNone
 	inner.Transform = nil
+	inner.Opacity, inner.ZIndexSet = 1, false
 	inner.Contain = 0
 	kind := b.Kind
 	if kind != FlexBox && kind != GridBox && kind != TableBox {

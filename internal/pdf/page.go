@@ -44,6 +44,11 @@ type Page struct {
 	lineWidth    float64
 	alpha        float64
 	savedAlpha   []float64 // alpha at each open Save, restored by Restore
+	// Group opacity (group.go): the groups being collected, the forms
+	// they became, and in a tagged document the opacity scaling alpha.
+	groups  []group
+	forms   map[string]form
+	opacity float64
 }
 
 // PlacedGlyph is one glyph at an absolute baseline position.
@@ -98,6 +103,7 @@ func (p *Page) setStroke(c Color) {
 }
 
 func (p *Page) setAlpha(a float64) {
+	a *= p.mult()
 	if a <= 0 {
 		a = 0
 	}
@@ -363,6 +369,14 @@ func (p *Page) Image(im *Image, x, y, w, h float64) {
 	}
 	name := fmt.Sprintf("Im%d", im.index)
 	p.xobjs[name] = im
+	if m := p.mult(); m < 1 {
+		// Inside a tagged document's group: the image takes its opacity.
+		p.Save()
+		p.setAlpha(1)
+		fmt.Fprintf(&p.buf, "%s 0 0 %s %s %s cm /%s Do\n", num(w), num(-h), num(x), num(y+h), name)
+		p.Restore()
+		return
+	}
 	fmt.Fprintf(&p.buf, "q %s 0 0 %s %s %s cm /%s Do Q\n", num(w), num(-h), num(x), num(y+h), name)
 }
 

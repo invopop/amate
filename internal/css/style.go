@@ -181,6 +181,7 @@ type Style struct {
 	TransformOrigin          [2]Value
 	Opacity                  float64
 	ZIndex                   int
+	ZIndexSet                bool // z-index is a number, not auto
 
 	Custom map[string]string
 }
