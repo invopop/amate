@@ -1789,6 +1789,31 @@ func columnsFor(st *css.Style, cw float64) (n int, colW, gap float64) {
 	return n, colW, gap
 }
 
+// multicolIntrinsic is the content width a multi-column container needs
+// from the widths its content needs (CSS Multi-column §3.4): its columns
+// side by side, each as wide as the content's min-content (no wider
+// than column-width) or max-content (no narrower), with the gaps.
+func multicolIntrinsic(st *css.Style, cmin, cmax float64) (float64, float64) {
+	n := max(st.ColumnCount, 1)
+	gap := st.FontSize
+	if !st.ColumnGap.IsAuto() && !st.ColumnGap.IsPercent() {
+		gap = st.ColumnGap.Resolve(0, st.FontSize)
+	} else if st.ColumnGap.IsPercent() {
+		gap = 0
+	}
+	colMin, colMax := cmin, cmax
+	if st.ColumnWidth.K == css.Length && st.ColumnWidth.V > 0 {
+		colMin = minf(colMin, st.ColumnWidth.V)
+		colMax = maxf(colMax, st.ColumnWidth.V)
+	}
+	gaps := float64(n-1) * gap
+	if st.ColumnCount <= 1 {
+		// Column-width alone: one column at least, as many as fit.
+		return colMin, colMax
+	}
+	return float64(n)*colMin + gaps, float64(n)*colMax + gaps
+}
+
 // layoutMulticol lays out a multi-column container. Its children flow in
 // column-wide segments; a child with column-span: all sits between
 // segments at full width.

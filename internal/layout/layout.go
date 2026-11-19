@@ -515,6 +515,14 @@ func (d *Doc) intrinsic(b *Box) (minW, maxW float64) {
 	default:
 		cmin, cmax = d.blockIntrinsic(b)
 	}
+	if isMulticol(b) {
+		var smin, smax float64
+		if hasSpanner(b) {
+			cmin, cmax, smin, smax = d.columnContentIntrinsic(b)
+		}
+		cmin, cmax = multicolIntrinsic(st, cmin, cmax)
+		cmin, cmax = maxf(cmin, smin), maxf(cmax, smax)
+	}
 	if st.Contain&(css.ContainSize|css.ContainInlineSize) != 0 && b.Kind != TextBox && b.Kind != InlineBox {
 		// Size containment: as wide as an empty box.
 		cmin, cmax = 0, 0
@@ -569,6 +577,48 @@ func (d *Doc) blockIntrinsic(b *Box) (float64, float64) {
 		mx = maxf(mx, cmax+m)
 	}
 	return mn, mx
+}
+
+// hasSpanner reports whether a block holds a box spanning the columns of
+// the multi-column container it is in.
+func hasSpanner(b *Box) bool {
+	for _, c := range b.Children {
+		if c.Kind == BlockBox && c.Style != nil && (c.Style.ColumnSpan || !isMulticol(c) && hasSpanner(c)) {
+			return true
+		}
+	}
+	return false
+}
+
+// columnContentIntrinsic splits the widths the content of a multi-column
+// container needs between what flows in its columns and the boxes that
+// span them, which are as wide as the container rather than a column.
+func (d *Doc) columnContentIntrinsic(b *Box) (cmin, cmax, smin, smax float64) {
+	if hasInlineChildren(b) {
+		cmin, cmax = d.inlineContentIntrinsic(b)
+		return cmin, cmax, 0, 0
+	}
+	for _, c := range b.Children {
+		ce := resolveEdges(c.Style, 0)
+		m := ce.margin[css.Left] + ce.margin[css.Right]
+		if c.Style.Margin[css.Left].IsAuto() || c.Style.Margin[css.Right].IsAuto() {
+			m = 0
+		}
+		switch {
+		case c.Kind == BlockBox && c.Style.ColumnSpan:
+			mn, mx := d.intrinsic(c)
+			smin, smax = maxf(smin, mn+m), maxf(smax, mx+m)
+		case c.Kind == BlockBox && !isMulticol(c) && hasSpanner(c):
+			mn, mx, sn, sx := d.columnContentIntrinsic(c)
+			bp := ce.bpHorizontal() + m
+			cmin, cmax = maxf(cmin, mn+bp), maxf(cmax, mx+bp)
+			smin, smax = maxf(smin, sn), maxf(smax, sx)
+		default:
+			mn, mx := d.intrinsic(c)
+			cmin, cmax = maxf(cmin, mn+m), maxf(cmax, mx+m)
+		}
+	}
+	return cmin, cmax, smin, smax
 }
 
 func hasInlineChildren(b *Box) bool {

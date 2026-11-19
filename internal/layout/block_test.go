@@ -325,3 +325,22 @@ func TestSpansColumns(t *testing.T) {
 		}
 	}
 }
+
+// TestMulticolIntrinsic checks the width a shrink-to-fit multi-column
+// box takes: its columns side by side with the gaps, each as wide as
+// its content, while a spanning box counts once, at the full width.
+func TestMulticolIntrinsic(t *testing.T) {
+	for _, tc := range []struct {
+		content string
+		want    float64
+	}{
+		{`<div style="width:30pt;height:10pt"></div>`, 3*30 + 2*6},
+		{`<div style="width:30pt;height:10pt"></div><div style="column-span:all;width:200pt"></div>`, 200},
+		{`<div><div style="column-span:all;width:50pt"></div></div><div style="width:30pt"></div>`, 3*30 + 2*6},
+	} {
+		r := layoutHTML(t, `<style>body{margin:0}</style><div id="m" style="width:fit-content;columns:3;column-gap:6pt">`+tc.content+`</div>`)
+		if f := byID(t, r, "m"); !near(f.W, tc.want) {
+			t.Errorf("%s: width %.2f, want %.2f", tc.content, f.W, tc.want)
+		}
+	}
+}

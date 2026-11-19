@@ -435,6 +435,7 @@ type lineBuilder struct {
 	frags          []*Fragment
 	curY           float64
 	lastBaseline   float64
+	footnotes      bool    // a line placed footnotes, which keepLines leaves be
 	ln             *line   // the line being filled
 	open           []*item // inline boxes carried across lines
 	forceLine      bool    // the next flush emits a line even without content
@@ -474,6 +475,7 @@ func (d *Doc) layoutInline(b *Box, x, y, width, cbH float64, cbHKnown bool, fl *
 		}
 	}
 	lb.flushLine(true)
+	lb.keepLines()
 	total := lb.curY - y
 	if len(lb.frags) == 0 {
 		total = 0
@@ -602,6 +604,7 @@ func (lb *lineBuilder) flushLine(last bool) {
 		ny := pg.fit(frag.Y, fitH)
 		if fns := lineFootnotes(ln); len(fns) > 0 {
 			ny = d.placeFootnotes(pg, ny, frag.H, fns)
+			lb.footnotes = true
 		}
 		if ny != frag.Y {
 			shiftFragment(frag, 0, ny-frag.Y)
@@ -1548,4 +1551,72 @@ func (d *Doc) leaderFragment(it *item, w float64) *TextFrag {
 		tf.Runes = append(tf.Runes, it.runes...)
 	}
 	return tf
+}
+
+// keepLines moves the page and column breaks between a block's lines so
+// that at least orphans lines stay before each break and widows lines
+// go after it (CSS Fragmentation §4.4): a break leaving too few lines
+// after it comes that many lines earlier, as long as enough stay before
+// it; one leaving too few before it, at the block's first line, takes
+// the whole block to the next page unless it starts a page already or
+// avoids a break before it, which comes first (CSS Fragmentation §4.4),
+// or is the anonymous part of a paragraph a block inside it split. The
+// lines from the moved break on are placed again, one below the other.
+func (lb *lineBuilder) keepLines() {
+	pg, ls := lb.pg, lb.frags
+	n := len(ls)
+	if pg == nil || pg.seq == nil && pg.cols == nil || n < 2 || lb.footnotes {
+		return
+	}
+	orphans, widows := max(lb.st.Orphans, 1), max(lb.st.Widows, 1)
+	if orphans == 1 && widows == 1 {
+		return
+	}
+	for _, l := range ls {
+		if l.H > pg.usable(l.Y)+0.01 {
+			return
+		}
+	}
+	page := func(i int) int { return pg.pageOf(ls[i].Y) }
+	gaps := make([]float64, n)
+	for i := 1; i < n; i++ {
+		if page(i) == page(i-1) {
+			gaps[i] = maxf(ls[i].Y-(ls[i-1].Y+ls[i-1].H), 0)
+		}
+	}
+	start := 0
+	for k := 1; k < n; k++ {
+		if page(k) == page(k-1) {
+			continue
+		}
+		e := k + 1
+		for e < n && page(e) == page(k) {
+			e++
+		}
+		nk := k
+		if e-k < widows {
+			nk = k - (widows - (e - k))
+		}
+		if nk-start < orphans {
+			nk = k
+			if start == 0 && ls[0].Y > pg.flowTop(ls[0].Y)+0.01 && k < orphans && lb.st.BreakBefore != css.BreakAvoid && !lb.b.Anonymous {
+				nk = 0
+			}
+		}
+		if nk >= k || nk < start {
+			start = k
+			continue
+		}
+		y := pg.pageStart(pg.bottom(ls[nk].Y))
+		for i := nk; i < n; i++ {
+			if i > nk {
+				y = pg.fit(ls[i-1].Y+ls[i-1].H+gaps[i], ls[i].H)
+			}
+			shiftFragment(ls[i], 0, y-ls[i].Y)
+		}
+		start, k = nk, nk
+	}
+	last := ls[n-1]
+	lb.curY = last.Y + last.H
+	lb.lastBaseline = last.Y + last.Baseline
 }

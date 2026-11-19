@@ -687,6 +687,18 @@ These came from the reftests under `testdata/examples/wpt`.
   in that parent's group; it keeps the overflow clips between it and its
   context. Floats and block backgrounds are not yet separated from
   inline content.
+- **Widows and orphans** (CSS Fragmentation §4.4, `keepLines`): once
+  a block's lines are placed, a page or column break leaving fewer than
+  `widows` lines after it comes earlier, as long as `orphans` lines stay
+  before it, and one leaving fewer than `orphans` before it at the
+  block's first line takes the block to the next page, unless the block
+  starts its page, avoids a break before it (which comes first) or is
+  the anonymous rest of a paragraph a block inside it split. The lines
+  from the moved break on are placed again.
+- **Multi-column intrinsic width** (`multicolIntrinsic`): a
+  shrink-to-fit multi-column box is its columns side by side with the
+  gaps, each as wide as its content; boxes that span the columns count
+  once, at the full width.
 - **Static position** (CSS 2.1 §10.3.7, §10.6.4, `layout/static.go`):
   an absolutely positioned box with both insets of an axis auto goes
   where it would have been in flow, read off the final fragments of the

@@ -244,3 +244,39 @@ func TestBidiAmount(t *testing.T) {
 		t.Errorf("fragments %v, want Sum, then 1,534.72, then ر.س from left to right", x)
 	}
 }
+
+// TestWidowsOrphans checks the lines a page break leaves on each side,
+// with 15 lines to a page: a paragraph of 16 lines keeps two on the next
+// page (widows: 2), and one whose first line is the page's last goes to
+// the next page whole (orphans: 2), unless the paragraph allows one line.
+func TestWidowsOrphans(t *testing.T) {
+	text := func(n int) string { return strings.Repeat("x<br>", n-1) + "x" }
+	for _, tc := range []struct {
+		name, before, css string
+		n                 int
+		want              string
+	}{
+		{"widows", "", "", 16, "[14 2]"},
+		{"widows 1", "", "widows:1", 16, "[15 1]"},
+		{"orphans", text(14), "", 3, "[0 3]"},
+		{"orphans 1", text(14), "orphans:1", 3, "[1 2]"},
+	} {
+		r := layoutHTML(t, `<style>@page{size:200pt 300pt;margin:0} body{margin:0;font:10pt/20pt "Liberation Sans"} p{margin:0}</style>`+
+			`<p>`+tc.before+`</p><p id="p" style="`+tc.css+`">`+text(tc.n)+`</p>`)
+		counts := make([]int, len(r.Pages))
+		findFrag(r, func(f *Fragment) bool {
+			if f.IsLine && f.Box != nil && f.Box.Node != nil && attr(f.Box.Node, "id") == "p" {
+				for i := len(r.Pages) - 1; i >= 0; i-- {
+					if f.Y >= r.Pages[i].OffsetY-0.01 {
+						counts[i]++
+						break
+					}
+				}
+			}
+			return false
+		})
+		if got := fmt.Sprint(counts); got != tc.want {
+			t.Errorf("%s: lines per page %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
