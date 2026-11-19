@@ -593,7 +593,7 @@ func (d *Doc) usedWidth(b *Box, e *edges, cbW float64, o layoutOpts) float64 {
 
 func isBFCRoot(b *Box, o layoutOpts) bool {
 	st := b.Style
-	return b.Kind != BlockBox || st.Overflow != css.OverflowVisible || st.Float != css.FloatNone ||
+	return b.Kind != BlockBox || st.Overflow != css.OverflowVisible || st.Contain&(css.ContainLayout|css.ContainPaint) != 0 || st.Float != css.FloatNone ||
 		st.Display == css.DisplayInlineBlock || o.shrink || st.Position == css.PositionRunning || st.ColumnSpan
 }
 
@@ -601,7 +601,8 @@ func isBFCRoot(b *Box, o layoutOpts) bool {
 // containers fragment like the reference's: their items' lines and rows move to
 // the next page individually unless break-inside: avoid says otherwise.
 func needsAtomic(b *Box) bool {
-	if b.Style.BreakInside == css.BreakAvoid {
+	// Size containment makes a box monolithic (CSS Containment 2 §3.1).
+	if b.Style.BreakInside == css.BreakAvoid || b.Style.Contain&css.ContainSize != 0 {
 		return true
 	}
 	return b.Kind == ReplacedBox
@@ -684,8 +685,12 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 	cfl := bl.cfl
 	// Floats placed by a layout pass that is thrown away must go too.
 	startMark := cfl.save()
+	// A box that would show on a page holding none of its content: one
+	// with a top edge, a background or side borders.
+	shows := bl.hasTopBP || st.Background.A > 0 || st.BackgroundImage != "" || st.BackgroundGradient != nil ||
+		e.border[css.Left] > 0 || e.border[css.Right] > 0
 	var snap layoutSnap
-	if pg != nil && bl.hasTopBP {
+	if pg != nil && shows {
 		// Taken in case the box has to start again on the next page.
 		snap = d.snapshot(pg)
 	}
@@ -715,8 +720,9 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 	by, fh := bl.by, bl.fh
 	contentY := by + e.border[css.Top] + e.padding[css.Top]
 	// A box whose first content moved to the next page starts there too
-	// (the reference keeps the top edge, padding and border with the content).
-	if pg != nil && !o.noTopMargin && bl.hasTopBP && len(frag.Children) > 0 {
+	// (the reference keeps the top edge, padding and border with the
+	// content, and a box without one leaves nothing of itself behind).
+	if pg != nil && !o.noTopMargin && shows && len(frag.Children) > 0 {
 		if first := d.firstContent(frag); first >= 0 && pg.pageOf(first) == pg.pageOf(by)+1 {
 			ny := pg.nextTop(by)
 			if math.Abs(first-d.forcedTo) < 0.01 {
@@ -739,6 +745,10 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 		}
 	}
 	h := bl.contentBottom - contentY
+	if st.Contain&css.ContainSize != 0 {
+		// Size containment: as tall as an empty box.
+		h = 0
+	}
 	if fh >= 0 {
 		h = fh
 	}
@@ -747,7 +757,7 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 		// a running element's: the reference lets them overflow the page
 		// margin box (a logo float hanging below the footer's last line
 		// leaves the footer where it was).
-		if fh < 0 && st.Position != css.PositionRunning {
+		if fh < 0 && st.Position != css.PositionRunning && st.Contain&css.ContainSize == 0 {
 			h = maxf(h, cfl.bottom()-contentY)
 		}
 		frag.Children = append(frag.Children, cfl.frags...)
@@ -811,7 +821,8 @@ func (bl *blockLayout) layoutBlockChildren() {
 		bl.frag.Children = append(bl.frag.Children, cf)
 		if pg != nil && pg.cols == nil {
 			// Page flow only: column strips have their own coordinates.
-			d.boxMax = maxf(d.boxMax, cf.Y)
+			// A box reaching onto a page holds it as one starting there.
+			d.boxMax = maxf(d.boxMax, maxf(cf.Y, cf.Y+cf.H-0.05))
 		}
 		if fr != nil {
 			if !framed(c) {
@@ -834,7 +845,7 @@ func (bl *blockLayout) layoutBlockChildren() {
 			bl.resolved = true
 		}
 		curY = cf.Y + cf.H
-		if c.Style.BreakAfter == css.BreakPage && pg != nil {
+		if pg != nil && forcedBreak(breakAfterOf(c), pg) {
 			curY += childP.value()
 			if ny := pg.nextTop(curY); ny > curY+0.01 {
 				// The open ancestors' top edges repeat on the new page
@@ -947,6 +958,12 @@ func (bl *blockLayout) layoutChild(i int, c *Box, curY float64, childP *margins)
 		if ah > pg.usable(cf.Y) {
 			ah = pg.usable(cf.Y)
 		}
+		top := pg.top(cf.Y)
+		if ah >= pg.usable(cf.Y)-0.01 && d.contentMax <= top+0.01 && d.boxMax < top-0.01 {
+			// Taller than a page that holds nothing yet but the open
+			// boxes' top edges: the next one would not hold it either.
+			ah = 0
+		}
 		if ny := pg.fit(cf.Y, ah); ny != cf.Y {
 			cfl.restore(mark)
 			*childP = saved
@@ -992,7 +1009,10 @@ func firstContentY(f *Fragment) float64 {
 	best := -1.0
 	var walk func(fr *Fragment)
 	walk = func(fr *Fragment) {
-		if fr.IsLine || fr.Text != nil || fr.Image != nil {
+		// A size-contained box is monolithic content of its own, empty
+		// or not.
+		sized := fr.Box != nil && fr.Box.Style != nil && fr.Box.Style.Contain&css.ContainSize != 0 && fr.H > 0
+		if fr.IsLine || fr.Text != nil || fr.Image != nil || sized {
 			if best < 0 || fr.Y < best {
 				best = fr.Y
 			}
@@ -1051,6 +1071,9 @@ func (d *Doc) replacedSize(b *Box, cbW float64, cbHKnown bool, cbH float64) (flo
 			// image-resolution: the natural size is 96dpi; a higher
 			// resolution shrinks the image accordingly.
 			iw, ih = iw*96/dpi, ih*96/dpi
+		}
+		if d.turned {
+			iw, ih = ih, iw
 		}
 	}
 	cw := -1.0
@@ -1526,14 +1549,66 @@ func alpha(v int, base rune) string {
 	return string(out)
 }
 
+// forcedBreak reports whether a break-before or break-after value forces
+// a break where pg lays out: a column break only inside columns.
+func forcedBreak(b css.Break, pg *pager) bool {
+	switch b {
+	case css.BreakPage, css.BreakLeft, css.BreakRight, css.BreakAlways:
+		return true
+	case css.BreakColumn:
+		return pg.cols != nil
+	}
+	return false
+}
+
+// breakBeforeOf is the break-before value between b and the content
+// before it: a flex or grid container takes its first item's when it
+// sets none itself (CSS Fragmentation §3.1, propagation of breaks).
+func breakBeforeOf(b *Box) css.Break {
+	if brk := b.Style.BreakBefore; brk != css.BreakAuto || (b.Kind != FlexBox && b.Kind != GridBox) {
+		return brk
+	}
+	if c := firstItem(b, false); c != nil {
+		return breakBeforeOf(c)
+	}
+	return css.BreakAuto
+}
+
+// breakAfterOf is breakBeforeOf for break-after and the last item.
+func breakAfterOf(b *Box) css.Break {
+	if brk := b.Style.BreakAfter; brk != css.BreakAuto || (b.Kind != FlexBox && b.Kind != GridBox) {
+		return brk
+	}
+	if c := firstItem(b, true); c != nil {
+		return breakAfterOf(c)
+	}
+	return css.BreakAuto
+}
+
+// firstItem is the first (or last) in-flow item of a flex or grid
+// container.
+func firstItem(b *Box, last bool) *Box {
+	n := len(b.Children)
+	for i := range b.Children {
+		c := b.Children[i]
+		if last {
+			c = b.Children[n-1-i]
+		}
+		if c.Style != nil && c.Style.Position != css.PositionAbsolute && c.Style.Position != css.PositionFixed && (c.Kind != TextBox || strings.TrimSpace(string(c.Text)) != "") {
+			return c
+		}
+	}
+	return nil
+}
+
 // pageBreakBefore applies the forced breaks a box asks for before it: a
 // page break, a break to the next left or right page (leaving a blank
 // page when needed), a change of named page or the start of a page group.
 // It returns the new position and whether a break happened.
 func (d *Doc) pageBreakBefore(c *Box, pg *pager, y float64) (float64, bool) {
 	st := c.Style
-	brk := st.BreakBefore
-	forced := brk == css.BreakPage || brk == css.BreakLeft || brk == css.BreakRight
+	brk := breakBeforeOf(c)
+	forced := forcedBreak(brk, pg)
 	newName := false
 	if pg.seq != nil {
 		// page is inherited, so an empty name is the default page: leaving

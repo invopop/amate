@@ -308,6 +308,24 @@ func (c *ctx) applyEffects(st *Style, name string, v []Token, t Token, word stri
 		}
 	case "visibility":
 		st.Visibility = word != "hidden" && word != "collapse"
+	case "contain":
+		st.Contain = 0
+		for _, tk := range v {
+			switch strings.ToLower(tk.Text) {
+			case "strict":
+				st.Contain |= ContainSize | ContainLayout | ContainPaint
+			case "content":
+				st.Contain |= ContainLayout | ContainPaint
+			case "size":
+				st.Contain |= ContainSize
+			case "inline-size":
+				st.Contain |= ContainInlineSize
+			case "layout":
+				st.Contain |= ContainLayout
+			case "paint":
+				st.Contain |= ContainPaint
+			}
+		}
 	case "overflow", "overflow-x", "overflow-y":
 		switch word {
 		case "hidden":
@@ -997,6 +1015,18 @@ func (c *ctx) applyWrap(st *Style, name string, _ []Token, _ Token, word string)
 	case "writing-mode":
 		if wm, ok := writingModeWord(word); ok {
 			st.WritingMode = wm
+			if strings.HasPrefix(strings.ToLower(word), "sideways") {
+				st.TextOrientation = OrientSideways
+			}
+		}
+	case "text-orientation":
+		switch word {
+		case "mixed":
+			st.TextOrientation = OrientMixed
+		case "upright":
+			st.TextOrientation = OrientUpright
+		case "sideways", "sideways-right":
+			st.TextOrientation = OrientSideways
 		}
 	case "direction":
 		if word == "rtl" {
@@ -1345,10 +1375,12 @@ func (c *ctx) applyPage(st *Style, name string, v []Token, t Token, word string)
 	case "break-before", "page-break-before", "break-after", "page-break-after":
 		b := BreakAuto
 		switch word {
-		case "avoid", "avoid-page":
+		case "avoid", "avoid-page", "avoid-column":
 			b = BreakAvoid
 		case "page", "always":
 			b = BreakPage
+		case "column":
+			b = BreakColumn
 		case "left", "verso":
 			b = BreakLeft
 		case "right", "recto":
@@ -2056,7 +2088,7 @@ func isInherited(name string) bool {
 		return true
 	case "color", "font-family", "font-size", "font-weight", "font-style", "font", "line-height",
 		"text-align", "text-transform", "white-space", "word-break", "overflow-wrap", "word-wrap",
-		"text-wrap", "text-indent", "letter-spacing", "word-spacing", "direction", "writing-mode", "visibility",
+		"text-wrap", "text-indent", "letter-spacing", "word-spacing", "direction", "writing-mode", "text-orientation", "visibility",
 		"border-collapse", "border-spacing", "caption-side", "list-style", "list-style-type",
 		"orphans", "widows", "quotes":
 		return true
@@ -2110,6 +2142,8 @@ func copyProp(dst, src *Style, name string) {
 		dst.Direction = src.Direction
 	case "writing-mode":
 		dst.WritingMode = src.WritingMode
+	case "text-orientation":
+		dst.TextOrientation = src.TextOrientation
 	case "width":
 		dst.Width = src.Width
 	case "height":
@@ -2128,6 +2162,8 @@ func copyProp(dst, src *Style, name string) {
 		dst.TextOverflow = src.TextOverflow
 	case "overflow":
 		dst.Overflow = src.Overflow
+	case "contain":
+		dst.Contain = src.Contain
 	case "float":
 		dst.Float = src.Float
 	case "position":

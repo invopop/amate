@@ -400,6 +400,16 @@ const (
 	WritingVerticalLR                    // vertical-lr: stacked left to right
 )
 
+// TextOrientation values: how characters of vertical text are set.
+type TextOrientation uint8
+
+// TextOrientation values.
+const (
+	OrientMixed    TextOrientation = iota // CJK upright, the rest turned
+	OrientUpright                         // every character upright
+	OrientSideways                        // every character turned
+)
+
 // UnicodeBidi values.
 type UnicodeBidi uint8
 
@@ -476,6 +486,18 @@ const (
 	BreakLeft
 	BreakRight
 	BreakAlways
+	BreakColumn // breaks only inside a multi-column box
+)
+
+// Contain is the set of containments a box applies (CSS Containment 2).
+type Contain uint8
+
+// Containment types.
+const (
+	ContainSize       Contain = 1 << iota // sized as if empty, monolithic
+	ContainInlineSize                     // width sized as if empty
+	ContainLayout                         // own formatting context and containing block
+	ContainPaint                          // clipped to its padding box
 )
 
 // Overflow values.

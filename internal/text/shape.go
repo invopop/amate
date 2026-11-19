@@ -57,6 +57,10 @@ type Item struct {
 	Bidi []BidiSpan
 	// Features are the OpenType feature settings to shape with.
 	Features []css.FontFeature
+	// Vertical marks text of a vertical flow, whose characters set
+	// upright (Upright, with Orientation) take a full em along the line.
+	Vertical    bool
+	Orientation css.TextOrientation
 	// Breaks, when set, lists the break opportunities inside Text (rune
 	// positions after which a line may break, ascending, excluding 0 and
 	// the end) the caller already found, so shaping need not find them
@@ -142,6 +146,8 @@ type shapeKey struct {
 	style                                css.FontStyle
 	size                                 float64
 	rtl, override                        bool
+	vertical                             bool
+	orientation                          css.TextOrientation
 }
 
 // shapedGeneration is the size of one memo generation: enough for the
@@ -154,7 +160,8 @@ func (f *Fonts) shapeKey(it Item) (shapeKey, bool) {
 		return shapeKey{}, false
 	}
 	k := shapeKey{text: string(it.Text), families: familyKey(it.Families), lang: it.Lang,
-		weight: it.Weight, style: it.Style, size: it.Size, rtl: it.RTL, override: it.Override}
+		weight: it.Weight, style: it.Style, size: it.Size, rtl: it.RTL, override: it.Override,
+		vertical: it.Vertical, orientation: it.Orientation}
 	if it.Bidi != nil {
 		var sb strings.Builder
 		for _, b := range it.Bidi {
@@ -437,6 +444,10 @@ func (f *Fonts) shapeRun(it Item, start, end int, face *Face, rtl bool, lang lan
 			Advance: fixedToFloat(g.Advance) * scale,
 			XOffset: fixedToFloat(g.XOffset) * scale,
 			YOffset: fixedToFloat(g.YOffset) * scale,
+		}
+		if it.Vertical && g.TextIndex() < len(it.Text) && Upright(it.Text[g.TextIndex()], it.Orientation) && run.Glyphs[i].Advance > 0 {
+			run.Advance += it.Size - run.Glyphs[i].Advance
+			run.Glyphs[i].Advance = it.Size
 		}
 	}
 	return run

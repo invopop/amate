@@ -230,7 +230,7 @@ func (b *builder) element(n *html.Node) *Box {
 	if st.BackgroundImage != "" && b.images != nil {
 		box.BgImage = b.images(st.BackgroundImage)
 	}
-	if len(b.cbs) == 0 || st.Position != css.PositionStatic {
+	if len(b.cbs) == 0 || st.Position != css.PositionStatic || st.Contain&(css.ContainLayout|css.ContainPaint) != 0 {
 		b.cbs = append(b.cbs, box)
 		defer func() { b.cbs = b.cbs[:len(b.cbs)-1] }()
 	}
@@ -760,6 +760,7 @@ func anonymousStyle(parent *css.Style) *css.Style {
 	st.CounterReset, st.CounterIncrement = nil, nil
 	st.Transform = nil
 	st.Overflow = css.OverflowVisible
+	st.Contain = 0
 	st.FlexGrow, st.FlexShrink, st.FlexBasis = 0, 1, css.Value{K: css.Auto}
 	st.Order = 0
 	st.AlignSelf = css.AlignAuto

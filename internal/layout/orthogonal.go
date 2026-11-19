@@ -1,6 +1,11 @@
 package layout
 
-import "github.com/invopop/amate/internal/css"
+import (
+	"unicode/utf8"
+
+	"github.com/invopop/amate/internal/css"
+	"github.com/invopop/amate/internal/text"
+)
 
 // Vertical writing modes (CSS Writing Modes 3). A box whose writing mode
 // differs from its parent's starts an orthogonal flow: its lines run
@@ -48,6 +53,9 @@ func turnedStyle(st *css.Style) *css.Style {
 	t.MaxWidth, t.MaxHeight = st.MaxHeight, st.MaxWidth
 	t.Radius = [4]float64{}
 	t.WritingMode = css.WritingHorizontal
+	// Characters set upright take the font's vertical forms (brackets,
+	// the long vowel mark, punctuation placed in the corner).
+	t.FontFeatures = append(append([]css.FontFeature(nil), st.FontFeatures...), css.FontFeature{Tag: "vert", Value: 1})
 	return t
 }
 
@@ -127,6 +135,7 @@ func (d *Doc) layoutOrthogonal(b *Box, x, y, cbW, cbH float64, cbHKnown bool, P 
 	inner.MaxWidth, inner.MaxHeight = css.Value{K: css.Auto}, css.Value{K: css.Auto}
 	inner.Position, inner.Float = css.PositionStatic, css.FloatNone
 	inner.Transform = nil
+	inner.Contain = 0
 	kind := b.Kind
 	if kind != FlexBox && kind != GridBox && kind != TableBox {
 		kind = BlockBox
@@ -137,7 +146,9 @@ func (d *Doc) layoutOrthogonal(b *Box, x, y, cbW, cbH float64, cbHKnown bool, P 
 	for _, c := range b.Children {
 		c.Parent = lb
 	}
+	d.turned = true
 	defer func() {
+		d.turned = false
 		restore()
 		for _, c := range b.Children {
 			c.Parent = b
@@ -167,8 +178,7 @@ func (d *Doc) layoutOrthogonal(b *Box, x, y, cbW, cbH float64, cbHKnown bool, P 
 	}
 	cx := bx + e.border[css.Left] + e.padding[css.Left]
 	cy := by + e.border[css.Top] + e.padding[css.Top]
-	turnBack(lf, st.WritingMode, cx, cy, physW)
-	frag := &Fragment{Box: b, X: bx, Y: by, W: physW + e.bpHorizontal(), H: lineLen + e.bpVertical(), Children: []*Fragment{lf}}
+	frag := &Fragment{Box: b, X: bx, Y: by, W: physW + e.bpHorizontal(), H: lineLen + e.bpVertical(), Children: turnBack(lf, st.WritingMode, cx, cy, physW)}
 	P.add(e.margin[css.Bottom])
 	return frag
 }
@@ -177,22 +187,94 @@ func (d *Doc) layoutOrthogonal(b *Box, x, y, cbW, cbH float64, cbHKnown bool, P 
 // layout's x runs down from cy, its y across from the right edge of a
 // vertical-rl box blockW wide (from the left of a vertical-lr one).
 // Text keeps its own rectangle, centred where it lands, and is drawn
-// turned a quarter clockwise.
-func turnBack(f *Fragment, wm css.WritingMode, cx, cy, blockW float64) {
+// turned a quarter clockwise, except the characters set upright, which
+// are drawn unturned one below the other (turnText).
+func turnBack(f *Fragment, wm css.WritingMode, cx, cy, blockW float64) []*Fragment {
 	lx, ly, lw, lh := f.X, f.Y, f.W, f.H
 	px := cx + ly
 	if wm != css.WritingVerticalLR {
 		px = cx + blockW - ly - lh
 	}
 	py := cy + lx
+	var kids []*Fragment
 	for _, c := range f.Children {
-		turnBack(c, wm, cx, cy, blockW)
+		kids = append(kids, turnBack(c, wm, cx, cy, blockW)...)
 	}
+	f.Children = kids
 	f.SubTop, f.SubBottom = 0, 0
 	if f.Text != nil {
-		f.X, f.Y = px+lh/2-lw/2, py+lw/2-lh/2
-		f.Transform = []css.Transform{{Kind: "rotate", Deg: 90}}
-		return
+		return turnText(f, px, py)
 	}
 	f.X, f.Y, f.W, f.H = px, py, lh, lw
+	return []*Fragment{f}
+}
+
+// turnText places a text fragment of the rotated layout whose box lands
+// at (px, py) on the page. Glyphs of characters set upright become a
+// fragment of their own, each centred across the line and standing in
+// the length its advance took along it; the others stay in f, turned.
+func turnText(f *Fragment, px, py float64) []*Fragment {
+	t := f.Text
+	lw, lh := f.W, f.H
+	up := make([]bool, len(t.Glyphs))
+	ups := 0
+	orient := css.OrientMixed
+	if f.Box != nil && f.Box.Style != nil {
+		orient = f.Box.Style.TextOrientation
+	}
+	prev := false
+	for i, g := range t.Glyphs {
+		if r, n := utf8.DecodeRuneInString(g.Text); n > 0 {
+			prev = text.Upright(r, orient)
+		}
+		up[i] = prev
+		if prev {
+			ups++
+		}
+	}
+	turned := func() *Fragment {
+		f.X, f.Y = px+lh/2-lw/2, py+lw/2-lh/2
+		f.Transform = []css.Transform{{Kind: "rotate", Deg: 90}}
+		return f
+	}
+	if ups == 0 {
+		return []*Fragment{turned()}
+	}
+	stand := *f
+	stand.X, stand.Y, stand.W, stand.H = px, py, lh, lw
+	stand.Children, stand.Transform = nil, nil
+	st := t.subset(func(i int) bool { return up[i] })
+	st.Baseline, st.Decoration, st.Width = 0, 0, lh
+	k := 0
+	for i, g := range t.Glyphs {
+		if !up[i] {
+			continue
+		}
+		end := t.Width
+		if i+1 < len(t.Glyphs) {
+			end = t.Glyphs[i+1].X
+		}
+		adv := end - g.X
+		base := adv * 0.88
+		if fc := t.faceOf(i); fc != nil {
+			if m := fc.Metrics(t.Size); m.Ascent+m.Descent > 0 {
+				base = adv * m.Ascent / (m.Ascent + m.Descent)
+			}
+		}
+		w := adv
+		if fc := t.faceOf(i); fc != nil && fc.Upem() > 0 {
+			w = fc.Advance(g.GID) * t.Size / fc.Upem()
+		}
+		st.Glyphs[k].X = (lh - w) / 2
+		st.Glyphs[k].Y = g.X + base
+		k++
+	}
+	stand.Text = st
+	if ups == len(t.Glyphs) {
+		return []*Fragment{&stand}
+	}
+	t2 := t.subset(func(i int) bool { return !up[i] })
+	t2.Decoration = 0
+	f.Text = t2
+	return []*Fragment{turned(), &stand}
 }

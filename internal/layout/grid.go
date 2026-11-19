@@ -69,6 +69,9 @@ func (d *Doc) layoutGrid(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *page
 		frag.Children = append(frag.Children, g.placeItem(it, contentX, rowY))
 	}
 	h := bottom - contentY
+	if st.Contain&css.ContainSize != 0 {
+		h = 0
+	}
 	if fh := contentHeight(st, &e, cbH, cbHKnown); fh > h {
 		h = fh
 	}
@@ -200,6 +203,16 @@ func (g *gridLayout) placeRows(contentX, contentY float64, pg *pager) ([]float64
 	for r := range g.rows {
 		if r > 0 {
 			curY += g.rowGap
+			if pg.active() && g.forcedBefore(r, pg) {
+				if ny := pg.nextTop(curY - g.rowGap); ny > curY-g.rowGap+0.01 {
+					// As after a forced break in block flow, the open
+					// boxes' top edges repeat on the new page, and the
+					// gap before the row is truncated there.
+					curY = ny + pg.topEdge - pg.splitEdge
+					pg.markSplit()
+					g.d.forcedTo = curY
+				}
+			}
 		}
 		base := g.rows[r].base
 		if pg.active() && base > 0 {
@@ -217,6 +230,18 @@ func (g *gridLayout) placeRows(contentX, contentY float64, pg *pager) ([]float64
 	return rowY, curY
 }
 
+// forcedBefore reports a forced break between row r and the row above
+// it: break-before on an item starting in r, or break-after on one
+// ending above it.
+func (g *gridLayout) forcedBefore(r int, pg *pager) bool {
+	for _, it := range g.items {
+		if it.row == r && forcedBreak(it.box.Style.BreakBefore, pg) || it.row+it.rowSpan == r && forcedBreak(it.box.Style.BreakAfter, pg) {
+			return true
+		}
+	}
+	return false
+}
+
 // splittable reports whether row r may break across pages: no item
 // spans it along with other rows, and neither the container nor an item
 // in it avoids breaks inside.
@@ -225,7 +250,7 @@ func (g *gridLayout) splittable(r int) bool {
 		return false
 	}
 	for _, it := range g.items {
-		if it.row <= r && r < it.row+it.rowSpan && (it.rowSpan > 1 || it.box.Style.BreakInside == css.BreakAvoid) {
+		if it.row <= r && r < it.row+it.rowSpan && (it.rowSpan > 1 || needsAtomic(it.box)) {
 			return false
 		}
 	}

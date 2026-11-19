@@ -58,3 +58,14 @@ body { margin: 0; font-family: "Liberation Sans"; font-size: 10pt; line-height: 
 		t.Errorf("z at (%.1f, %.1f), want (200, 0)", f.X, f.Y)
 	}
 }
+
+// TestGridForcedBreak checks that break-before on an item moves its row
+// to the next page.
+func TestGridForcedBreak(t *testing.T) {
+	r := layoutHTML(t, pageCSS+`<div style="display:grid;grid-template-columns:1fr 1fr"><div>a</div><div>b</div><div id="x" style="break-before:page">c</div><div id="y">d</div></div>`)
+	for _, id := range []string{"x", "y"} {
+		if p := r.PageIndexOf(byID(t, r, id).Y); p != 1 {
+			t.Errorf("#%s on page %d, want 2", id, p+1)
+		}
+	}
+}

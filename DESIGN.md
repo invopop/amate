@@ -589,9 +589,10 @@ reference PDF:
   to the row follow it across the pages (measured: the reference splits
   a row even when it would fit whole on the next page, probe
   `gridsplit.html`/`gridfit.html`); a row spanned by an item, or with
-  `break-inside: avoid` on the container or an item, moves to the next
-  page whole. `display: contents` hoists an element's children into its
-  parent.
+  `break-inside: avoid` (or a size-contained item), moves to the next
+  page whole. A forced break before an item, or after one in the row
+  above, starts its row on the next page. `display: contents` hoists an
+  element's children into its parent.
 - **CSS Nesting** (`css.flattenNesting`): nested rules are flattened
   before tokenizing (the tokenizer cannot read a nested rule that starts
   with `#`, a combinator or `&`): a nested selector is combined with
@@ -644,10 +645,36 @@ These came from the reftests under `testdata/examples/wpt`.
   vertical-rl the top side becomes the right one), the box's height, or
   else the page area's, is the line length, and every fragment is turned
   back, text drawn rotated a quarter clockwise. Lines stack right to left
-  in vertical-rl and left to right in vertical-lr. All glyphs are set
-  sideways (CJK too, which `text-orientation: mixed` would set upright),
-  a vertical flow is not split across pages, and a horizontal box inside
-  a vertical one is laid out as part of the vertical flow.
+  in vertical-rl and left to right in vertical-lr. Under
+  `text-orientation: mixed` the characters Unicode sets upright (CJK,
+  kana, Hangul, fullwidth forms, symbols; UAX #50's U, Tu and Tr
+  classes, `text.Upright`) are drawn unturned, one below the other: the
+  shaper gives each a full em along the line and applies the font's
+  `vert` forms (brackets, the long vowel mark, punctuation in the
+  corner), and `turnText` centres each across the line. `upright` sets
+  every character so, `sideways` (and the `sideways-*` writing modes)
+  none. Images keep their natural size upright. A vertical flow is not
+  split across pages, and a horizontal box inside a vertical one is
+  laid out as part of the vertical flow.
+- **Flex containers break across pages and columns**
+  (`flexContainer.pageColumnItem`, `rowBreak`). In a column container
+  each item that reaches past a break is laid out again in place with
+  the pager at its flexed size, so its content breaks as in block flow;
+  an item sized by its content grows by however far the breaks pushed
+  that content, and the items after it move down. In a row container
+  a line crossing a break lays its items out with the pager, and the
+  tallest decides where the next line starts. A forced break before an
+  item (or after the one before it) moves a column item, and the whole
+  line in a row container, to the next page; a line holding an item that
+  must not split moves whole when it does not fit. A container takes
+  its first item's `break-before` and its last item's `break-after`
+  when it sets none itself (`breakBeforeOf`, CSS Fragmentation §3.1).
+  `break-before` / `break-after: column` break only inside columns.
+- **`contain`** (CSS Containment 2): `size` sizes the box as if empty
+  and makes it monolithic (it moves to the next page whole, counting as
+  content of its own), `inline-size` its width alone, `layout` and
+  `paint` start a formatting context and a containing block for
+  absolutely positioned boxes, and `paint` clips to the padding box.
 
 ## Text
 
@@ -690,10 +717,17 @@ in Go, the way the reference does (`internal/script`): the scripts
 execute once against a small DOM (`document`, `getElementById`,
 `querySelector(All)`, `getElementsByTagName`, `cloneNode`, `insertBefore`,
 `appendChild`, `removeChild`, attributes, `style.x`, `dataset`,
-`textContent`, `innerHTML`) and the functions they pass to the
-post-layout hook run after each layout, with the element box query
+`textContent`, `innerHTML`, `classList`, offset and client sizes) and
+the functions they pass to the post-layout hook run after each layout, with the element box query
 reporting the page number and page-relative rectangle of each fragment
-of the element (both names in `internal/script/api.go`). The document is laid out
+of the element (both names in `internal/script/api.go`). Before the
+first of those rounds the browser's event loop runs to the end
+(`script/window.go`): the `DOMContentLoaded` and `load` listeners,
+`window.onload` and the body's `onload` fire, then every `setTimeout`,
+`setInterval`, `requestAnimationFrame` and `queueMicrotask` callback in
+the order of a clock that jumps from one to the next (at most 10,000),
+and elements with an id are globals. A document the scripts changed is
+laid out again before the post-layout functions run. The document is laid out
 again after every round that changed the DOM or registered more
 functions, at most ten rounds. gobl.html's multipage template uses this
 to insert "Carried forward" / "Brought forward" blocks: clones of

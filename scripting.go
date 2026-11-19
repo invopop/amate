@@ -49,6 +49,16 @@ func runScripts(ctx context.Context, doc *html.Node, sheets []*css.Stylesheet, f
 	for _, src := range srcs {
 		_ = eng.Run(src)
 	}
+	eng.Settle()
+	if eng.Dirty() {
+		// The layout made before the scripts ran shows a document
+		// they changed.
+		res := css.NewResolver(doc, sheets...)
+		var err error
+		if lay, err = layout.Layout(ctx, doc, res, fonts, images, lang); err != nil {
+			return nil, err
+		}
+	}
 	for round := 0; round < 10; round++ {
 		fns := eng.TakePostLayout()
 		if len(fns) == 0 {

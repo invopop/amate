@@ -113,6 +113,7 @@ type Style struct {
 	VerticalAlignLength Value
 	Direction           Direction
 	WritingMode         WritingMode
+	TextOrientation     TextOrientation
 	UnicodeBidi         UnicodeBidi
 
 	FlexDirection  FlexDirection
@@ -172,6 +173,7 @@ type Style struct {
 	Quotes           []string
 
 	Overflow                 Overflow
+	Contain                  Contain
 	ObjectFit                ObjectFit
 	Top, Left, Right, Bottom Value
 	Transform                []Transform
@@ -260,6 +262,7 @@ func inheritFrom(parent *Style) *Style {
 	st.WordSpacing = parent.WordSpacing
 	st.Direction = parent.Direction
 	st.WritingMode = parent.WritingMode
+	st.TextOrientation = parent.TextOrientation
 	st.Visibility = parent.Visibility
 	st.BorderCollapse = parent.BorderCollapse
 	st.BorderSpacing = parent.BorderSpacing

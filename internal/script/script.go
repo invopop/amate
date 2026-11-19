@@ -33,11 +33,18 @@ type Engine struct {
 	queue    []goja.Callable
 	boxes    map[*html.Node][]Box
 	dirty    bool
+
+	// The event loop (window.go): the clock in milliseconds, the
+	// timers and frames waiting, and the load listeners.
+	now       float64
+	seq       int
+	tasks     []*task
+	listeners map[string][]goja.Callable
 }
 
 // New binds a runtime to the document. debug receives console.log output.
 func New(doc *html.Node, debug io.Writer) *Engine {
-	e := &Engine{vm: goja.New(), doc: doc, debug: debug, wrappers: map[*html.Node]*goja.Object{}}
+	e := &Engine{vm: goja.New(), doc: doc, debug: debug, wrappers: map[*html.Node]*goja.Object{}, listeners: map[string][]goja.Callable{}}
 	_ = e.vm.Set("document", e.documentObject())
 	_ = e.vm.Set(apiGlobal, e.apiObject())
 	console := e.vm.NewObject()
@@ -46,6 +53,7 @@ func New(doc *html.Node, debug io.Writer) *Engine {
 		return goja.Undefined()
 	}))
 	_ = e.vm.Set("console", console)
+	e.installWindow()
 	return e
 }
 
@@ -159,6 +167,15 @@ func (e *Engine) nodeList(nodes []*html.Node) goja.Value {
 }
 
 func (o *nodeObject) Get(key string) goja.Value {
+	if v, ok := o.e.layoutMember(o.n, key); ok {
+		return v
+	}
+	return o.member(key)
+}
+
+// member is a DOM member of the node: its tree, attributes and the
+// methods that change them.
+func (o *nodeObject) member(key string) goja.Value {
 	e, n := o.e, o.n
 	switch key {
 	case "nodeType":

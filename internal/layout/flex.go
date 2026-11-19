@@ -97,6 +97,9 @@ func (d *Doc) layoutFlex(b *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *float
 			}
 		}
 	}
+	if st.Contain&css.ContainSize != 0 && fh < 0 {
+		h = 0
+	}
 	h = clampHeight(st, &e, h, cbH, cbHKnown)
 	frag := &Fragment{Box: b, X: bx, Y: by, W: cw + e.bpHorizontal(), H: h + e.bpVertical(), Children: children}
 	// Same rule as block containers: if every item's content starts on a
@@ -443,6 +446,15 @@ func (fc *flexContainer) place(lines [][]*flexItem, lineCross []float64) (childr
 	}
 	for li, ln := range lines {
 		lc := lineCross[li]
+		if fc.row && fc.pg.active() {
+			var prevLine []*flexItem
+			if li > 0 {
+				prevLine = lines[li-1]
+			}
+			ny := fc.rowBreak(ln, prevLine, crossPos, lc)
+			usedCross += ny - crossPos
+			crossPos = ny
+		}
 		lineBottom := crossPos + lc
 		start, between := fc.distribute(ln)
 		mainPos := start
@@ -454,6 +466,7 @@ func (fc *flexContainer) place(lines [][]*flexItem, lineCross []float64) (childr
 				order[i] = ln[len(ln)-1-i]
 			}
 		}
+		var prev *flexItem
 		for i, it := range order {
 			if i > 0 {
 				mainPos += fc.mainGap + between
@@ -466,7 +479,13 @@ func (fc *flexContainer) place(lines [][]*flexItem, lineCross []float64) (childr
 				}
 			} else {
 				f = fc.placeColumnItem(it, mainPos, crossPos, lc)
+				if fc.pg.active() && !fc.reverse {
+					var moved float64
+					f, moved = fc.pageColumnItem(it, f, prev)
+					mainPos += moved
+				}
 			}
+			prev = it
 			children = append(children, f)
 			mainPos += it.main + it.mainMargin
 		}
@@ -481,6 +500,36 @@ func (fc *flexContainer) place(lines [][]*flexItem, lineCross []float64) (childr
 		}
 	}
 	return children, usedCross
+}
+
+// rowBreak settles where a line of a row container starts on the pages
+// or columns: a forced break before one of its items, or after one of
+// the previous line's, moves it to the next one, and so does a line that
+// does not fit when one of its items must not split.
+func (fc *flexContainer) rowBreak(ln, prev []*flexItem, y, lc float64) float64 {
+	pg := fc.pg
+	forced := false
+	for _, it := range ln {
+		forced = forced || prev != nil && forcedBreak(it.box.Style.BreakBefore, pg)
+	}
+	for _, it := range prev {
+		forced = forced || forcedBreak(it.box.Style.BreakAfter, pg)
+	}
+	if forced {
+		if ny := pg.nextTop(y); ny > y+0.01 {
+			ny += pg.topEdge - pg.splitEdge
+			pg.markSplit()
+			fc.d.forcedTo = ny
+			return ny
+		}
+		return y
+	}
+	for _, it := range ln {
+		if needsAtomic(it.box) {
+			return pg.fit(y, lc)
+		}
+	}
+	return y
 }
 
 // distribute hands a line's free main space to auto margins, or else
@@ -660,6 +709,65 @@ func (fc *flexContainer) placeColumnItem(it *flexItem, mainPos, crossPos, lc flo
 	mainStart := fc.contentY + mainPos + it.e.margin[css.Top]
 	shiftFragment(f, crossPos+crossOff+it.e.margin[css.Left]-f.X, mainStart-f.Y)
 	return f
+}
+
+// pageColumnItem settles an item of a column container placed at f on
+// the pages or columns it reaches, as block layout settles a child: a
+// forced break before it (or after the previous item) moves it to the
+// next one, an item that must not split moves there whole when it does
+// not fit, and one that crosses a break is laid out again in place so
+// its content breaks; content pushed down makes it taller. It returns
+// the fragment and how far the items after it move down.
+func (fc *flexContainer) pageColumnItem(it *flexItem, f *Fragment, prev *flexItem) (*Fragment, float64) {
+	pg := fc.pg
+	// Laid out again, the item takes its margins from its style, where
+	// the auto ones are zero.
+	e0 := resolveEdges(it.box.Style, fc.cw)
+	top := f.Y - e0.margin[css.Top]
+	moved := 0.0
+	if prev != nil && (forcedBreak(it.box.Style.BreakBefore, pg) || forcedBreak(prev.box.Style.BreakAfter, pg)) {
+		if ny := pg.nextTop(top); ny > top+0.01 {
+			// The open boxes' top edges repeat on the new page, as
+			// after a forced break in block flow.
+			ny += pg.topEdge - pg.splitEdge
+			pg.markSplit()
+			fc.d.forcedTo = ny
+			moved = ny - top
+			shiftFragment(f, 0, moved)
+			top = ny
+		}
+	}
+	if pg.pageOf(f.Y) == pg.pageOf(f.Y+f.H-0.01) && f.Y+f.H <= pg.limit(f.Y)+0.01 {
+		return f, moved
+	}
+	if needsAtomic(it.box) {
+		if ny := pg.fit(f.Y, f.H); ny > f.Y+0.01 {
+			moved += ny - f.Y
+			shiftFragment(f, 0, ny-f.Y)
+		}
+		return f, moved
+	}
+	// Laid out again at its flexed size, so percentages inside resolve
+	// as before; an item sized by its content grows by how much further
+	// its content reaches than without the breaks, which is what the
+	// breaks pushed it down by. A set height stays.
+	cross := f.W - it.e.bpHorizontal()
+	g := fc.d.layoutItemPaged(it, f.X-e0.margin[css.Left], top, fc.cw, fc.crossSize, fc.crossKnown, it.main, false, true, pg, cross)
+	if grow := (reach(g) - g.Y) - (reach(f) - f.Y); grow > 0.01 && it.box.Style.Height.IsAuto() {
+		g.H += grow
+		moved += grow
+	}
+	return g, moved
+}
+
+// reach is the bottom of f's lowest descendant, or f's top when it has
+// none.
+func reach(f *Fragment) float64 {
+	r := f.Y
+	for _, c := range f.Children {
+		r = maxf(r, maxf(c.Y+c.H, reach(c)))
+	}
+	return r
 }
 
 func mainMarginsOnly(it *flexItem, row bool) float64 {

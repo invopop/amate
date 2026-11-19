@@ -282,3 +282,20 @@ func TestEmptyListTopMargin(t *testing.T) {
 		t.Errorf("after a list with text b is at y=%.1f, want 66 (both margins kept)", b.Y)
 	}
 }
+
+// TestContainSize checks that a size-contained box is as tall as an
+// empty one and moves to the next page whole, taking its parent along
+// when nothing else of the parent is on the page.
+func TestContainSize(t *testing.T) {
+	r := layoutHTML(t, pageCSS+`<div id="e" style="contain:size">text</div>`+
+		`<div style="height:60pt"></div><div id="p" style="background:red"><div id="c" style="contain:size;height:50pt"></div></div>`)
+	if f := byID(t, r, "e"); f.H != 0 {
+		t.Errorf("contained box with text is %.2f tall, want 0", f.H)
+	}
+	if c := byID(t, r, "c"); !near(c.Y, 100) {
+		t.Errorf("monolithic box at %.2f, want 100 (next page)", c.Y)
+	}
+	if p := byID(t, r, "p"); !near(p.Y, 100) {
+		t.Errorf("its parent at %.2f, want 100 (with it)", p.Y)
+	}
+}

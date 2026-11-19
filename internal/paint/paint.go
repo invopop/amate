@@ -402,7 +402,7 @@ func (pt *Painter) fragment(f *layout.Fragment) {
 		pt.decoration(f, false)
 	}
 	clip := false
-	if f.Box != nil && f.Box.Style.Overflow != css.OverflowVisible && f.Box.Kind != layout.InlineBox {
+	if f.Box != nil && (f.Box.Style.Overflow != css.OverflowVisible || f.Box.Style.Contain&css.ContainPaint != 0) && f.Box.Kind != layout.InlineBox {
 		clip = true
 		pt.page.Save()
 		st := f.Box.Style

@@ -81,6 +81,32 @@ type mixedGlyph struct {
 	face *text.Face
 }
 
+// subset is t with only the glyphs keep accepts, their faces kept.
+func (t *TextFrag) subset(keep func(i int) bool) *TextFrag {
+	n := *t
+	n.Glyphs, n.mixed = nil, nil
+	for i, g := range t.Glyphs {
+		if !keep(i) {
+			continue
+		}
+		if fc := t.faceOf(i); fc != t.Face {
+			n.mixed = append(n.mixed, mixedGlyph{idx: len(n.Glyphs), face: fc})
+		}
+		n.Glyphs = append(n.Glyphs, g)
+	}
+	return &n
+}
+
+// faceOf is the face glyph i is drawn with.
+func (t *TextFrag) faceOf(i int) *text.Face {
+	for _, m := range t.mixed {
+		if m.idx == i {
+			return m.face
+		}
+	}
+	return t.Face
+}
+
 // GlyphGroup is a run of glyphs sharing one face.
 type GlyphGroup struct {
 	Face   *text.Face
@@ -161,6 +187,9 @@ type Doc struct {
 	// positioned box with auto width makes the box 85% of its available
 	// width and is then 85% of that); zero outside shrink-to-fit sizing.
 	pctAvail float64
+	// turned is set while a vertical flow is laid out in rotated
+	// coordinates, where images take their natural size turned.
+	turned bool
 	// page counter per page (1-based), total pages
 	counters map[string]int
 	// pageNumbers[i] is the page counter shown on page i (counter-reset:
@@ -198,8 +227,9 @@ type Doc struct {
 	// (-1 before any): a box whose first content sits there moved for
 	// that break, so its ancestors' top edges repeat above it.
 	forcedTo float64
-	// boxMax is the highest strip position where an in-flow box (empty
-	// or not) or an out-of-flow box has been placed, -1 before any: a
+	// boxMax is the highest strip position an in-flow box (empty or
+	// not) reaches or an out-of-flow box has been placed at, -1 before
+	// any: a
 	// forced break on a page that holds no box takes effect in place
 	// (measured: an empty div, a zero-height div or an absolutely
 	// positioned box before the break all earn a new page; only
@@ -484,6 +514,10 @@ func (d *Doc) intrinsic(b *Box) (minW, maxW float64) {
 		cmin, cmax = d.inlineContentIntrinsic(b)
 	default:
 		cmin, cmax = d.blockIntrinsic(b)
+	}
+	if st.Contain&(css.ContainSize|css.ContainInlineSize) != 0 && b.Kind != TextBox && b.Kind != InlineBox {
+		// Size containment: as wide as an empty box.
+		cmin, cmax = 0, 0
 	}
 	// A specified width (not percentage) overrides content sizes.
 	if st.Width.K == css.Length {

@@ -288,3 +288,33 @@ func TestViewportUnits(t *testing.T) {
 		t.Errorf("viewport units against a 300×200pt page area: width %v height %v min %v max %v", st.Width, st.Height, st.MinWidth, st.MaxWidth)
 	}
 }
+
+// TestContainAndBreaks checks contain keywords, text-orientation (and
+// the orientation sideways writing modes imply) and column breaks.
+func TestContainAndBreaks(t *testing.T) {
+	for _, c := range []struct {
+		css   string
+		check func(st *Style) bool
+	}{
+		{"contain: strict", func(st *Style) bool { return st.Contain == ContainSize|ContainLayout|ContainPaint }},
+		{"contain: content", func(st *Style) bool { return st.Contain == ContainLayout|ContainPaint }},
+		{"contain: inline-size layout", func(st *Style) bool { return st.Contain == ContainInlineSize|ContainLayout }},
+		{"contain: size; contain: none", func(st *Style) bool { return st.Contain == 0 }},
+		{"text-orientation: upright", func(st *Style) bool { return st.TextOrientation == OrientUpright }},
+		{"writing-mode: sideways-rl", func(st *Style) bool {
+			return st.WritingMode == WritingVerticalRL && st.TextOrientation == OrientSideways
+		}},
+		{"break-before: column; break-after: avoid-column", func(st *Style) bool {
+			return st.BreakBefore == BreakColumn && st.BreakAfter == BreakAvoid
+		}},
+	} {
+		if st := styleOfTag(t, "", `<div style="`+c.css+`">x</div>`, "div"); !c.check(st) {
+			t.Errorf("%s: not applied", c.css)
+		}
+	}
+	// text-orientation inherits; contain does not.
+	st := styleOfTag(t, "div { text-orientation: upright; contain: paint }", `<div><p>x</p></div>`, "p")
+	if st.TextOrientation != OrientUpright || st.Contain != 0 {
+		t.Errorf("child: orientation %d, contain %d; want inherited upright and no containment", st.TextOrientation, st.Contain)
+	}
+}
