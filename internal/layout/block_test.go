@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/invopop/amate/internal/css"
 )
 
 // TestFirstPageTopMarginTruncated pins the measured rule that the collapsed
@@ -297,5 +299,29 @@ func TestContainSize(t *testing.T) {
 	}
 	if p := byID(t, r, "p"); !near(p.Y, 100) {
 		t.Errorf("its parent at %.2f, want 100 (with it)", p.Y)
+	}
+}
+
+// TestSpansColumns checks which children of a multi-column box span its
+// columns: one with column-span: all, or a block holding nothing but
+// such boxes; a block holding only white space (and absolutely
+// positioned boxes, which are not its children) stays in the columns.
+func TestSpansColumns(t *testing.T) {
+	ws := &Box{Kind: TextBox, Text: []rune("\n  ")}
+	span := &Box{Kind: BlockBox, Style: &css.Style{ColumnSpan: true}}
+	plain := &Box{Kind: BlockBox, Style: &css.Style{}}
+	for name, tc := range map[string]struct {
+		b    *Box
+		want bool
+	}{
+		"spanner":           {span, true},
+		"block of spanners": {&Box{Kind: BlockBox, Style: &css.Style{}, Children: []*Box{ws, span, ws}}, true},
+		"block of white":    {&Box{Kind: BlockBox, Style: &css.Style{}, Children: []*Box{ws}}, false},
+		"mixed block":       {&Box{Kind: BlockBox, Style: &css.Style{}, Children: []*Box{span, plain}}, false},
+		"empty block":       {&Box{Kind: BlockBox, Style: &css.Style{}}, false},
+	} {
+		if got := spansColumns(tc.b); got != tc.want {
+			t.Errorf("%s: spansColumns = %v, want %v", name, got, tc.want)
+		}
 	}
 }

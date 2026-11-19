@@ -2164,6 +2164,7 @@ func spansColumns(c *Box) bool {
 	if c.Kind != BlockBox || len(c.Children) == 0 {
 		return false
 	}
+	spans := false
 	for _, k := range c.Children {
 		if isWhitespaceText(k) {
 			continue
@@ -2171,8 +2172,9 @@ func spansColumns(c *Box) bool {
 		if !spansColumns(k) {
 			return false
 		}
+		spans = true
 	}
-	return true
+	return spans
 }
 
 // floatSlot names a page, or a column of a multi-column container, where
