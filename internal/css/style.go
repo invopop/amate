@@ -1,5 +1,11 @@
 package css
 
+// MaxColumns bounds the column count of a multi-column container (from
+// column-count, or from a column width far narrower than the box), as
+// Firefox bounds it: each column is laid out, so a count in the billions
+// would exhaust memory.
+const MaxColumns = 1000
+
 // Style is the computed style of an element or pseudo-element. Lengths
 // are in points. Fields that are not meaningful for a property's current
 // keyword hold their zero value.
@@ -128,7 +134,7 @@ type Style struct {
 	Order                                 int
 	RowGap                                Value
 	ColumnGap                             Value
-	// Multi-column layout: ColumnCount 0 is auto; ColumnWidth auto or a
+	// Multi-column layout: ColumnCount 0 is auto, at most MaxColumns; ColumnWidth auto or a
 	// length; ColumnSpan all; ColumnFill balance (default) or auto.
 	ColumnCount int
 	ColumnWidth Value

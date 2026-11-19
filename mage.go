@@ -3,12 +3,15 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/magefile/mage/mg"
 	"github.com/magefile/mage/sh"
+
+	"github.com/invopop/merino/internal/gallery"
 )
 
 // Build compiles the CLI into bin/merino without the symbol tables and
@@ -51,6 +54,14 @@ func Test() error {
 // Lint runs golangci-lint with the repository configuration.
 func Lint() error {
 	return sh.RunV("golangci-lint", "run")
+}
+
+// Examples renders testdata/examples (see its README): a preview image
+// of each gobl.html and Gotenberg document, and the web-platform-tests
+// results. PDFs go to bin/examples. It needs pdftoppm (poppler-utils)
+// and network access for the documents' web fonts and logos.
+func Examples(ctx context.Context) error {
+	return gallery.Run(ctx, gallery.Options{Root: "testdata/examples", Out: "bin/examples", Log: os.Stdout})
 }
 
 // Check runs lint and the tests, as CI does.

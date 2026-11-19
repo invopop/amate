@@ -765,3 +765,19 @@ implicit grid's columns, and a font whose directory claimed a 4 GB
 table, which the OpenType loader allocated before reading: fonts are
 now checked against their file before they reach it, and WOFF files
 against what they say they decode to.
+
+`testdata/examples` holds documents rendered by `mage examples`
+(`internal/gallery`): gobl.html's examples and Gotenberg's QA documents
+with a preview of their pages, and five web-platform-tests folders
+(paged media, fragmentation, GCPM, generated content, multi-column)
+whose reftests are rasterised and compared with their references. The
+first run of the crash tests found two ways a document could take the
+machine down. A column count in the billions (`columns: 2800509010`)
+made a column each, so the count is capped at `css.MaxColumns` (1000, as
+Firefox caps it). A box billions of points tall made a page for every
+page height down to its bottom, so `layout.MaxPages` (10,000) ends the
+layout with an error. On the way to that limit the columns of a
+multi-column container on every page were located by walking the pages
+from the first one each time; the walk now carries on from the
+previous page (`pageCursor`), and that test fails in 0.03 s rather
+than a minute.

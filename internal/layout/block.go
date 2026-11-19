@@ -1690,9 +1690,7 @@ func columnsFor(st *css.Style, cw float64) (n int, colW, gap float64) {
 			n = fit
 		}
 	}
-	if n < 1 {
-		n = 1
-	}
+	n = min(max(n, 1), css.MaxColumns)
 	colW = (cw - float64(n-1)*gap) / float64(n)
 	if colW < 1 {
 		colW = 1
@@ -1791,7 +1789,7 @@ func (d *Doc) layoutColumns(inner *Box, x0, y0, colW float64, n int, gap float64
 		// several) are balanced: shorten them until the content just
 		// needs all of them.
 		p := cs.colOf(end-0.01) / n
-		full := cs.heightOf(p)
+		full := cs.heightOf(p, &pageCursor{})
 		target := math.Ceil((end - cs.tops[p*n]) / float64(n))
 		accepted := false
 		for i := 0; i < 8 && target < full; i++ {
@@ -1829,9 +1827,10 @@ func (d *Doc) columnRules(cs *colSeq, st *css.Style, lastPage int, bottom float6
 	rs := anonymousStyle(st)
 	rs.Border[css.Left] = rule
 	var out []*Fragment
+	var c pageCursor
 	for p := 0; p <= lastPage; p++ {
-		top := cs.pageTop(p)
-		h := cs.heightOf(p)
+		top := cs.pageTopAt(p, &c)
+		h := cs.heightOf(p, &c)
 		if p == lastPage {
 			h = bottom - top
 		}
@@ -1878,19 +1877,38 @@ func (cs *colSeq) reserve(i int, h float64) {
 	cs.reserves[i] += h
 }
 
+// pageCursor walks the outer pages in order: t is where page p starts
+// before its top reservation. Callers that visit pages in increasing
+// order keep one, so each page is stepped over once rather than walked
+// to from the first page every time.
+type pageCursor struct {
+	p  int
+	t  float64
+	ok bool
+}
+
 // pageTop is the real position of the top of page p's columns.
 func (cs *colSeq) pageTop(p int) float64 {
+	var c pageCursor
+	return cs.pageTopAt(p, &c)
+}
+
+// pageTopAt is pageTop moving c forward to page p (or restarting it
+// when p is behind it).
+func (cs *colSeq) pageTopAt(p int, c *pageCursor) float64 {
 	if p == 0 || !cs.outer.active() {
 		return cs.base
 	}
-	t := cs.outer.top(cs.base)
-	for i := 0; i < p; i++ {
-		t = cs.outer.bottom(t)
+	if !c.ok || c.p > p {
+		*c = pageCursor{t: cs.outer.top(cs.base), ok: true}
 	}
-	return t + cs.outer.topReserve(t)
+	for ; c.p < p; c.p++ {
+		c.t = cs.outer.bottom(c.t)
+	}
+	return c.t + cs.outer.topReserve(c.t)
 }
 
-func (cs *colSeq) heightOf(p int) float64 {
+func (cs *colSeq) heightOf(p int, c *pageCursor) float64 {
 	if p == cs.lastPage && cs.lastH > 0 {
 		return cs.lastH
 	}
@@ -1900,13 +1918,14 @@ func (cs *colSeq) heightOf(p int) float64 {
 	if !cs.outer.active() {
 		return 1e9
 	}
-	return cs.outer.usable(cs.pageTop(p))
+	return cs.outer.usable(cs.pageTopAt(p, c))
 }
 
 func (cs *colSeq) colOf(y float64) int {
+	var c pageCursor
 	for cs.tops[len(cs.tops)-1] <= y+1e-7 {
 		col := len(cs.tops) - 1
-		h := cs.heightOf(col / cs.n)
+		h := cs.heightOf(col/cs.n, &c)
 		if h < 1 {
 			h = 1
 		}
@@ -1922,6 +1941,7 @@ func (cs *colSeq) colOf(y float64) int {
 // remap moves every fragment from the strip to its column: down to the
 // column's page and across by the column pitch.
 func (cs *colSeq) remap(f *Fragment, pitch float64) {
+	var c pageCursor
 	var walk func(f *Fragment)
 	walk = func(f *Fragment) {
 		if f.Pinned {
@@ -1934,7 +1954,7 @@ func (cs *colSeq) remap(f *Fragment, pitch float64) {
 			walk(c)
 		}
 		f.X += float64(i%cs.n) * pitch
-		f.Y += cs.pageTop(i/cs.n) - cs.tops[i]
+		f.Y += cs.pageTopAt(i/cs.n, &c) - cs.tops[i]
 		// A block running past its column keeps its lines (they moved on
 		// their own) but is clipped to the column, so it neither paints
 		// over the next column nor counts towards the page count.
@@ -2317,7 +2337,7 @@ func (d *Doc) pageBottomFloatInColumns(c *Box, pg *pager, y0, fh float64, innerK
 	// to the next page). Otherwise the next page's bottom.
 	p := i / cs.n
 	used := y0 - cs.tops[p*cs.n]
-	avail := cs.heightOf(p)
+	avail := cs.heightOf(p, &pageCursor{})
 	if res, has := d.floats.taken[c.Node]; has && res.slot.bottom && res.slot.node == nil && res.slot.i == page {
 		avail += res.h // the page is already cut for this float
 	}

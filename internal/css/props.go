@@ -1226,7 +1226,7 @@ func (c *ctx) applyColumns(st *Style, name string, v []Token, t Token, word stri
 		for _, tk := range v {
 			switch {
 			case tk.Type == TokNumber && tk.Num >= 1:
-				st.ColumnCount = int(tk.Num)
+				st.ColumnCount = int(min(tk.Num, MaxColumns))
 			case tk.Type == TokIdent:
 			default:
 				if val, ok := c.length(tk, false); ok && val.K == Length && val.V > 0 {
@@ -1237,7 +1237,7 @@ func (c *ctx) applyColumns(st *Style, name string, v []Token, t Token, word stri
 	case "column-count":
 		st.ColumnCount = 0
 		if t.Type == TokNumber && t.Num >= 1 {
-			st.ColumnCount = int(t.Num)
+			st.ColumnCount = int(min(t.Num, MaxColumns))
 		}
 	case "column-width":
 		st.ColumnWidth = Value{K: Auto}

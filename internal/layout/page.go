@@ -2,6 +2,7 @@ package layout
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -36,8 +37,17 @@ func Layout(ctx context.Context, doc *html.Node, res *css.Resolver, fonts *text.
 	return layoutDocStream(ctx, doc, res, fonts, images, lang, nil), nil
 }
 
-// cancelled unwinds the layout when its context ends.
+// cancelled unwinds the layout when its context ends or the document
+// passes MaxPages.
 type cancelled struct{ err error }
+
+// MaxPages bounds a document's length. Sixteen times the longest
+// document measured (a 30,000-row table, 613 pages), it stops a box
+// billions of points tall from making a page for every page height on
+// the way down.
+const MaxPages = 10000
+
+var errTooManyPages = fmt.Errorf("the document is longer than %d pages", MaxPages)
 
 // checkCtx stops the layout when its context has ended.
 func (d *Doc) checkCtx() {
@@ -433,6 +443,9 @@ func newPageSeq(d *Doc) *pageSeq {
 func (s *pageSeq) materialise() {
 	s.d.checkCtx()
 	n := len(s.styles)
+	if n >= MaxPages {
+		panic(cancelled{errTooManyPages})
+	}
 	sel := css.PageSelector{Name: s.curName, First: s.nextFirst, Blank: s.nextBlank, Left: n%2 == 1, Right: n%2 == 0}
 	ps := s.d.res.PageFor(sel)
 	h := ps.AreaHeight()

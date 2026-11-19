@@ -50,6 +50,7 @@ mage test    # go test -race ./...
 mage lint    # golangci-lint run
 mage check   # lint, then test
 mage wasm    # bin/wasm: the WebAssembly build and a demo page
+mage examples  # render testdata/examples: previews and test results
 ```
 
 `mage build` strips the symbol tables (`-ldflags="-s -w"`), a quarter of

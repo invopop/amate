@@ -90,6 +90,20 @@ Data files:
   internal/pdf/icc, Copyright International Color Consortium 2009,
   distributed under the ICC's terms (LICENSE-ICC.txt)
 
+- gobl.html examples (https://github.com/invopop/gobl.html):
+  testdata/examples/gobl, gobl.html's output for its examples,
+  Apache License 2.0, Copyright Invopop S.L.
+
+- Gotenberg release QA documents (https://github.com/gotenberg/gotenberg):
+  testdata/examples/gotenberg, The MIT License (LICENSE there),
+  Copyright (c) Julien Neuhart
+
+- web-platform-tests (https://github.com/web-platform-tests/wpt):
+  testdata/examples/wpt, BSD 3-Clause License (LICENSE.md there),
+  Copyright web-platform-tests contributors; its test font Ahem
+  (testdata/examples/wpt/fonts) is in the public domain, CC0 where that
+  is not recognised
+
 - TeX hyphenation patterns from hyph-utf8
   (https://github.com/hyphenation/tex-hyphen): internal/text/hyph, one
   file per language with its own copyright and licence in its header
