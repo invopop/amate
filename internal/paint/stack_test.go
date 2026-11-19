@@ -92,3 +92,33 @@ func TestPaintOpacity(t *testing.T) {
 		t.Errorf("group drawn %d times", strings.Count(out, " Do"))
 	}
 }
+
+// TestPaintClipAxes checks the clip of a box clipping one axis: the
+// other reaches far beyond the page.
+func TestPaintClipAxes(t *testing.T) {
+	clipX := box(0.2, func(st *css.Style) {
+		st.Overflow, st.OverflowX, st.OverflowY = css.OverflowClip, css.OverflowClip, css.OverflowVisible
+	}, box(0.3, nil))
+	out := paintPage(t, box(0.1, nil, clipX), pdf.Options{})
+	if !strings.Contains(out, "0 -1000000 10 2000010 re W n") {
+		t.Errorf("no clip along x alone in:\n%s", out)
+	}
+}
+
+// TestPaintPiecesTogether checks that the pieces of a positioned box
+// split over columns paint together, before the positioned boxes inside
+// it.
+func TestPaintPiecesTogether(t *testing.T) {
+	rel := box(0.2, pos(css.PositionRelative, 0, false))
+	abs := box(0.3, pos(css.PositionAbsolute, 0, false))
+	rel.Children = append(rel.Children, abs)
+	abs.Box.Parent = rel.Box
+	piece := &layout.Fragment{Box: rel.Box, W: 10, H: 10}
+	root := box(0.1, nil, rel, piece)
+	rel.Box.Parent = root.Box
+	// The two pieces share a colour, set once when they paint together
+	// (apart, the order would read 1 2 3 2).
+	if got, want := fills(paintPage(t, root, pdf.Options{})), "1 2 3"; got != want {
+		t.Errorf("fills in order %s, want %s", got, want)
+	}
+}

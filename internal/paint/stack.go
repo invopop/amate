@@ -55,8 +55,27 @@ func stacking(b *layout.Box) bool {
 
 // clips reports whether a fragment clips its content.
 func clips(f *layout.Fragment) bool {
-	return f.Box != nil && f.Box.Kind != layout.InlineBox && f.Text == nil &&
-		(f.Box.Style.Overflow != css.OverflowVisible || f.Box.Style.Contain&css.ContainPaint != 0)
+	x, y := clipAxes(f)
+	return x || y
+}
+
+// clipAxes reports the axes a fragment clips its content along: both
+// for a scroll container (an axis hidden, scrolling or auto) and under
+// paint containment, else those whose overflow is clip.
+func clipAxes(f *layout.Fragment) (x, y bool) {
+	if f.Box == nil || f.Box.Kind == layout.InlineBox || f.Text != nil {
+		return false, false
+	}
+	st := f.Box.Style
+	switch {
+	case st.Contain&css.ContainPaint != 0:
+		return true, true
+	case st.Overflow == css.OverflowVisible:
+		return false, false
+	case st.Overflow != css.OverflowClip:
+		return true, true
+	}
+	return st.OverflowX == css.OverflowClip, st.OverflowY == css.OverflowClip
 }
 
 // collect finds the layers of the stacking context ctx whose content f
@@ -83,7 +102,7 @@ func (pt *Painter) collect(f *layout.Fragment, ctx *layout.Box, cl []*layout.Fra
 				pt.pending[owner] = append(pt.pending[owner], l)
 				*owners = append(*owners, owner)
 			} else {
-				*out = append(*out, l)
+				*out = insertLayer(*out, l)
 			}
 			pt.deferred[c] = true
 			if !stacking(c.Box) {
@@ -93,6 +112,21 @@ func (pt *Painter) collect(f *layout.Fragment, ctx *layout.Box, cl []*layout.Fra
 		}
 		pt.collect(c, ctx, inner, out, owners)
 	}
+}
+
+// insertLayer adds a layer in tree order: a piece of a box that goes on
+// in another column or page comes right after the box's other pieces,
+// before the positioned boxes inside it.
+func insertLayer(ls []layer, l layer) []layer {
+	for i := len(ls) - 1; i >= 0; i-- {
+		if ls[i].f.Box == l.f.Box {
+			ls = append(ls, layer{})
+			copy(ls[i+2:], ls[i+1:])
+			ls[i+1] = l
+			return ls
+		}
+	}
+	return append(ls, l)
 }
 
 // contextOf is the box of the stacking context b paints in, nil when
@@ -173,6 +207,16 @@ func (pt *Painter) layer(l layer) {
 // clip clips to the padding box of a fragment.
 func (pt *Painter) clip(f *layout.Fragment) {
 	st := f.Box.Style
-	pt.page.ClipRect(f.X+st.BorderWidth(css.Left), f.Y+st.BorderWidth(css.Top),
-		f.W-st.BorderWidth(css.Left)-st.BorderWidth(css.Right), f.H-st.BorderWidth(css.Top)-st.BorderWidth(css.Bottom))
+	x, y := f.X+st.BorderWidth(css.Left), f.Y+st.BorderWidth(css.Top)
+	w, h := f.W-st.BorderWidth(css.Left)-st.BorderWidth(css.Right), f.H-st.BorderWidth(css.Top)-st.BorderWidth(css.Bottom)
+	// An axis left unclipped reaches far beyond the page.
+	const far = 1e6
+	cx, cy := clipAxes(f)
+	if !cx {
+		x, w = x-far, w+2*far
+	}
+	if !cy {
+		y, h = y-far, h+2*far
+	}
+	pt.page.ClipRect(x, y, w, h)
 }

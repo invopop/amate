@@ -242,7 +242,7 @@ func (fc *flexContainer) baseSize(it *flexItem) {
 			if cs.BoxSizing == css.BorderBox {
 				it.min -= bp
 			}
-		} else if cs.Overflow == css.OverflowVisible {
+		} else if cs.Overflow == css.OverflowVisible || cs.Overflow == css.OverflowClip {
 			// min-width: auto → min-content size (word-based, as in
 			// Measured: a long email widens its column rather than
 			// breaking), capped by a definite width.

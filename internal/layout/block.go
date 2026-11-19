@@ -609,7 +609,7 @@ func (d *Doc) usedWidth(b *Box, e *edges, cbW float64, o layoutOpts) float64 {
 
 func isBFCRoot(b *Box, o layoutOpts) bool {
 	st := b.Style
-	return b.Kind != BlockBox || st.Overflow != css.OverflowVisible || st.Contain&(css.ContainLayout|css.ContainPaint) != 0 || st.Float != css.FloatNone ||
+	return b.Kind != BlockBox || st.Overflow != css.OverflowVisible && st.Overflow != css.OverflowClip || st.Contain&(css.ContainLayout|css.ContainPaint) != 0 || st.Float != css.FloatNone ||
 		st.Display == css.DisplayInlineBlock || o.shrink || st.Position == css.PositionRunning || st.ColumnSpan
 }
 
@@ -2131,49 +2131,70 @@ func (cs *colSeq) colOf(y float64) int {
 // column's page and across to its column.
 func (cs *colSeq) remap(f *Fragment) {
 	var c pageCursor
+	// piece is a part of a box going on in column col.
+	type piece struct {
+		f   *Fragment
+		col int
+	}
 	// walk moves f and its subtree, and returns the pieces of f that
-	// continue in later columns, to be placed beside it.
-	var walk func(f *Fragment) []*Fragment
-	walk = func(f *Fragment) []*Fragment {
+	// continue in later columns, to be placed beside it. The pieces of
+	// its children go into its own piece in their column, so they stay
+	// under it (and its clip) there.
+	var walk func(f *Fragment) []piece
+	walk = func(f *Fragment) []piece {
 		if f.Pinned {
 			// A page float spanning the columns is already in page
 			// coordinates.
 			return nil
 		}
 		i := cs.colOf(f.Y)
-		kids := f.Children[:0:0]
-		for _, ch := range f.Children {
-			kids = append(append(kids, ch), walk(ch)...)
+		later := make([][]piece, len(f.Children))
+		for k, ch := range f.Children {
+			later[k] = walk(ch)
 		}
-		f.Children = kids
 		sy, sh := f.Y, f.H
 		f.X += cs.colX(i) - cs.x0
 		f.Y += cs.pageTopAt(i/cs.n, &c) - cs.tops[i]
-		if sy+sh <= cs.tops[i+1]+0.01 {
-			return nil
-		}
-		// A block running past its column keeps its lines (they moved on
-		// their own) and is cut at the column's foot, so it neither
-		// paints over the next column nor counts towards the page count;
-		// its box goes on in the columns it reaches.
-		f.H = maxf(cs.tops[i+1]-sy, 0)
-		if f.Text != nil || f.IsLine || f.Image != nil || f.Box == nil || f.Box.Kind != BlockBox && f.Box.Kind != FlexBox && f.Box.Kind != GridBox {
-			return nil
-		}
-		f.CutBottom = true
-		var pieces []*Fragment
-		last := cs.colOf(sy + sh - 0.01)
-		for j := i + 1; j <= last; j++ {
-			h := minf(sy+sh, cs.tops[j+1]) - cs.tops[j]
-			if h <= 0 {
-				continue
+		var pieces []piece
+		if sy+sh > cs.tops[i+1]+0.01 {
+			// A block running past its column keeps its lines (they moved
+			// on their own) and is cut at the column's foot, so it neither
+			// paints over the next column nor counts towards the page
+			// count; its box goes on in the columns it reaches.
+			f.H = maxf(cs.tops[i+1]-sy, 0)
+			if f.Text == nil && !f.IsLine && f.Image == nil && f.Box != nil && (f.Box.Kind == BlockBox || f.Box.Kind == FlexBox || f.Box.Kind == GridBox) {
+				f.CutBottom = true
+				last := cs.colOf(sy + sh - 0.01)
+				for j := i + 1; j <= last; j++ {
+					h := minf(sy+sh, cs.tops[j+1]) - cs.tops[j]
+					if h <= 0 {
+						continue
+					}
+					pieces = append(pieces, piece{&Fragment{Box: f.Box, X: f.X - (cs.colX(i) - cs.x0) + (cs.colX(j) - cs.x0),
+						Y: cs.pageTopAt(j/cs.n, &c), W: f.W, H: h, CutTop: true, CutBottom: j < last, OutOfFlow: f.OutOfFlow}, j})
+				}
 			}
-			pieces = append(pieces, &Fragment{Box: f.Box, X: f.X - (cs.colX(i) - cs.x0) + (cs.colX(j) - cs.x0),
-				Y: cs.pageTopAt(j/cs.n, &c), W: f.W, H: h, CutTop: true, CutBottom: j < last, OutOfFlow: f.OutOfFlow})
 		}
+		kids := f.Children[:0:0]
+		for k, ch := range f.Children {
+			kids = append(kids, ch)
+		next:
+			for _, p := range later[k] {
+				for _, own := range pieces {
+					if own.col == p.col {
+						own.f.Children = append(own.f.Children, p.f)
+						continue next
+					}
+				}
+				kids = append(kids, p.f)
+			}
+		}
+		f.Children = kids
 		return pieces
 	}
-	f.Children = append(f.Children, walk(f)...)
+	for _, p := range walk(f) {
+		f.Children = append(f.Children, p.f)
+	}
 }
 
 // spansColumns reports a child that spans all columns: one with

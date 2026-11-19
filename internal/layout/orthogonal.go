@@ -52,6 +52,7 @@ func turnedStyle(st *css.Style) *css.Style {
 	t.MinWidth, t.MinHeight = st.MinHeight, st.MinWidth
 	t.MaxWidth, t.MaxHeight = st.MaxHeight, st.MaxWidth
 	t.Radius = [4]float64{}
+	t.OverflowX, t.OverflowY = st.OverflowY, st.OverflowX
 	t.WritingMode = css.WritingHorizontal
 	// Characters set upright take the font's vertical forms (brackets,
 	// the long vowel mark, punctuation placed in the corner).

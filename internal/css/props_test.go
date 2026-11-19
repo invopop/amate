@@ -328,3 +328,23 @@ func TestContainAndBreaks(t *testing.T) {
 		t.Errorf("child of sideways-rl: orientation %d, want sideways", st.Orientation())
 	}
 }
+
+// TestOverflowAxes checks overflow per axis: the shorthand's one or two
+// values, the longhands, and the overflow of the box as a whole.
+func TestOverflowAxes(t *testing.T) {
+	for _, c := range []struct {
+		css     string
+		x, y, o Overflow
+	}{
+		{"overflow: hidden", OverflowHidden, OverflowHidden, OverflowHidden},
+		{"overflow: clip visible", OverflowClip, OverflowVisible, OverflowClip},
+		{"overflow-x: clip", OverflowClip, OverflowVisible, OverflowClip},
+		{"overflow-y: auto", OverflowVisible, OverflowAuto, OverflowAuto},
+		{"overflow: clip; overflow-y: hidden", OverflowClip, OverflowHidden, OverflowHidden},
+	} {
+		st := styleOfTag(t, "", `<div style="`+c.css+`">x</div>`, "div")
+		if st.OverflowX != c.x || st.OverflowY != c.y || st.Overflow != c.o {
+			t.Errorf("%s: x %d y %d overflow %d, want %d %d %d", c.css, st.OverflowX, st.OverflowY, st.Overflow, c.x, c.y, c.o)
+		}
+	}
+}

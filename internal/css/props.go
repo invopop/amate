@@ -327,18 +327,27 @@ func (c *ctx) applyEffects(st *Style, name string, v []Token, t Token, word stri
 			}
 		}
 	case "overflow", "overflow-x", "overflow-y":
-		switch word {
-		case "hidden":
-			st.Overflow = OverflowHidden
-		case "clip":
-			st.Overflow = OverflowClip
-		case "scroll":
-			st.Overflow = OverflowScroll
-		case "auto":
-			st.Overflow = OverflowAuto
-		case "visible":
-			st.Overflow = OverflowVisible
+		var vals []Overflow
+		for _, tk := range v {
+			if tk.Type != TokIdent {
+				continue
+			}
+			if o, ok := overflowWord(stripVendor(strings.ToLower(tk.Text))); ok {
+				vals = append(vals, o)
+			}
 		}
+		if len(vals) == 0 {
+			break
+		}
+		switch name {
+		case "overflow-x":
+			st.OverflowX = vals[0]
+		case "overflow-y":
+			st.OverflowY = vals[0]
+		default:
+			st.OverflowX, st.OverflowY = vals[0], vals[len(vals)-1]
+		}
+		st.Overflow = combineOverflow(st.OverflowX, st.OverflowY)
 	case "object-fit":
 		switch word {
 		case "contain":
@@ -2165,8 +2174,8 @@ func copyProp(dst, src *Style, name string) {
 		dst.VerticalAlign, dst.VerticalAlignLength = src.VerticalAlign, src.VerticalAlignLength
 	case "text-overflow":
 		dst.TextOverflow = src.TextOverflow
-	case "overflow":
-		dst.Overflow = src.Overflow
+	case "overflow", "overflow-x", "overflow-y":
+		dst.Overflow, dst.OverflowX, dst.OverflowY = src.Overflow, src.OverflowX, src.OverflowY
 	case "contain":
 		dst.Contain = src.Contain
 	case "float":
@@ -2364,4 +2373,36 @@ func clearFeatures(st *Style, tags ...string) {
 		}
 	}
 	st.FontFeatures = out
+}
+
+func overflowWord(w string) (Overflow, bool) {
+	switch w {
+	case "hidden":
+		return OverflowHidden, true
+	case "clip":
+		return OverflowClip, true
+	case "scroll":
+		return OverflowScroll, true
+	case "auto", "overlay":
+		return OverflowAuto, true
+	case "visible":
+		return OverflowVisible, true
+	}
+	return 0, false
+}
+
+// combineOverflow is the overflow of a box from its two axes: where one
+// axis scrolls or hides, the box is a scroll container (CSS Overflow 3
+// §3: the other axis's visible then acts as auto, its clip as hidden);
+// else it clips if either axis does.
+func combineOverflow(x, y Overflow) Overflow {
+	for _, o := range []Overflow{x, y} {
+		if o == OverflowHidden || o == OverflowScroll || o == OverflowAuto {
+			return o
+		}
+	}
+	if x == OverflowClip || y == OverflowClip {
+		return OverflowClip
+	}
+	return OverflowVisible
 }
