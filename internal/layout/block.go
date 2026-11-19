@@ -451,9 +451,20 @@ func (d *Doc) layoutAbs(cb *Box, cbFrag *Fragment) {
 		x, y, w, h = 0, 0, d.cw, d.ch
 		tops = fragmentTops(cbFrag)
 	}
+	var at map[*Box][]placed
 	for _, ab := range cb.Abs {
 		if ab.Fixed {
 			continue
+		}
+		var static *[2]float64
+		st := ab.Style
+		if st.Top.IsAuto() && st.Bottom.IsAuto() || st.Left.IsAuto() && st.Right.IsAuto() {
+			if at == nil {
+				at = placements(cbFrag)
+			}
+			if sx, sy, ok := staticPosition(ab, at); ok {
+				static = &[2]float64{sx, sy}
+			}
 		}
 		if cb == d.root && d.seq != nil {
 			// The initial containing block is the page area of the page
@@ -465,7 +476,7 @@ func (d *Doc) layoutAbs(cb *Box, cbFrag *Fragment) {
 				x, y, w, h = 0, d.seq.tops[n], st.AreaWidth(), st.AreaHeight()
 			}
 		}
-		cbFrag.Children = append(cbFrag.Children, d.placeAbs(ab, x, y, w, h))
+		cbFrag.Children = append(cbFrag.Children, d.placeAbs(ab, x, y, w, h, static))
 	}
 }
 
@@ -483,8 +494,9 @@ func (d *Doc) pageOfAnchor(ab *Box, tops map[*Box]float64) (int, bool) {
 // placeAbs lays out one absolutely positioned box inside the containing
 // block rectangle: shrink-to-fit unless both left and right pin its
 // width, then offset by the insets (bottom and right measured from the
-// far edges).
-func (d *Doc) placeAbs(ab *Box, x, y, w, h float64) *Fragment {
+// far edges), or, along an axis with both insets auto, placed at its
+// static position when it has one.
+func (d *Doc) placeAbs(ab *Box, x, y, w, h float64, static *[2]float64) *Fragment {
 	st := ab.Style
 	ae := resolveEdges(st, w)
 	opts := layoutOpts{forceW: -1, forceH: -1, shrink: true, avail: w}
@@ -512,6 +524,8 @@ func (d *Doc) placeAbs(ab *Box, x, y, w, h float64) *Fragment {
 		fx = x + st.Left.Resolve(w, 0) + ae.margin[css.Left]
 	case right:
 		fx = x + w - st.Right.Resolve(w, 0) - frag.W - ae.margin[css.Right]
+	case static != nil:
+		fx = static[0] + ae.margin[css.Left]
 	}
 	fy := y + ae.margin[css.Top]
 	switch {
@@ -519,6 +533,8 @@ func (d *Doc) placeAbs(ab *Box, x, y, w, h float64) *Fragment {
 		fy = y + st.Top.Resolve(h, 0) + ae.margin[css.Top]
 	case !st.Bottom.IsAuto():
 		fy = y + h - st.Bottom.Resolve(h, 0) - frag.H - ae.margin[css.Bottom]
+	case static != nil:
+		fy = static[1] + ae.margin[css.Top]
 	}
 	shiftFragment(frag, fx-frag.X, fy-frag.Y)
 	frag.OutOfFlow = true

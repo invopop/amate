@@ -84,6 +84,10 @@ type Box struct {
 	BgImage *Image
 	Abs     []*Box
 	Fixed   bool
+	// After is, for an absolutely positioned box, the in-flow box before
+	// it among its parent's children (nil when it comes first): where it
+	// would have been, its static position, follows that box.
+	After *Box
 	// FootnoteNo numbers a float: footnote box, from assignCounters; a
 	// call box points at its footnote body through Footnote.
 	FootnoteNo int
@@ -725,6 +729,11 @@ func (b *builder) outOfFlow(box *Box, st *css.Style) {
 	box.Fixed = st.Position == css.PositionFixed
 	cb.Abs = append(cb.Abs, box)
 	b.oofPending = true
+	if n := len(b.parents); n > 0 {
+		if kids := b.parents[n-1].Children; len(kids) > 0 {
+			box.After = kids[len(kids)-1]
+		}
+	}
 	if n := len(b.parents); n > 0 && box.Parent == nil {
 		// Not among its parent's children, but it still belongs there (the
 		// page it lands on is its parent's).

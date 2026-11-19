@@ -687,6 +687,12 @@ These came from the reftests under `testdata/examples/wpt`.
   in that parent's group; it keeps the overflow clips between it and its
   context. Floats and block backgrounds are not yet separated from
   inline content.
+- **Static position** (CSS 2.1 §10.3.7, §10.6.4, `layout/static.go`):
+  an absolutely positioned box with both insets of an axis auto goes
+  where it would have been in flow, read off the final fragments of the
+  in-flow box it follows (`Box.After`) once its containing block is laid
+  out: an inline-level box right after that box on its line, a
+  block-level one below it, or at the start of its parent's content.
 - **Opacity** paints the box and everything in its stacking context as
   one transparency group (`pdf/group.go`), a form XObject drawn with the
   opacity. A tagged document scales each drawing's alpha instead, since
