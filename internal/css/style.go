@@ -113,6 +113,7 @@ type Style struct {
 	VerticalAlignLength Value
 	Direction           Direction
 	WritingMode         WritingMode
+	Sideways            bool // a sideways-* writing mode: every character turned
 	TextOrientation     TextOrientation
 	UnicodeBidi         UnicodeBidi
 
@@ -261,7 +262,7 @@ func inheritFrom(parent *Style) *Style {
 	st.LetterSpacing = parent.LetterSpacing
 	st.WordSpacing = parent.WordSpacing
 	st.Direction = parent.Direction
-	st.WritingMode = parent.WritingMode
+	st.WritingMode, st.Sideways = parent.WritingMode, parent.Sideways
 	st.TextOrientation = parent.TextOrientation
 	st.Visibility = parent.Visibility
 	st.BorderCollapse = parent.BorderCollapse
@@ -290,6 +291,15 @@ func (s *Style) Clone() *Style {
 		}
 	}
 	return &c
+}
+
+// Orientation is how the characters of vertical text are set: all turned
+// in a sideways writing mode, whatever text-orientation says.
+func (s *Style) Orientation() TextOrientation {
+	if s.Sideways {
+		return OrientSideways
+	}
+	return s.TextOrientation
 }
 
 // IsInlineLevel reports whether the box participates in inline layout.

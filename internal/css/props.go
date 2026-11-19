@@ -1015,9 +1015,7 @@ func (c *ctx) applyWrap(st *Style, name string, _ []Token, _ Token, word string)
 	case "writing-mode":
 		if wm, ok := writingModeWord(word); ok {
 			st.WritingMode = wm
-			if strings.HasPrefix(strings.ToLower(word), "sideways") {
-				st.TextOrientation = OrientSideways
-			}
+			st.Sideways = strings.HasPrefix(strings.ToLower(word), "sideways")
 		}
 	case "text-orientation":
 		switch word {
@@ -2141,7 +2139,7 @@ func copyProp(dst, src *Style, name string) {
 	case "direction":
 		dst.Direction = src.Direction
 	case "writing-mode":
-		dst.WritingMode = src.WritingMode
+		dst.WritingMode, dst.Sideways = src.WritingMode, src.Sideways
 	case "text-orientation":
 		dst.TextOrientation = src.TextOrientation
 	case "width":

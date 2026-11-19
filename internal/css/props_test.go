@@ -290,7 +290,7 @@ func TestViewportUnits(t *testing.T) {
 }
 
 // TestContainAndBreaks checks contain keywords, text-orientation (and
-// the orientation sideways writing modes imply) and column breaks.
+// the orientation sideways writing modes impose) and column breaks.
 func TestContainAndBreaks(t *testing.T) {
 	for _, c := range []struct {
 		css   string
@@ -302,8 +302,12 @@ func TestContainAndBreaks(t *testing.T) {
 		{"contain: size; contain: none", func(st *Style) bool { return st.Contain == 0 }},
 		{"text-orientation: upright", func(st *Style) bool { return st.TextOrientation == OrientUpright }},
 		{"writing-mode: sideways-rl", func(st *Style) bool {
-			return st.WritingMode == WritingVerticalRL && st.TextOrientation == OrientSideways
+			return st.WritingMode == WritingVerticalRL && st.Orientation() == OrientSideways
 		}},
+		{"writing-mode: sideways-lr; text-orientation: upright", func(st *Style) bool {
+			return st.WritingMode == WritingVerticalLR && st.Orientation() == OrientSideways
+		}},
+		{"writing-mode: sideways-rl; writing-mode: vertical-rl", func(st *Style) bool { return st.Orientation() == OrientMixed }},
 		{"break-before: column; break-after: avoid-column", func(st *Style) bool {
 			return st.BreakBefore == BreakColumn && st.BreakAfter == BreakAvoid
 		}},
@@ -316,5 +320,11 @@ func TestContainAndBreaks(t *testing.T) {
 	st := styleOfTag(t, "div { text-orientation: upright; contain: paint }", `<div><p>x</p></div>`, "p")
 	if st.TextOrientation != OrientUpright || st.Contain != 0 {
 		t.Errorf("child: orientation %d, contain %d; want inherited upright and no containment", st.TextOrientation, st.Contain)
+	}
+	// A sideways writing mode inherits with the writing mode, past a
+	// child's own text-orientation.
+	st = styleOfTag(t, "div { writing-mode: sideways-rl } p { text-orientation: mixed }", `<div><p>x</p></div>`, "p")
+	if st.Orientation() != OrientSideways {
+		t.Errorf("child of sideways-rl: orientation %d, want sideways", st.Orientation())
 	}
 }

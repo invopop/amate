@@ -47,9 +47,10 @@ func (e *Engine) installWindow() {
 		if math.IsNaN(delay) {
 			delay = 0
 		}
+		// The runtime reuses the arguments' storage: the timer keeps a copy.
 		var args []goja.Value
 		if len(call.Arguments) > 2 {
-			args = call.Arguments[2:]
+			args = append(args, call.Arguments[2:]...)
 		}
 		t := e.addTask(e.now+delay, fn, args)
 		if interval {

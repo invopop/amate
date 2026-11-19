@@ -262,7 +262,7 @@ func (d *Doc) flattenNow(b *Box, cbW, cbH float64, cbHKnown bool) *paragraph {
 		it.runs = d.fonts.Shape(text.Item{Text: it.runes, Families: it.style.FontFamily, Weight: it.style.FontWeight,
 			Style: it.style.FontStyle, Size: it.style.FontSize, RTL: p.rtl, Lang: d.lang,
 			Override: it.style.UnicodeBidi == css.BidiOverride, Bidi: spans, Breaks: brk, Features: it.style.FontFeatures,
-			Vertical: d.turned, Orientation: it.style.TextOrientation})
+			Vertical: d.turned, Orientation: it.style.Orientation()})
 		it.prefix = prefixAdvances(it.runs, len(it.runes), it.style.LetterSpacing)
 	}
 	return p
@@ -1241,7 +1241,7 @@ func (d *Doc) textIntrinsic(b *Box) (float64, float64) {
 	}
 	runs := d.fonts.Shape(text.Item{Text: runes, Families: b.Style.FontFamily, Weight: b.Style.FontWeight,
 		Style: b.Style.FontStyle, Size: b.Style.FontSize, RTL: b.Style.Direction == css.RTL, Lang: d.lang,
-		Features: b.Style.FontFeatures, Vertical: d.turned, Orientation: b.Style.TextOrientation})
+		Features: b.Style.FontFeatures, Vertical: d.turned, Orientation: b.Style.Orientation()})
 	prefix := prefixAdvances(runs, len(runes), b.Style.LetterSpacing)
 	total := prefix[len(runes)]
 	if !b.Style.WhiteSpace.Wraps() {

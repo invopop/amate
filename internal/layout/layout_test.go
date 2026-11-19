@@ -20,6 +20,12 @@ import (
 // fonts only, so tests can assert fragment positions in points.
 func layoutHTML(t *testing.T, src string) *Result {
 	t.Helper()
+	return layoutWith(t, src, text.NewFonts(text.Options{}))
+}
+
+// layoutWith lays out a document given as a string with the given fonts.
+func layoutWith(t *testing.T, src string, fonts *text.Fonts) *Result {
+	t.Helper()
 	doc, err := html.Parse(strings.NewReader(src))
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +41,7 @@ func layoutHTML(t *testing.T, src string) *Result {
 		}
 	}
 	res := css.NewResolver(doc, sheets...)
-	r, err := Layout(context.Background(), doc, res, text.NewFonts(text.Options{}), testImages, "")
+	r, err := Layout(context.Background(), doc, res, fonts, testImages, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -598,12 +598,26 @@ func (d *Doc) marginArea(ps *css.PageStyle, name string) (x, y, w, h float64, ok
 	return 0, 0, 0, 0, false
 }
 
+// marginBoxOrder is the order the margin boxes paint in (CSS Paged
+// Media, painting order): clockwise round the page from the top left
+// corner. A box spanning a whole edge paints before that edge's others.
+var marginBoxOrder = []string{
+	"top", "top-left-corner", "top-left", "top-center", "top-right", "top-right-corner",
+	"right", "right-top", "right-middle", "right-bottom",
+	"bottom", "bottom-right-corner", "bottom-right", "bottom-center", "bottom-left", "bottom-left-corner",
+	"left", "left-bottom", "left-middle", "left-top",
+}
+
 // layoutMarginBoxes lays out the page margin boxes for the current page
-// counters, in page coordinates.
+// counters, in page coordinates and painting order.
 func (d *Doc) layoutMarginBoxes(ps *css.PageStyle) []*Fragment {
 	var out []*Fragment
 	widths := map[string]map[string][2]float64{"top": d.edgeWidths(ps, "top"), "bottom": d.edgeWidths(ps, "bottom")}
-	for name, mst := range ps.MarginBoxes {
+	for _, name := range marginBoxOrder {
+		mst, ok := ps.MarginBoxes[name]
+		if !ok {
+			continue
+		}
 		x, y, w, h, ok := d.marginArea(ps, name)
 		if !ok || w <= 0.01 || h <= 0.01 {
 			// A margin box without area shows nothing (measured: a page

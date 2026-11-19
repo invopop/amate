@@ -240,6 +240,34 @@ body { margin: 0; font-family: "Liberation Sans"; font-size: 11pt }</style><p>bo
 	}
 }
 
+// TestMarginBoxOrder checks that the margin boxes come out in their
+// painting order, clockwise from the top left corner, whatever order the
+// style sheet gives them in, so overlapping boxes paint the same way on
+// every render.
+func TestMarginBoxOrder(t *testing.T) {
+	names := []string{"top-left-corner", "top-left", "top-center", "top-right", "top-right-corner",
+		"right-top", "right-middle", "right-bottom",
+		"bottom-right-corner", "bottom-right", "bottom-center", "bottom-left", "bottom-left-corner",
+		"left-bottom", "left-middle", "left-top"}
+	var rules []string
+	for i := len(names) - 1; i >= 0; i-- {
+		rules = append(rules, "@"+names[i]+` { content: "`+string(rune('A'+i))+`" }`)
+	}
+	src := `<style>@page { size: 400pt 300pt; margin: 54pt; ` + strings.Join(rules, " ") + ` } body { margin: 0 }</style><p>body</p>`
+	for run := 0; run < 5; run++ {
+		r := layoutHTML(t, src)
+		got := ""
+		for _, mb := range r.Pages[0].MarginBox {
+			if tf := textOf(mb); tf != nil {
+				got += strings.TrimSpace(string(tf.Text.Runes))
+			}
+		}
+		if want := "ABCDEFGHIJKLMNOP"; got != want {
+			t.Fatalf("margin boxes in order %s, want %s", got, want)
+		}
+	}
+}
+
 // TestAbsoluteBoxPageArea checks that an absolutely positioned box
 // whose containing block is the initial one is placed against the page
 // area of the page it lands on: a cover page with margin 0 and a later

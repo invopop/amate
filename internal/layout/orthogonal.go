@@ -220,7 +220,7 @@ func turnText(f *Fragment, px, py float64) []*Fragment {
 	ups := 0
 	orient := css.OrientMixed
 	if f.Box != nil && f.Box.Style != nil {
-		orient = f.Box.Style.TextOrientation
+		orient = f.Box.Style.Orientation()
 	}
 	prev := false
 	for i, g := range t.Glyphs {

@@ -652,8 +652,8 @@ These came from the reftests under `testdata/examples/wpt`.
   shaper gives each a full em along the line and applies the font's
   `vert` forms (brackets, the long vowel mark, punctuation in the
   corner), and `turnText` centres each across the line. `upright` sets
-  every character so, `sideways` (and the `sideways-*` writing modes)
-  none. Images keep their natural size upright. A vertical flow is not
+  every character so, `sideways` none, and the `sideways-*` writing
+  modes none whatever `text-orientation` says (`Style.Orientation`). Images keep their natural size upright. A vertical flow is not
   split across pages, and a horizontal box inside a vertical one is
   laid out as part of the vertical flow.
 - **Flex containers break across pages and columns**
