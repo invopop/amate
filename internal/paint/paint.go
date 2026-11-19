@@ -45,6 +45,9 @@ type Painter struct {
 	pending  map[*layout.Box][]layer
 	// root is the fragment of the root element, the root stacking context.
 	root *layout.Fragment
+	// bounds is the clip in force in flow coordinates, nil when there is
+	// none (or a transform makes flow coordinates meaningless).
+	bounds *[4]float64
 }
 
 // SetFonts lets SVG images draw their <text> with the document's fonts.
@@ -408,16 +411,20 @@ func (pt *Painter) fragment(f *layout.Fragment) {
 		pt.page.Save()
 		defer pt.page.Restore()
 		pt.applyTransform(f.Box.Style.Transform, f, f.Box.Style.TransformOrigin)
+		bounds := pt.bounds
+		pt.bounds = nil
+		defer func() { pt.bounds = bounds }()
 	}
 	if f.Box != nil && f.Box.Style.Opacity < 1 {
 		pt.page.BeginGroup(f.Box.Style.Opacity)
 		defer pt.page.EndGroup()
 	}
-	if pt.visible(f) {
+	if pt.visible(f) && pt.inBounds(f) {
 		pt.decoration(f, true)
 		pt.decoration(f, false)
 	}
 	clip := clips(f)
+	bounds := pt.bounds
 	if clip {
 		pt.page.Save()
 		pt.clip(f)
@@ -425,6 +432,7 @@ func (pt *Painter) fragment(f *layout.Fragment) {
 	pt.children(f, f == pt.root || stacking(f.Box))
 	if clip {
 		pt.page.Restore()
+		pt.bounds = bounds
 	}
 	if pt.visible(f) {
 		pt.link(f)

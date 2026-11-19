@@ -730,8 +730,13 @@ func (b *builder) outOfFlow(box *Box, st *css.Style) {
 	cb.Abs = append(cb.Abs, box)
 	b.oofPending = true
 	if n := len(b.parents); n > 0 {
-		if kids := b.parents[n-1].Children; len(kids) > 0 {
-			box.After = kids[len(kids)-1]
+		// White space between blocks goes away; the box follows what
+		// came before it.
+		kids := b.parents[n-1].Children
+		for i := len(kids) - 1; i >= 0 && box.After == nil; i-- {
+			if !isWhitespaceText(kids[i]) {
+				box.After = kids[i]
+			}
 		}
 	}
 	if n := len(b.parents); n > 0 && box.Parent == nil {

@@ -76,6 +76,9 @@ type pager struct {
 	// repeat is the height of the header rows a table repeats at the top
 	// of every page a row continues onto, kept free below the page top.
 	repeat float64
+	// contentMax and boxMax are, in a column strip, the lowest line and
+	// box placed so far (the document's own track the pages).
+	contentMax, boxMax float64
 }
 
 // edgeEntry is an open box's top edge and whether a forced break has
@@ -842,6 +845,9 @@ func (bl *blockLayout) layoutInlineContent() {
 	if len(lines) > 0 && bl.pg != nil && bl.pg.seq != nil {
 		d.contentMax = maxf(d.contentMax, contentY+h)
 	}
+	if len(lines) > 0 && bl.pg != nil && bl.pg.cols != nil {
+		bl.pg.contentMax = maxf(bl.pg.contentMax, contentY+h)
+	}
 	bl.contentBottom = contentY + h
 	hasContent := len(lines) > 0 || bl.hasTopBP || bl.hasBottomBP || bl.fh > 0 || bl.minH > 0
 	if !hasContent {
@@ -871,10 +877,13 @@ func (bl *blockLayout) layoutBlockChildren() {
 		}
 		cf := bl.layoutChild(i, c, curY, childP)
 		bl.frag.Children = append(bl.frag.Children, cf)
-		if pg != nil && pg.cols == nil {
-			// Page flow only: column strips have their own coordinates.
-			// A box reaching onto a page holds it as one starting there.
+		// A box reaching onto a page (or column) holds it as one
+		// starting there.
+		switch {
+		case pg != nil && pg.cols == nil:
 			d.boxMax = maxf(d.boxMax, maxf(cf.Y, cf.Y+cf.H-0.05))
+		case pg != nil:
+			pg.boxMax = maxf(pg.boxMax, maxf(cf.Y, cf.Y+cf.H-0.05))
 		}
 		if fr != nil {
 			if !framed(c) {
@@ -1011,7 +1020,11 @@ func (bl *blockLayout) layoutChild(i int, c *Box, curY float64, childP *margins)
 			ah = pg.usable(cf.Y)
 		}
 		top := pg.top(cf.Y)
-		if ah >= pg.usable(cf.Y)-0.01 && d.contentMax <= top+0.01 && d.boxMax < top-0.01 {
+		contentMax, boxMax := d.contentMax, d.boxMax
+		if pg.cols != nil {
+			contentMax, boxMax = pg.contentMax, pg.boxMax
+		}
+		if ah >= pg.usable(cf.Y)-0.01 && contentMax <= top+0.01 && boxMax < top-0.01 {
 			// Taller than a page that holds nothing yet but the open
 			// boxes' top edges: the next one would not hold it either.
 			ah = 0
@@ -2185,7 +2198,9 @@ func (cs *colSeq) remap(f *Fragment) {
 		}
 		i := cs.colOf(f.Y)
 		later := make([][]piece, len(f.Children))
+		starts := make([]int, len(f.Children))
 		for k, ch := range f.Children {
+			starts[k] = cs.colOf(ch.Y)
 			later[k] = walk(ch)
 		}
 		sy, sh := f.Y, f.H
@@ -2213,7 +2228,16 @@ func (cs *colSeq) remap(f *Fragment) {
 		}
 		kids := f.Children[:0:0]
 		for k, ch := range f.Children {
-			kids = append(kids, ch)
+			// A child starting in a later column than f (pushed there,
+			// or a line) belongs to f's piece in that column.
+			home := &kids
+			for _, own := range pieces {
+				if own.col == starts[k] && !ch.IsLine && ch.Text == nil {
+					home = &own.f.Children
+					break
+				}
+			}
+			*home = append(*home, ch)
 		next:
 			for _, p := range later[k] {
 				for _, own := range pieces {
@@ -2637,10 +2661,15 @@ type layoutSnap struct {
 	plan       *floatPlan
 	contentMax float64
 	boxMax     float64
+	// colContent and colBox are the column strip's own (pager fields).
+	colContent, colBox float64
 }
 
 func (d *Doc) snapshot(pg *pager) layoutSnap {
 	s := layoutSnap{pinned: len(d.pinned), fnPage: map[int][]*Fragment{}, plan: d.floats.snapshot(), contentMax: d.contentMax, boxMax: d.boxMax}
+	if pg != nil {
+		s.colContent, s.colBox = pg.contentMax, pg.boxMax
+	}
 	for k, v := range d.fnPage {
 		s.fnPage[k] = append([]*Fragment(nil), v...)
 	}
@@ -2662,6 +2691,9 @@ func (d *Doc) restore(s layoutSnap, pg *pager) {
 	d.floats.restore(s.plan)
 	d.contentMax = s.contentMax
 	d.boxMax = s.boxMax
+	if pg != nil {
+		pg.contentMax, pg.boxMax = s.colContent, s.colBox
+	}
 	if pg != nil && pg.seq != nil {
 		copy(pg.seq.reserves, s.reserves)
 		for i := len(s.reserves); i < len(pg.seq.reserves); i++ {

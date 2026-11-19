@@ -120,3 +120,29 @@ aside { float: page bottom; height: 40pt; margin: 0 }</style><div class="c"><p>a
 		t.Errorf("column text %q at y=%.1f reaches below the float's top (220)", string(low.Text.Runes), low.Y)
 	}
 }
+
+// TestMulticolPushedChild checks a box that cannot split and fills a
+// column, inside a flex item that crosses a column break: it moves to
+// the next column, which the content above it already holds, and its
+// fragment sits under its parent's piece in that column.
+func TestMulticolPushedChild(t *testing.T) {
+	r := layoutHTML(t, `<style>body{margin:0}</style><div style="width:100pt;height:100pt;columns:2;column-gap:0;column-fill:auto">
+<div style="display:flex;flex-wrap:wrap"><div style="height:20pt;width:50pt"></div>
+<div id="item" style="width:50pt;line-height:0"><div style="contain:size;height:20pt"></div><div id="tall" style="contain:size;height:100pt"></div></div></div></div>`)
+	tall := byID(t, r, "tall")
+	if !near(tall.X, 50) || !near(tall.Y, 0) {
+		t.Errorf("monolithic box at %.2f,%.2f, want the top of the second column (50,0)", tall.X, tall.Y)
+	}
+	var holder *Fragment
+	findFrag(r, func(f *Fragment) bool {
+		for _, c := range f.Children {
+			if c == tall {
+				holder = f
+			}
+		}
+		return false
+	})
+	if holder == nil || holder.Box == nil || attr(holder.Box.Node, "id") != "item" || !near(holder.X, 50) {
+		t.Errorf("monolithic box held by %+v, want the item's piece in the second column", holder)
+	}
+}

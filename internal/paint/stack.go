@@ -194,7 +194,11 @@ func (pt *Painter) children(f *layout.Fragment, context bool) {
 func (pt *Painter) layer(l layer) {
 	if len(l.clips) > 0 {
 		pt.page.Save()
-		defer pt.page.Restore()
+		bounds := pt.bounds
+		defer func() {
+			pt.page.Restore()
+			pt.bounds = bounds
+		}()
 		for _, c := range l.clips {
 			pt.clip(c)
 		}
@@ -219,4 +223,22 @@ func (pt *Painter) clip(f *layout.Fragment) {
 		y, h = y-far, h+2*far
 	}
 	pt.page.ClipRect(x, y, w, h)
+	r := [4]float64{x, y, x + w, y + h}
+	if b := pt.bounds; b != nil {
+		r = [4]float64{max(r[0], b[0]), max(r[1], b[1]), min(r[2], b[2]), min(r[3], b[3])}
+	}
+	pt.bounds = &r
+}
+
+// inBounds reports whether f reaches into the clip in force: a box lying
+// wholly outside it paints nothing, so its background is not drawn at
+// all (rasterisers let a fill just past a clip's edge tint the pixels
+// along it).
+func (pt *Painter) inBounds(f *layout.Fragment) bool {
+	b := pt.bounds
+	if b == nil {
+		return true
+	}
+	const eps = 0.01
+	return f.X < b[2]-eps && f.X+f.W > b[0]+eps && f.Y < b[3]-eps && f.Y+f.H > b[1]+eps
 }

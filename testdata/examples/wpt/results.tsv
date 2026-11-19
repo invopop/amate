@@ -21,7 +21,7 @@ css/css-break/background-image-001.html	reftest	fail	31295 pixels differ, by up 
 css/css-break/background-image-002.html	reftest	fail	30261 pixels differ, by up to 255 (css/css-break/background-image-002-ref.html)
 css/css-break/background-image-003.html	reftest	fail	1107 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/background-image-004.html	reftest	fail	2382 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/background-image-005.html	reftest	fail	3121 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/background-image-005.html	reftest	fail	3096 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/background-image-006.html	reftest	fail	6276 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/background-image-007.html	reftest	pass	
 css/css-break/become-unfragmented-001.html	reftest	pass	
@@ -78,7 +78,7 @@ css/css-break/box-decoration-break-clone-008.html	reftest	fail	1500 pixels diffe
 css/css-break/box-decoration-break-clone-009.html	reftest	pass	
 css/css-break/box-decoration-break-clone-010.html	reftest	fail	6000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/box-decoration-break-clone-011.html	reftest	fail	100 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/box-decoration-break-clone-012.html	reftest	fail	4000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/box-decoration-break-clone-012.html	reftest	fail	8000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/box-decoration-break-clone-013.html	reftest	fail	3600 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/box-decoration-break-clone-014.html	reftest	fail	1500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/box-decoration-break-clone-015.html	reftest	fail	1500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -99,8 +99,8 @@ css/css-break/box-decoration-break-clone-029.html	reftest	fail	1500 pixels diffe
 css/css-break/box-decoration-break-clone-030.html	reftest	fail	1600 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/box-decoration-break-clone-031.html	reftest	fail	1600 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/box-decoration-break-clone-032-crash.html	crashtest	pass	
-css/css-break/box-decoration-break-clone-033.html	reftest	fail	1900 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/box-decoration-break-clone-034.html	reftest	fail	1900 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/box-decoration-break-clone-033.html	reftest	fail	1600 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/box-decoration-break-clone-034.html	reftest	fail	1600 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/box-decoration-break-clone-035-crash.html	crashtest	pass	
 css/css-break/box-decoration-break-clone-036-crash.html	crashtest	pass	
 css/css-break/box-decoration-break-clone-037.html	reftest	fail	950 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -144,9 +144,9 @@ css/css-break/break-between-force-001.html	reftest	fail	10000 pixels differ, by 
 css/css-break/break-between-force-002.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/break-float-dynamic-001.html	reftest	pass	
 css/css-break/break-float-dynamic-002.html	reftest	pass	
-css/css-break/break-inside-avoid-min-block-size-1.html	reftest	fail	132980 pixels differ, by up to 255 (css/css-break/break-inside-avoid-min-block-size-1-ref.html)
-css/css-break/break-inside-avoid-min-block-size-2.html	reftest	fail	81940 pixels differ, by up to 255 (css/css-break/break-inside-avoid-min-block-size-2-ref.html)
-css/css-break/break-inside-avoid-multicol-001-print.html	reftest	fail	36864 pixels differ, by up to 255 (css/css-break/break-inside-avoid-multicol-001-print-ref.html)
+css/css-break/break-inside-avoid-min-block-size-1.html	reftest	fail	49500 pixels differ, by up to 255 (css/css-break/break-inside-avoid-min-block-size-1-ref.html)
+css/css-break/break-inside-avoid-min-block-size-2.html	reftest	fail	40220 pixels differ, by up to 255 (css/css-break/break-inside-avoid-min-block-size-2-ref.html)
+css/css-break/break-inside-avoid-multicol-001-print.html	reftest	fail	18432 pixels differ, by up to 255 (css/css-break/break-inside-avoid-multicol-001-print-ref.html)
 css/css-break/break-inside-avoid-multicol-iframe-crash-print.html	reftest	pass	
 css/css-break/break-nested-float-in-table-001-print.html	reftest	pass	
 css/css-break/break-overflowed-block-dynamic-001.html	reftest	pass	
@@ -167,8 +167,8 @@ css/css-break/chrome-bug-1318455-crash.html	crashtest	pass
 css/css-break/class-c-breakpoint-after-float-000.html	reftest	pass	
 css/css-break/class-c-breakpoint-after-float-001.html	reftest	pass	
 css/css-break/class-c-breakpoint-after-float-002.html	reftest	pass	
-css/css-break/class-c-breakpoint-after-float-003.html	reftest	fail	500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/class-c-breakpoint-after-float-004.html	reftest	fail	1000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/class-c-breakpoint-after-float-003.html	reftest	pass	
+css/css-break/class-c-breakpoint-after-float-004.html	reftest	fail	1400 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/clear-br-in-size-containment-crash.html	crashtest	pass	
 css/css-break/clear-float-in-size-containment-crash.html	crashtest	pass	
 css/css-break/clear-past-float-with-oof-twice-crash.html	crashtest	pass	
@@ -185,10 +185,10 @@ css/css-break/fieldset-002.html	reftest	pass
 css/css-break/fieldset-003.html	reftest	fail	27640 pixels differ, by up to 82 (css/css-break/fieldset-003-ref.html)
 css/css-break/fieldset-004.html	reftest	fail	58000 pixels differ, by up to 82 (css/css-break/fieldset-004-ref.html)
 css/css-break/fieldset-005.html	reftest	pass	
-css/css-break/fieldset-006.html	reftest	fail	8565 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/fieldset-006.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/fieldset-007.html	reftest	fail	4000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square-only.html)
-css/css-break/fieldset-008.html	reftest	fail	3000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/fieldset-009.html	reftest	fail	3000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/fieldset-008.html	reftest	pass	
+css/css-break/fieldset-009.html	reftest	pass	
 css/css-break/fieldset.html	reftest	pass	
 css/css-break/firefox-bug-1693616-001-crash.html	crashtest	pass	
 css/css-break/firefox-bug-1693616-002-crash.html	crashtest	pass	
@@ -200,7 +200,7 @@ css/css-break/flexbox/auto-height-flex-item-in-multicol-crash.html	crashtest	pas
 css/css-break/flexbox/button-in-multicol-crash.html	crashtest	pass	
 css/css-break/flexbox/fixed-flex-item-inside-abs-flex-in-multicol-crash.html	crashtest	pass	
 css/css-break/flexbox/flex-container-fragmentation-001.html	reftest	pass	
-css/css-break/flexbox/flex-container-fragmentation-002.html	reftest	fail	950 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/flex-container-fragmentation-002.html	reftest	pass	
 css/css-break/flexbox/flex-container-fragmentation-003.html	reftest	fail	1250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/flex-container-fragmentation-004.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/flex-container-fragmentation-005.html	reftest	fail	1250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -210,7 +210,7 @@ css/css-break/flexbox/flex-container-fragmentation-008.html	reftest	pass
 css/css-break/flexbox/flex-container-fragmentation-009.html	reftest	pass	
 css/css-break/flexbox/flex-container-fragmentation-010.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/flex-container-fragmentation-011.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/flex-fragmented-with-float-descendant-001.html	reftest	fail	4852 pixels differ, by up to 255 (css/css-break/flexbox/flex-fragmented-with-float-descendant-001-ref.html)
+css/css-break/flexbox/flex-fragmented-with-float-descendant-001.html	reftest	fail	4868 pixels differ, by up to 255 (css/css-break/flexbox/flex-fragmented-with-float-descendant-001-ref.html)
 css/css-break/flexbox/flex-item-content-overflow-001a.html	reftest	pass	
 css/css-break/flexbox/flex-item-content-overflow-001b.html	reftest	pass	
 css/css-break/flexbox/flex-item-content-overflow-002a.html	reftest	pass	
@@ -234,14 +234,14 @@ css/css-break/flexbox/multi-line-column-flex-fragmentation-005.html	reftest	pass
 css/css-break/flexbox/multi-line-column-flex-fragmentation-006.html	reftest	fail	2000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-column-flex-fragmentation-007.html	reftest	fail	4000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-column-flex-fragmentation-008.html	reftest	pass	
-css/css-break/flexbox/multi-line-column-flex-fragmentation-009.html	reftest	fail	4000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-column-flex-fragmentation-009.html	reftest	pass	
 css/css-break/flexbox/multi-line-column-flex-fragmentation-010.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-column-flex-fragmentation-011.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-column-flex-fragmentation-012.html	reftest	pass	
 css/css-break/flexbox/multi-line-column-flex-fragmentation-013.html	reftest	pass	
 css/css-break/flexbox/multi-line-column-flex-fragmentation-014.html	reftest	pass	
-css/css-break/flexbox/multi-line-column-flex-fragmentation-015.html	reftest	fail	1500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-column-flex-fragmentation-016.html	reftest	fail	2000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-column-flex-fragmentation-015.html	reftest	pass	
+css/css-break/flexbox/multi-line-column-flex-fragmentation-016.html	reftest	fail	1200 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-column-flex-fragmentation-017.html	reftest	fail	1500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-column-flex-fragmentation-018.html	reftest	fail	500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-column-flex-fragmentation-019.html	reftest	fail	500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -259,18 +259,18 @@ css/css-break/flexbox/multi-line-column-flex-fragmentation-030.html	reftest	pass
 css/css-break/flexbox/multi-line-column-flex-fragmentation-031.html	reftest	pass	
 css/css-break/flexbox/multi-line-column-flex-fragmentation-032.html	reftest	pass	
 css/css-break/flexbox/multi-line-column-flex-fragmentation-033.html	reftest	pass	
-css/css-break/flexbox/multi-line-column-flex-fragmentation-034.html	reftest	fail	4400 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-column-flex-fragmentation-034.html	reftest	fail	1875 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-column-flex-fragmentation-035.html	reftest	fail	1250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-column-flex-fragmentation-036.tentative.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-column-flex-fragmentation-037.html	reftest	fail	500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-column-flex-fragmentation-038.html	reftest	pass	
 css/css-break/flexbox/multi-line-column-flex-fragmentation-039.html	reftest	fail	1000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-column-flex-fragmentation-040.html	reftest	fail	14560 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-column-flex-fragmentation-040.html	reftest	fail	16000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-column-flex-fragmentation-041.html	reftest	pass	
 css/css-break/flexbox/multi-line-column-flex-fragmentation-042.html	reftest	fail	10000 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-column-flex-fragmentation-042-ref.html)
 css/css-break/flexbox/multi-line-column-flex-fragmentation-043.html	reftest	fail	10000 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-column-flex-fragmentation-043-ref.html)
 css/css-break/flexbox/multi-line-column-flex-fragmentation-044.html	reftest	fail	10000 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-column-flex-fragmentation-044-ref.html)
-css/css-break/flexbox/multi-line-column-flex-fragmentation-045.html	reftest	fail	3250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-column-flex-fragmentation-045.html	reftest	fail	2250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-column-flex-fragmentation-046.html	reftest	pass	
 css/css-break/flexbox/multi-line-column-flex-fragmentation-047.html	reftest	fail	1000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-column-flex-fragmentation-048.html	reftest	fail	7000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -280,33 +280,33 @@ css/css-break/flexbox/multi-line-column-flex-fragmentation-051.html	reftest	fail
 css/css-break/flexbox/multi-line-column-flex-fragmentation-052.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-column-flex-fragmentation-053.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-column-flex-fragmentation-054.html	reftest	fail	9000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-column-flex-fragmentation-055.html	reftest	fail	4500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-column-flex-fragmentation-056.html	reftest	fail	3500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-column-flex-fragmentation-057.html	reftest	fail	5210 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-column-flex-fragmentation-058.html	reftest	fail	13400 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-column-flex-fragmentation-059.html	reftest	fail	3000 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-column-flex-fragmentation-059-ref.html)
-css/css-break/flexbox/multi-line-column-flex-fragmentation-060.html	reftest	fail	3000 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-column-flex-fragmentation-060-ref.html)
-css/css-break/flexbox/multi-line-column-flex-fragmentation-061.html	reftest	fail	3000 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-column-flex-fragmentation-061-ref.html)
+css/css-break/flexbox/multi-line-column-flex-fragmentation-055.html	reftest	fail	250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-column-flex-fragmentation-056.html	reftest	fail	125 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-column-flex-fragmentation-057.html	reftest	fail	500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-column-flex-fragmentation-058.html	reftest	fail	10100 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-column-flex-fragmentation-059.html	reftest	fail	360 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-column-flex-fragmentation-059-ref.html)
+css/css-break/flexbox/multi-line-column-flex-fragmentation-060.html	reftest	fail	120 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-column-flex-fragmentation-060-ref.html)
+css/css-break/flexbox/multi-line-column-flex-fragmentation-061.html	reftest	fail	240 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-column-flex-fragmentation-061-ref.html)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-001.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-002.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-003.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-004.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-005.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-006.html	reftest	pass	
-css/css-break/flexbox/multi-line-row-flex-fragmentation-007.html	reftest	fail	3000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-008.html	reftest	fail	2950 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-007.html	reftest	pass	
+css/css-break/flexbox/multi-line-row-flex-fragmentation-008.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-009.html	reftest	pass	
-css/css-break/flexbox/multi-line-row-flex-fragmentation-010.html	reftest	fail	1600 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-010.html	reftest	fail	1500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-011.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-012.html	reftest	fail	3000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-013.html	reftest	fail	6500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-014.html	reftest	fail	1250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-014.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-016.html	reftest	fail	100 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-017.html	reftest	fail	2000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-017.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-018.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-019.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-020.html	reftest	pass	
-css/css-break/flexbox/multi-line-row-flex-fragmentation-021.html	reftest	fail	1500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-021.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-022.html	reftest	fail	1000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-023.html	reftest	fail	1000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-024.html	reftest	pass	
@@ -316,7 +316,7 @@ css/css-break/flexbox/multi-line-row-flex-fragmentation-027.html	reftest	fail	25
 css/css-break/flexbox/multi-line-row-flex-fragmentation-028.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-029.html	reftest	fail	400 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-030.html	reftest	fail	1250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-031.html	reftest	fail	2750 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-031.html	reftest	fail	250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-032.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-033.html	reftest	fail	1250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-034.html	reftest	fail	1250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -326,37 +326,37 @@ css/css-break/flexbox/multi-line-row-flex-fragmentation-037.html	reftest	fail	24
 css/css-break/flexbox/multi-line-row-flex-fragmentation-038.html	reftest	fail	2400 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-039.html	reftest	fail	250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-040.html	reftest	fail	1250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-041.tentative.html	reftest	fail	7500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-041.tentative.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-042.tentative.html	reftest	fail	7500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-043.html	reftest	fail	7500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-044.html	reftest	fail	8000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-045.html	reftest	fail	12320 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-045.html	reftest	fail	8000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-046.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-047.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-048.html	reftest	fail	10000 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-row-flex-fragmentation-048-ref.html)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-049.html	reftest	fail	10000 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-row-flex-fragmentation-049-ref.html)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-050.html	reftest	fail	10000 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-row-flex-fragmentation-050-ref.html)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-051.html	reftest	fail	3250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-051.html	reftest	fail	2250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-052.html	reftest	fail	6400 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-053.html	reftest	fail	1800 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-054.html	reftest	fail	100 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-055.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-056.html	reftest	pass	
-css/css-break/flexbox/multi-line-row-flex-fragmentation-057.html	reftest	fail	2000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-057.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-058.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-059.html	reftest	fail	500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-060.html	reftest	fail	1750 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-060.html	reftest	fail	2250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-061.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-062.html	reftest	fail	1000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-063-print.html	reftest	fail	25247 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-row-flex-fragmentation-063-print-ref.html)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-064-print.html	reftest	fail	5 pages, reference 4 (css/css-break/flexbox/multi-line-row-flex-fragmentation-064-print-ref.html)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-065.html	reftest	pass	
+css/css-break/flexbox/multi-line-row-flex-fragmentation-065.html	reftest	fail	30500 pixels differ, by up to 128 (css/css-break/flexbox/multi-line-row-flex-fragmentation-065-ref.html)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-066.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-067.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-068.html	reftest	fail	14200 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-row-flex-fragmentation-068-ref.html)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-069.html	reftest	fail	14200 pixels differ, by up to 128 (css/css-break/flexbox/multi-line-row-flex-fragmentation-069-ref.html)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-069.html	reftest	fail	21300 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-row-flex-fragmentation-069-ref.html)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-070.html	reftest	pass	
-css/css-break/flexbox/multi-line-row-flex-fragmentation-071.html	reftest	fail	30500 pixels differ, by up to 127 (css/css-break/flexbox/multi-line-row-flex-fragmentation-071-ref.html)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-071.html	reftest	fail	37600 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-row-flex-fragmentation-071-ref.html)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-072.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-073.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-074.html	reftest	pass	
@@ -378,19 +378,19 @@ css/css-break/flexbox/multi-line-row-flex-fragmentation-083a.html	reftest	pass
 css/css-break/flexbox/multi-line-row-flex-fragmentation-083b.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square-only.html)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-083c.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-083d.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square-only.html)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-084.html	reftest	fail	4500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-084.html	reftest	fail	2200 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-085.html	reftest	fail	4620 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-086.html	reftest	fail	5050 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-087.html	reftest	fail	5050 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-088.html	reftest	fail	6700 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-089.html	reftest	fail	4710 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-090.html	reftest	fail	4340 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-091.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-092.html	reftest	fail	500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-086.html	reftest	fail	3400 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-087.html	reftest	fail	3400 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-088.html	reftest	fail	5050 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-089.html	reftest	pass	
+css/css-break/flexbox/multi-line-row-flex-fragmentation-090.html	reftest	pass	
+css/css-break/flexbox/multi-line-row-flex-fragmentation-091.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-092.html	reftest	fail	250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-093.html	reftest	pass	
-css/css-break/flexbox/multi-line-row-flex-fragmentation-094.html	reftest	fail	14000 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-row-flex-fragmentation-094-ref.html)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-095.html	reftest	fail	15400 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-row-flex-fragmentation-095-ref.html)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-096.html	reftest	fail	16240 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-row-flex-fragmentation-096-ref.html)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-094.html	reftest	fail	1120 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-row-flex-fragmentation-094-ref.html)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-095.html	reftest	fail	2520 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-row-flex-fragmentation-095-ref.html)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-096.html	reftest	fail	3920 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-row-flex-fragmentation-096-ref.html)
 css/css-break/flexbox/nested-flex-item-expansion-in-mulicol.html	reftest	pass	
 css/css-break/flexbox/quirks-flex-in-multicol-crash.html	crashtest	pass	
 css/css-break/flexbox/single-line-column-flex-fragmentation-001.html	reftest	pass	
@@ -406,7 +406,7 @@ css/css-break/flexbox/single-line-column-flex-fragmentation-010.html	reftest	pas
 css/css-break/flexbox/single-line-column-flex-fragmentation-011.html	reftest	pass	
 css/css-break/flexbox/single-line-column-flex-fragmentation-012.html	reftest	fail	6000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-column-flex-fragmentation-013.html	reftest	fail	6500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/single-line-column-flex-fragmentation-014.html	reftest	fail	1250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/single-line-column-flex-fragmentation-014.html	reftest	pass	
 css/css-break/flexbox/single-line-column-flex-fragmentation-015.html	reftest	pass	
 css/css-break/flexbox/single-line-column-flex-fragmentation-016.html	reftest	fail	1250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-column-flex-fragmentation-017.html	reftest	fail	1250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -419,15 +419,15 @@ css/css-break/flexbox/single-line-column-flex-fragmentation-023.html	reftest	pas
 css/css-break/flexbox/single-line-column-flex-fragmentation-024.html	reftest	fail	6800 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-column-flex-fragmentation-025.html	reftest	fail	6800 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-column-flex-fragmentation-026.html	reftest	pass	
-css/css-break/flexbox/single-line-column-flex-fragmentation-027.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/single-line-column-flex-fragmentation-027.html	reftest	pass	
 css/css-break/flexbox/single-line-column-flex-fragmentation-028.html	reftest	pass	
 css/css-break/flexbox/single-line-column-flex-fragmentation-029.html	reftest	pass	
 css/css-break/flexbox/single-line-column-flex-fragmentation-030.html	reftest	fail	1000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-column-flex-fragmentation-031.html	reftest	fail	1000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/single-line-column-flex-fragmentation-032.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/single-line-column-flex-fragmentation-032.html	reftest	pass	
 css/css-break/flexbox/single-line-column-flex-fragmentation-033.html	reftest	pass	
 css/css-break/flexbox/single-line-column-flex-fragmentation-034.html	reftest	pass	
-css/css-break/flexbox/single-line-column-flex-fragmentation-035.html	reftest	fail	23600 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/single-line-column-flex-fragmentation-035.html	reftest	fail	20000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-column-flex-fragmentation-036.html	reftest	pass	
 css/css-break/flexbox/single-line-column-flex-fragmentation-037.html	reftest	fail	500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-column-flex-fragmentation-038.html	reftest	fail	500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -438,7 +438,7 @@ css/css-break/flexbox/single-line-column-flex-fragmentation-042.html	reftest	fai
 css/css-break/flexbox/single-line-column-flex-fragmentation-043.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-column-flex-fragmentation-044.html	reftest	fail	6000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-column-flex-fragmentation-045.html	reftest	fail	2625 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/single-line-column-flex-fragmentation-046.html	reftest	fail	10172 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/single-line-column-flex-fragmentation-046.html	reftest	fail	172 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-column-flex-fragmentation-047.html	reftest	pass	
 css/css-break/flexbox/single-line-column-flex-fragmentation-048.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-column-flex-fragmentation-049.html	reftest	pass	
@@ -451,7 +451,7 @@ css/css-break/flexbox/single-line-column-flex-fragmentation-055.html	reftest	fai
 css/css-break/flexbox/single-line-column-flex-fragmentation-056.html	reftest	pass	
 css/css-break/flexbox/single-line-column-flex-fragmentation-057.html	reftest	pass	
 css/css-break/flexbox/single-line-column-flex-fragmentation-058.html	reftest	pass	
-css/css-break/flexbox/single-line-column-flex-fragmentation-059.html	reftest	fail	4500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/single-line-column-flex-fragmentation-059.html	reftest	pass	
 css/css-break/flexbox/single-line-column-flex-fragmentation-060-print.html	reftest	pass	
 css/css-break/flexbox/single-line-column-flex-fragmentation-061.html	reftest	pass	
 css/css-break/flexbox/single-line-column-flex-fragmentation-062.html	reftest	fail	1800 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -485,9 +485,9 @@ css/css-break/flexbox/single-line-row-flex-fragmentation-008.html	reftest	pass
 css/css-break/flexbox/single-line-row-flex-fragmentation-009.html	reftest	pass	
 css/css-break/flexbox/single-line-row-flex-fragmentation-010.html	reftest	pass	
 css/css-break/flexbox/single-line-row-flex-fragmentation-011.html	reftest	pass	
-css/css-break/flexbox/single-line-row-flex-fragmentation-012.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/single-line-row-flex-fragmentation-013.html	reftest	fail	1800 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/single-line-row-flex-fragmentation-014.html	reftest	fail	1000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/single-line-row-flex-fragmentation-012.html	reftest	pass	
+css/css-break/flexbox/single-line-row-flex-fragmentation-013.html	reftest	pass	
+css/css-break/flexbox/single-line-row-flex-fragmentation-014.html	reftest	pass	
 css/css-break/flexbox/single-line-row-flex-fragmentation-015.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-row-flex-fragmentation-016.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-row-flex-fragmentation-017.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -502,10 +502,10 @@ css/css-break/flexbox/single-line-row-flex-fragmentation-025.html	reftest	fail	5
 css/css-break/flexbox/single-line-row-flex-fragmentation-026.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-row-flex-fragmentation-027.html	reftest	pass	
 css/css-break/flexbox/single-line-row-flex-fragmentation-028.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/single-line-row-flex-fragmentation-029.html	reftest	fail	1450 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/single-line-row-flex-fragmentation-029.html	reftest	fail	1725 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-row-flex-fragmentation-030.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-row-flex-fragmentation-031.html	reftest	fail	8600 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/single-line-row-flex-fragmentation-032.html	reftest	fail	10072 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/flexbox/single-line-row-flex-fragmentation-032.html	reftest	fail	72 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-row-flex-fragmentation-033.html	reftest	fail	3000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-row-flex-fragmentation-034.html	reftest	fail	1250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-row-flex-fragmentation-035.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -571,13 +571,13 @@ css/css-break/fragmented-float-overflowing-container.html	reftest	fail	10000 pix
 css/css-break/fragmented-oof-in-inline-crash.html	crashtest	pass	
 css/css-break/grid/grid-container-fragmentation-001.html	reftest	pass	
 css/css-break/grid/grid-container-fragmentation-002.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/grid/grid-container-fragmentation-003.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/grid/grid-container-fragmentation-003.html	reftest	pass	
 css/css-break/grid/grid-container-fragmentation-004.html	reftest	fail	1250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-container-fragmentation-005.html	reftest	pass	
 css/css-break/grid/grid-container-fragmentation-006.html	reftest	fail	100 pixels differ, by up to 32 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-container-fragmentation-007.html	reftest	fail	6800 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-container-fragmentation-008.html	reftest	fail	6800 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/grid/grid-container-fragmentation-009.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square-only.html)
+css/css-break/grid/grid-container-fragmentation-009.html	reftest	pass	
 css/css-break/grid/grid-container-fragmentation-010.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-container-fragmentation-011.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-container-fragmentation-012.html	reftest	fail	7500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -624,7 +624,7 @@ css/css-break/grid/grid-item-fragmentation-037.html	reftest	fail	2000 pixels dif
 css/css-break/grid/grid-item-fragmentation-038.html	reftest	pass	
 css/css-break/grid/grid-item-fragmentation-039.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-item-fragmentation-040.html	reftest	fail	3500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/grid/grid-item-fragmentation-041.html	reftest	fail	10072 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/grid/grid-item-fragmentation-041.html	reftest	fail	72 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-item-fragmentation-042.html	reftest	fail	2250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-item-fragmentation-043.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-item-fragmentation-044.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -651,8 +651,8 @@ css/css-break/grid/grid-item-oof-crash.html	crashtest	pass
 css/css-break/grid/grid-item-overflow-001.html	reftest	pass	
 css/css-break/grid/grid-item-placement-crash.html	crashtest	pass	
 css/css-break/grid/grid-item-placement-multiple-crash.html	crashtest	pass	
-css/css-break/grid/grid-lanes/column-early-breaks-001.html	reftest	fail	10800 pixels differ, by up to 255 (css/css-break/grid/grid-lanes/column-early-breaks-001-ref.html)
-css/css-break/grid/grid-lanes/column-early-breaks-002.html	reftest	fail	10800 pixels differ, by up to 255 (css/css-break/grid/grid-lanes/column-early-breaks-001-ref.html)
+css/css-break/grid/grid-lanes/column-early-breaks-001.html	reftest	fail	11600 pixels differ, by up to 255 (css/css-break/grid/grid-lanes/column-early-breaks-001-ref.html)
+css/css-break/grid/grid-lanes/column-early-breaks-002.html	reftest	fail	11600 pixels differ, by up to 255 (css/css-break/grid/grid-lanes/column-early-breaks-001-ref.html)
 css/css-break/grid/grid-lanes/column-early-breaks-003.html	reftest	fail	4000 pixels differ, by up to 255 (css/css-break/grid/grid-lanes/column-early-breaks-003-ref.html)
 css/css-break/grid/grid-lanes/column-early-breaks-004.html	reftest	fail	4400 pixels differ, by up to 255 (css/css-break/grid/grid-lanes/column-early-breaks-004-ref.html)
 css/css-break/grid/grid-lanes/column-early-breaks-005.html	reftest	fail	9000 pixels differ, by up to 255 (css/css-break/grid/grid-lanes/column-early-breaks-005-ref.html)
@@ -665,7 +665,7 @@ css/css-break/grid/grid-lanes/column-early-breaks-011.tentative.html	reftest	fai
 css/css-break/grid/grid-lanes/column-early-breaks-012.html	reftest	fail	1600 pixels differ, by up to 255 (css/css-break/grid/grid-lanes/column-early-breaks-012-ref.html)
 css/css-break/grid/grid-lanes/column-early-breaks-013.html	reftest	fail	3600 pixels differ, by up to 255 (css/css-break/grid/grid-lanes/column-early-breaks-013-ref.html)
 css/css-break/grid/grid-lanes/column-early-breaks-014.html	reftest	fail	6800 pixels differ, by up to 255 (css/css-break/grid/grid-lanes/column-early-breaks-011-ref.html)
-css/css-break/grid/grid-lanes/column-early-breaks-015.html	reftest	fail	2400 pixels differ, by up to 255 (css/css-break/grid/grid-lanes/column-early-breaks-013-ref.html)
+css/css-break/grid/grid-lanes/column-early-breaks-015.html	reftest	fail	3200 pixels differ, by up to 255 (css/css-break/grid/grid-lanes/column-early-breaks-013-ref.html)
 css/css-break/grid/grid-lanes/column-early-breaks-016.html	reftest	fail	6800 pixels differ, by up to 255 (css/css-break/grid/grid-lanes/column-early-breaks-016-ref.html)
 css/css-break/grid/grid-lanes/column-early-breaks-017.html	reftest	fail	5900 pixels differ, by up to 255 (css/css-break/grid/grid-lanes/column-early-breaks-017-ref.html)
 css/css-break/grid/grid-lanes/column-early-breaks-018.html	reftest	fail	5800 pixels differ, by up to 255 (css/css-break/grid/grid-lanes/column-early-breaks-018-ref.html)
@@ -675,7 +675,7 @@ css/css-break/grid/grid-lanes/column-grid-lanes-oof-fragmentation-001.html	refte
 css/css-break/grid/grid-lanes/column-grid-lanes-oof-fragmentation-002.html	reftest	pass	
 css/css-break/grid/grid-lanes/column-grid-lanes-oof-fragmentation-003.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-lanes/column-grid-lanes-oof-fragmentation-004.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/grid/grid-lanes/column-grid-lanes-oof-fragmentation-005.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/grid/grid-lanes/column-grid-lanes-oof-fragmentation-005.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-lanes/column-grid-lanes-oof-fragmentation-006.html	reftest	pass	
 css/css-break/grid/grid-lanes/column-grid-lanes-oof-fragmentation-007.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-lanes/column-grid-lanes-oof-fragmentation-008.html	reftest	fail	6750 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -711,8 +711,8 @@ css/css-break/grid/grid-lanes/column-multi-lane-fragmentation-025.tentative.html
 css/css-break/grid/grid-lanes/column-multi-lane-fragmentation-026.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-lanes/column-multi-lane-fragmentation-027.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-lanes/column-multi-lane-fragmentation-028.html	reftest	fail	19000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/grid/grid-lanes/column-multi-lane-fragmentation-029.html	reftest	fail	11400 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/grid/grid-lanes/column-multi-lane-fragmentation-030.html	reftest	fail	11400 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/grid/grid-lanes/column-multi-lane-fragmentation-029.html	reftest	fail	13500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/grid/grid-lanes/column-multi-lane-fragmentation-030.html	reftest	fail	11000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-lanes/column-multi-lane-fragmentation-031.html	reftest	fail	13500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-lanes/column-multi-lane-fragmentation-032.html	reftest	fail	3500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-lanes/column-multi-lane-fragmentation-033.html	reftest	fail	4500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -774,7 +774,7 @@ css/css-break/grid/grid-lanes/row-grid-lanes-oof-fragmentation-003.html	reftest	
 css/css-break/grid/grid-lanes/row-grid-lanes-oof-fragmentation-004.tentative.html	reftest	pass	
 css/css-break/grid/grid-lanes/row-grid-lanes-oof-fragmentation-005.html	reftest	fail	8600 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-lanes/row-grid-lanes-oof-fragmentation-006.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/grid/grid-lanes/row-grid-lanes-oof-fragmentation-007.html	reftest	pass	
+css/css-break/grid/grid-lanes/row-grid-lanes-oof-fragmentation-007.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-lanes/row-grid-lanes-oof-fragmentation-008.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/grid-lanes/row-grid-lanes-oof-fragmentation-009.html	reftest	fail	9500 pixels differ, by up to 255 (css/css-break/grid/grid-item-oof-013-ref.html)
 css/css-break/grid/grid-lanes/row-grid-lanes-oof-fragmentation-010.html	reftest	fail	3000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -822,9 +822,9 @@ css/css-break/grid/monolithic-overflow-002.tentative.html	reftest	pass
 css/css-break/grid/monolithic-overflow-003.tentative.html	reftest	fail	9000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/monolithic-overflow-004.tentative.html	reftest	fail	9000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/monolithic-overflow-005.html	reftest	pass	
-css/css-break/grid/monolithic-overflow-006.html	reftest	fail	650 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/grid/monolithic-overflow-006.html	reftest	fail	1950 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/monolithic-overflow-007.html	reftest	fail	11250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/grid/monolithic-overflow-008.html	reftest	fail	16250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/grid/monolithic-overflow-008.html	reftest	fail	11250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/grid/monolithic-overflow-009.html	reftest	pass	
 css/css-break/grid/monolithic-overflow-print.html	reftest	pass	
 css/css-break/grid/subgrid/subgrid-container-fragmentation-001.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -866,7 +866,7 @@ css/css-break/monolithic-content-with-forced-break-003.html	reftest	fail	10000 p
 css/css-break/monolithic-overflow-001.tentative.html	reftest	pass	
 css/css-break/monolithic-overflow-002.tentative.html	reftest	pass	
 css/css-break/monolithic-overflow-003.tentative.html	reftest	fail	8000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/monolithic-overflow-004.tentative.html	reftest	fail	8000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/monolithic-overflow-004.tentative.html	reftest	fail	9000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/monolithic-overflow-005.tentative.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/monolithic-overflow-006.tentative.html	reftest	fail	6000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/monolithic-with-overflow-lr.html	reftest	fail	7500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -897,8 +897,8 @@ css/css-break/out-of-flow-in-multicolumn-002.html	reftest	pass
 css/css-break/out-of-flow-in-multicolumn-003.html	reftest	pass	
 css/css-break/out-of-flow-in-multicolumn-004.html	reftest	pass	
 css/css-break/out-of-flow-in-multicolumn-005.html	reftest	pass	
-css/css-break/out-of-flow-in-multicolumn-006.html	reftest	fail	7600 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/out-of-flow-in-multicolumn-007.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/out-of-flow-in-multicolumn-006.html	reftest	fail	3800 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/out-of-flow-in-multicolumn-007.html	reftest	pass	
 css/css-break/out-of-flow-in-multicolumn-008.html	reftest	pass	
 css/css-break/out-of-flow-in-multicolumn-009.html	reftest	pass	
 css/css-break/out-of-flow-in-multicolumn-010.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -908,7 +908,7 @@ css/css-break/out-of-flow-in-multicolumn-013.html	reftest	pass
 css/css-break/out-of-flow-in-multicolumn-014.html	reftest	pass	
 css/css-break/out-of-flow-in-multicolumn-015.html	reftest	fail	4000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-016.html	reftest	fail	2200 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/out-of-flow-in-multicolumn-017.html	reftest	fail	12200 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/out-of-flow-in-multicolumn-017.html	reftest	fail	3200 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-018.html	reftest	fail	1000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-019.html	reftest	pass	
 css/css-break/out-of-flow-in-multicolumn-020.html	reftest	pass	
@@ -921,10 +921,10 @@ css/css-break/out-of-flow-in-multicolumn-026.html	reftest	fail	7200 pixels diffe
 css/css-break/out-of-flow-in-multicolumn-027.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-028.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-029.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/out-of-flow-in-multicolumn-030.html	reftest	fail	17200 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/out-of-flow-in-multicolumn-030.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-031.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/out-of-flow-in-multicolumn-032.html	reftest	fail	17200 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/out-of-flow-in-multicolumn-033.html	reftest	fail	17200 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/out-of-flow-in-multicolumn-032.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/out-of-flow-in-multicolumn-033.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-034.html	reftest	fail	15000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-035.html	reftest	fail	12500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-036.html	reftest	fail	14400 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -952,8 +952,8 @@ css/css-break/out-of-flow-in-multicolumn-057.html	reftest	fail	10000 pixels diff
 css/css-break/out-of-flow-in-multicolumn-058.html	reftest	pass	
 css/css-break/out-of-flow-in-multicolumn-059.html	reftest	pass	
 css/css-break/out-of-flow-in-multicolumn-060.html	reftest	pass	
-css/css-break/out-of-flow-in-multicolumn-061.html	reftest	fail	15000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/out-of-flow-in-multicolumn-062.html	reftest	fail	17200 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/out-of-flow-in-multicolumn-061.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/out-of-flow-in-multicolumn-062.html	reftest	pass	
 css/css-break/out-of-flow-in-multicolumn-063.html	reftest	fail	10400 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-064.html	reftest	fail	8600 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-065.html	reftest	fail	20000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -976,7 +976,7 @@ css/css-break/out-of-flow-in-multicolumn-081.html	reftest	pass
 css/css-break/out-of-flow-in-multicolumn-082.html	reftest	pass	
 css/css-break/out-of-flow-in-multicolumn-083.html	reftest	pass	
 css/css-break/out-of-flow-in-multicolumn-084.html	reftest	pass	
-css/css-break/out-of-flow-in-multicolumn-085.html	reftest	fail	11800 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/out-of-flow-in-multicolumn-085.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-086.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-087.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-088.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -989,30 +989,30 @@ css/css-break/out-of-flow-in-multicolumn-094.html	reftest	fail	20000 pixels diff
 css/css-break/out-of-flow-in-multicolumn-095.html	reftest	fail	20000 pixels differ, by up to 255 (css/reference/ref-filled-green-200px-square.html)
 css/css-break/out-of-flow-in-multicolumn-096.html	reftest	fail	20000 pixels differ, by up to 255 (css/reference/ref-filled-green-200px-square.html)
 css/css-break/out-of-flow-in-multicolumn-097.html	reftest	fail	35200 pixels differ, by up to 255 (css/reference/ref-filled-green-200px-square.html)
-css/css-break/out-of-flow-in-multicolumn-098.html	reftest	fail	26620 pixels differ, by up to 255 (css/reference/ref-filled-green-200px-square.html)
+css/css-break/out-of-flow-in-multicolumn-098.html	reftest	fail	20770 pixels differ, by up to 255 (css/reference/ref-filled-green-200px-square.html)
 css/css-break/out-of-flow-in-multicolumn-099.html	reftest	fail	9800 pixels differ, by up to 255 (css/reference/ref-filled-green-200px-square.html)
 css/css-break/out-of-flow-in-multicolumn-100.html	reftest	fail	20000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-101.html	reftest	pass	
-css/css-break/out-of-flow-in-multicolumn-102.html	reftest	fail	19160 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/out-of-flow-in-multicolumn-103.html	reftest	fail	2420 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/out-of-flow-in-multicolumn-102.html	reftest	fail	17900 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/out-of-flow-in-multicolumn-103.html	reftest	fail	1800 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-104.html	reftest	fail	100 pixels differ, by up to 32 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-105.html	reftest	fail	1 pages, reference 12 (css/css-break/out-of-flow-in-multicolumn-105-ref.html)
 css/css-break/out-of-flow-in-multicolumn-106.html	reftest	fail	20100 pixels differ, by up to 255 (css/css-break/out-of-flow-in-multicolumn-106-ref.html)
-css/css-break/out-of-flow-in-multicolumn-107.html	reftest	fail	2880 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/out-of-flow-in-multicolumn-107.html	reftest	pass	
 css/css-break/out-of-flow-in-multicolumn-109.html	reftest	fail	8000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-110.html	reftest	fail	651248 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/out-of-flow-in-multicolumn-111.html	reftest	fail	497128 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/out-of-flow-in-multicolumn-111.html	reftest	fail	494248 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-112.html	reftest	pass	
 css/css-break/out-of-flow-in-multicolumn-113.html	reftest	pass	
-css/css-break/out-of-flow-in-multicolumn-114.html	reftest	fail	1450 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/out-of-flow-in-multicolumn-115.html	reftest	fail	1450 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/out-of-flow-in-multicolumn-114.html	reftest	fail	1500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/out-of-flow-in-multicolumn-115.html	reftest	fail	1500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-116.html	reftest	pass	
 css/css-break/out-of-flow-in-multicolumn-117.html	reftest	fail	1000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-118.html	reftest	fail	8600 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-119.html	reftest	fail	8600 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/out-of-flow-in-multicolumn-120.html	reftest	fail	5500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/out-of-flow-in-multicolumn-120.html	reftest	fail	3000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/out-of-flow-in-multicolumn-121.html	reftest	pass	
-css/css-break/out-of-flow-in-multicolumn-122.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/out-of-flow-in-multicolumn-122.html	reftest	pass	
 css/css-break/out-of-flow-in-multicolumn-123.html	reftest	pass	
 css/css-break/out-of-flow-in-multicolumn-124.html	reftest	pass	
 css/css-break/out-of-flow-in-multicolumn-125.html	reftest	pass	
@@ -1030,7 +1030,7 @@ css/css-break/out-of-flow-in-new-column-crash.html	crashtest	pass
 css/css-break/out-of-flow-with-negative-offset-crash.html	crashtest	pass	
 css/css-break/out-of-order-float-in-inline-crash.html	crashtest	pass	
 css/css-break/overflow-auto-height-with-bottom-padding-crash.html	crashtest	pass	
-css/css-break/overflow-clip-000.html	reftest	fail	8750 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/overflow-clip-000.html	reftest	fail	3750 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/overflow-clip-001.html	reftest	fail	27500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/overflow-clip-002.html	reftest	fail	13600 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/overflow-clip-003.html	reftest	fail	100 pixels differ, by up to 32 (css/reference/ref-filled-green-100px-square.xht)
@@ -1042,11 +1042,11 @@ css/css-break/overflow-clip-009.html	reftest	fail	6800 pixels differ, by up to 2
 css/css-break/overflow-clip-010.html	reftest	fail	6800 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/overflow-clip-011.html	reftest	fail	6800 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/overflow-clip-012.html	reftest	pass	
-css/css-break/overflow-clip-013.html	reftest	fail	100 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/overflow-clip-013.html	reftest	pass	
 css/css-break/overflow-clip-014.html	reftest	fail	40000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/overflow-clip-015.html	reftest	fail	47500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/overflow-clip-016.html	reftest	fail	47500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/overflow-clip-017.html	reftest	fail	4000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/overflow-clip-017.html	reftest	fail	3000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/overflow-clip-018.html	reftest	pass	
 css/css-break/overflow-clip-019.html	reftest	pass	
 css/css-break/overflow-clip-020.html	reftest	pass	
@@ -1123,7 +1123,7 @@ css/css-break/table/oof-in-cell-with-alignment-001.html	reftest	pass
 css/css-break/table/oof-in-cell-with-alignment-002.html	reftest	fail	4300 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/table/oof-in-cell-with-alignment-003.html	reftest	pass	
 css/css-break/table/oof-in-cell-with-alignment-004.html	reftest	pass	
-css/css-break/table/oof-static-pos-percentage-height-001.html	reftest	fail	3000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/table/oof-static-pos-percentage-height-001.html	reftest	pass	
 css/css-break/table/oof-static-pos-percentage-height-002.html	reftest	fail	7000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/table/oof-static-pos-percentage-height-003.html	reftest	fail	7000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/table/overflow-scroll-row.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -1244,14 +1244,14 @@ css/css-break/table/tall-padding-crash.html	crashtest	pass
 css/css-break/table/truncated-border-spacing-at-fragmentainer-end.html	reftest	pass	
 css/css-break/table/zero-height-repeated-footer-crash.html	crashtest	pass	
 css/css-break/tall-break-inside-avoid-at-start.html	reftest	pass	
-css/css-break/tall-content-inside-constrained-block-000.tentative.html	reftest	fail	7500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/tall-content-inside-constrained-block-001.tentative.html	reftest	fail	7500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/tall-content-inside-constrained-block-002.tentative.html	reftest	fail	7500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/tall-content-inside-constrained-block-000.tentative.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/tall-content-inside-constrained-block-001.tentative.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/tall-content-inside-constrained-block-002.tentative.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/tall-content-inside-constrained-block-003.tentative.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/tall-content-inside-constrained-block-004.tentative.html	reftest	fail	7500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/tall-content-inside-constrained-block-004.tentative.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/tall-content-inside-constrained-block-005.tentative.html	reftest	fail	90800 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/tall-content-inside-constrained-block-006.tentative.html	reftest	fail	90800 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/tall-content-inside-constrained-block-007.tentative.html	reftest	fail	7500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/tall-content-inside-constrained-block-007.tentative.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/tall-float-pushed-to-next-fragmentainer-000.html	reftest	pass	
 css/css-break/tall-float-pushed-to-next-fragmentainer-001.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/tall-float-pushed-to-next-fragmentainer-002.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square-only.html)
@@ -1301,7 +1301,7 @@ css/css-break/widows-orphans-001.html	reftest	pass
 css/css-break/widows-orphans-002.html	reftest	fail	274 pixels differ, by up to 255 (css/css-break/reference/widows-orphans-001-ref.html)
 css/css-break/widows-orphans-003.html	reftest	pass	
 css/css-break/widows-orphans-004.html	reftest	fail	274 pixels differ, by up to 255 (css/css-break/reference/widows-orphans-001-ref.html)
-css/css-break/widows-orphans-006.html	reftest	fail	8100 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/widows-orphans-006.html	reftest	fail	8000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/widows-orphans-007.html	reftest	fail	6000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/widows-orphans-008.html	reftest	pass	
 css/css-break/widows-orphans-009.html	reftest	pass	
@@ -1413,7 +1413,7 @@ css/css-gcpm/using-strings-003.html	visual	rendered	3 pages
 css/css-gcpm/using-strings-004.html	visual	rendered	4 pages
 css/css-gcpm/using-strings-005.html	visual	rendered	3 pages
 css/css-multicol/abspos-after-spanner-static-pos.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-multicol/abspos-after-spanner.html	reftest	fail	2000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-multicol/abspos-after-spanner.html	reftest	pass	
 css/css-multicol/abspos-autopos-contained-by-viewport-000.html	reftest	fail	4000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/abspos-autopos-contained-by-viewport-001.html	reftest	fail	4000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/abspos-containing-block-outside-spanner.html	reftest	fail	40000 pixels differ, by up to 255 (css/css-multicol/abspos-containing-block-outside-spanner-ref.html)
@@ -1456,9 +1456,9 @@ css/css-multicol/column-balancing-with-floats-001.html	reftest	pass
 css/css-multicol/column-balancing-with-floats-002.html	reftest	pass	
 css/css-multicol/column-balancing-with-overflow-auto-crash.html	crashtest	pass	
 css/css-multicol/column-balancing-with-span-and-oof-001.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square-only.html)
-css/css-multicol/column-balancing-with-span-and-oof-002.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square-only.html)
+css/css-multicol/column-balancing-with-span-and-oof-002.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square-only.html)
 css/css-multicol/column-break-ink-overflow-after-spanner-001.html	reftest	pass	
-css/css-multicol/column-count-used-001.html	reftest	fail	7100 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-multicol/column-count-used-001.html	reftest	fail	100 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/column-fill-balance-orthog-block-001.html	reftest	pass	
 css/css-multicol/column-height-001.html	reftest	pass	
 css/css-multicol/column-height-002.html	reftest	pass	
@@ -1492,7 +1492,7 @@ css/css-multicol/column-height-029.html	reftest	fail	2250 pixels differ, by up t
 css/css-multicol/column-height-030.html	reftest	pass	
 css/css-multicol/column-pseudo-background-color.html	reftest	fail	194 pixels differ, by up to 255 (css/css-multicol/column-pseudo-background-color-ref.html)
 css/css-multicol/column-rule-001.html	reftest	fail	30000 pixels differ, by up to 255 (css/css-multicol/column-rule-001-ref.html)
-css/css-multicol/column-rule-002.html	reftest	fail	5979 pixels differ, by up to 255 (css/css-multicol/column-rule-002-ref.html)
+css/css-multicol/column-rule-002.html	reftest	fail	2400 pixels differ, by up to 255 (css/css-multicol/column-rule-002-ref.html)
 css/css-multicol/column-wrap-no-constraints-001.html	reftest	pass	
 css/css-multicol/column-wrap-no-constraints-002.html	reftest	fail	3 pages, reference 1 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/columnfill-auto-max-height-001.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -1742,7 +1742,7 @@ css/css-multicol/multicol-fill-balance-024.html	reftest	pass
 css/css-multicol/multicol-fill-balance-026.html	reftest	fail	8000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/multicol-fill-balance-029.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/multicol-fill-balance-030.html	reftest	pass	
-css/css-multicol/multicol-fill-balance-031.html	reftest	fail	7207 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-multicol/multicol-fill-balance-031.html	reftest	fail	7 pixels differ, by up to 239 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/multicol-fill-balance-032.html	reftest	pass	
 css/css-multicol/multicol-fill-balance-033.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/multicol-fill-balance-034.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -1753,7 +1753,7 @@ css/css-multicol/multicol-fill-balance-038.html	reftest	fail	5000 pixels differ,
 css/css-multicol/multicol-fill-balance-039.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/multicol-fill-balance-040.html	reftest	fail	2000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/multicol-fill-balance-041.html	reftest	fail	7000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-multicol/multicol-fill-balance-nested-000.html	reftest	pass	
+css/css-multicol/multicol-fill-balance-nested-000.html	reftest	fail	600 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/multicol-gap-000.xht	reftest	pass	
 css/css-multicol/multicol-gap-001.xht	reftest	fail	162 pixels differ, by up to 255 (css/css-multicol/multicol-gap-001-ref.xht)
 css/css-multicol/multicol-gap-002.xht	reftest	fail	324 pixels differ, by up to 255 (css/css-multicol/multicol-gap-002-ref.xht)
@@ -1783,7 +1783,7 @@ css/css-multicol/multicol-margin-002.xht	reftest	pass
 css/css-multicol/multicol-margin-003.html	reftest	fail	2200 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square-only.html)
 css/css-multicol/multicol-margin-child-001.xht	reftest	fail	14040 pixels differ, by up to 255 (css/css-multicol/multicol-margin-child-001-ref.xht)
 css/css-multicol/multicol-nested-002.xht	reftest	fail	12880 pixels differ, by up to 255 (css/css-multicol/multicol-nested-002-ref.xht)
-css/css-multicol/multicol-nested-005.xht	reftest	fail	30792 pixels differ, by up to 255 (css/css-multicol/multicol-nested-005-ref.xht)
+css/css-multicol/multicol-nested-005.xht	reftest	fail	19592 pixels differ, by up to 255 (css/css-multicol/multicol-nested-005-ref.xht)
 css/css-multicol/multicol-nested-007.html	reftest	fail	8000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/multicol-nested-008.html	reftest	fail	6000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/multicol-nested-009.html	reftest	fail	6000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -1793,11 +1793,11 @@ css/css-multicol/multicol-nested-013.html	reftest	fail	1250 pixels differ, by up
 css/css-multicol/multicol-nested-014.html	reftest	fail	2000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/multicol-nested-015.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/multicol-nested-016.html	reftest	fail	2600 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-multicol/multicol-nested-017.html	reftest	fail	5250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-multicol/multicol-nested-017.html	reftest	fail	4500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/multicol-nested-018.html	reftest	fail	8750 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/multicol-nested-019.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/multicol-nested-020.html	reftest	pass	
-css/css-multicol/multicol-nested-021.html	reftest	fail	1250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-multicol/multicol-nested-021.html	reftest	pass	
 css/css-multicol/multicol-nested-022.html	reftest	fail	8750 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/multicol-nested-023.html	reftest	fail	8750 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/multicol-nested-024.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -1816,9 +1816,9 @@ css/css-multicol/multicol-nested-column-rule-003.html	reftest	pass
 css/css-multicol/multicol-nested-margin-001.xht	reftest	pass	
 css/css-multicol/multicol-nested-margin-002.xht	reftest	fail	27641 pixels differ, by up to 255 (css/css-multicol/multicol-nested-margin-002-ref.xht)
 css/css-multicol/multicol-nested-margin-003.xht	reftest	fail	8724 pixels differ, by up to 255 (css/css-multicol/multicol-nested-margin-003-ref.xht)
-css/css-multicol/multicol-nested-margin-004.xht	reftest	fail	19240 pixels differ, by up to 255 (css/css-multicol/multicol-nested-margin-004-ref.xht)
-css/css-multicol/multicol-nested-margin-005.xht	reftest	fail	19240 pixels differ, by up to 255 (css/css-multicol/multicol-nested-margin-004-ref.xht)
-css/css-multicol/multicol-on-broken-image-alt-text.html	reftest	fail	57200 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-multicol/multicol-nested-margin-004.xht	reftest	fail	11240 pixels differ, by up to 255 (css/css-multicol/multicol-nested-margin-004-ref.xht)
+css/css-multicol/multicol-nested-margin-005.xht	reftest	fail	11240 pixels differ, by up to 255 (css/css-multicol/multicol-nested-margin-004-ref.xht)
+css/css-multicol/multicol-on-broken-image-alt-text.html	reftest	fail	50000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/multicol-oof-inline-cb-001.html	reftest	pass	
 css/css-multicol/multicol-oof-inline-cb-002.html	reftest	fail	14620 pixels differ, by up to 255 (css/css-multicol/multicol-oof-inline-cb-001-ref.html)
 css/css-multicol/multicol-overflow-000.xht	reftest	pass	
@@ -1866,13 +1866,13 @@ css/css-multicol/multicol-span-000.xht	reftest	fail	8872 pixels differ, by up to
 css/css-multicol/multicol-span-all-001.xht	reftest	fail	34160 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-001-ref.xht)
 css/css-multicol/multicol-span-all-002.xht	reftest	fail	32800 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-002-ref.xht)
 css/css-multicol/multicol-span-all-003.xht	reftest	fail	1939 pixels differ, by up to 255 (css/css-multicol/multicol-count-002-ref.xht)
-css/css-multicol/multicol-span-all-004.html	reftest	fail	10511 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-004-ref.html)
+css/css-multicol/multicol-span-all-004.html	reftest	fail	11219 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-004-ref.html)
 css/css-multicol/multicol-span-all-005.html	reftest	fail	2208 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-005-ref.html)
 css/css-multicol/multicol-span-all-006.html	reftest	fail	906 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-006-ref.html)
 css/css-multicol/multicol-span-all-007.html	reftest	fail	1001 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-007-ref.html)
 css/css-multicol/multicol-span-all-008.html	reftest	fail	1001 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-008-ref.html)
 css/css-multicol/multicol-span-all-009.html	reftest	fail	934 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-009-ref.html)
-css/css-multicol/multicol-span-all-010.html	reftest	fail	18292 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-010-ref.html)
+css/css-multicol/multicol-span-all-010.html	reftest	fail	19760 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-010-ref.html)
 css/css-multicol/multicol-span-all-011.html	reftest	fail	1690 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-011-ref.html)
 css/css-multicol/multicol-span-all-012.html	reftest	pass	
 css/css-multicol/multicol-span-all-013.html	reftest	fail	1000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -1892,8 +1892,8 @@ css/css-multicol/multicol-span-all-children-height-003.html	reftest	fail	129837 
 css/css-multicol/multicol-span-all-children-height-004a.html	reftest	fail	70826 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-children-height-004a-ref.html)
 css/css-multicol/multicol-span-all-children-height-004b.html	reftest	fail	79842 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-children-height-004b-ref.html)
 css/css-multicol/multicol-span-all-children-height-005.html	reftest	fail	5000 pixels differ, by up to 63 (css/css-multicol/multicol-span-all-children-height-005-ref.html)
-css/css-multicol/multicol-span-all-children-height-006.html	reftest	fail	53345 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-children-height-006-ref.html)
-css/css-multicol/multicol-span-all-children-height-007.html	reftest	fail	18140 pixels differ, by up to 238 (css/css-multicol/multicol-span-all-children-height-007-ref.html)
+css/css-multicol/multicol-span-all-children-height-006.html	reftest	fail	51622 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-children-height-006-ref.html)
+css/css-multicol/multicol-span-all-children-height-007.html	reftest	pass	
 css/css-multicol/multicol-span-all-children-height-008.html	reftest	fail	5301 pixels differ, by up to 230 (css/css-multicol/multicol-span-all-children-height-008-ref.html)
 css/css-multicol/multicol-span-all-children-height-009.html	reftest	fail	4500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/multicol-span-all-children-height-010.html	reftest	fail	4500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -1970,7 +1970,7 @@ css/css-multicol/nested-at-outer-boundary-as-float.html	reftest	pass
 css/css-multicol/nested-at-outer-boundary-as-legend.html	reftest	pass	
 css/css-multicol/nested-balanced-monolithic-multicol-crash.html	crashtest	pass	
 css/css-multicol/nested-balanced-very-tall-content-crash.html	crashtest	pass	the document is longer than 10000 pages
-css/css-multicol/nested-floated-multicol-with-monolithic-child.html	reftest	fail	3000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-multicol/nested-floated-multicol-with-monolithic-child.html	reftest	fail	1000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/nested-floated-shape-outside-multicol-with-monolithic-child-crash.html	crashtest	pass	
 css/css-multicol/nested-oofs-in-relative-multicol.html	reftest	pass	
 css/css-multicol/nested-past-fragmentation-line.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -1988,7 +1988,7 @@ css/css-multicol/overflow-unsplittable-001.html	reftest	fail	10000 pixels differ
 css/css-multicol/overflow-unsplittable-002.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square-only.html)
 css/css-multicol/overflow-unsplittable-003.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square-only.html)
 css/css-multicol/page-property-ignored.html	reftest	pass	
-css/css-multicol/paint-containment-001.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-multicol/paint-containment-001.html	reftest	pass	
 css/css-multicol/parallel-flow-after-spanner-001.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/parallel-flow-after-spanner-002.html	reftest	fail	5000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-multicol/relative-child-overflowing-column-gap.html	reftest	fail	200 pixels differ, by up to 255 (css/css-multicol/relative-child-overflowing-column-gap-ref.html)

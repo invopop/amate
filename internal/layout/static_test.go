@@ -38,3 +38,30 @@ func TestStaticPosition(t *testing.T) {
 		t.Errorf("inline box at %.2f,%.2f, want right after %+v on its line at y %.2f", in.X, in.Y, ab, cy+16)
 	}
 }
+
+// TestStaticPositionContainers checks the static position of the
+// absolutely positioned child of a flex container (the start of its
+// content, as the only item would stand), of a grid container (the
+// start of its padding box), and of a block after white space.
+func TestStaticPositionContainers(t *testing.T) {
+	r := layoutHTML(t, `<style>body{margin:0} .a{position:absolute;width:5pt;height:5pt}
+.c{padding:4pt;margin-bottom:10pt}</style>
+<div class="c" id="flex" style="display:flex"><div style="width:20pt;height:20pt"></div><div class="a" id="fa"></div></div>
+<div class="c" id="grid" style="display:grid"><div style="height:20pt"></div><div class="a" id="ga"></div></div>
+<div class="c" id="block"><div style="height:20pt"></div>
+  <div class="a" id="ba"></div>
+</div>`)
+	for _, c := range []struct {
+		id, in string
+		dx, dy float64
+	}{
+		{"fa", "flex", 4, 4},
+		{"ga", "grid", 0, 0},
+		{"ba", "block", 4, 24},
+	} {
+		box, a := byID(t, r, c.in), byID(t, r, c.id)
+		if !near(a.X, box.X+c.dx) || !near(a.Y, box.Y+c.dy) {
+			t.Errorf("#%s at %.2f,%.2f, want %.2f,%.2f", c.id, a.X, a.Y, box.X+c.dx, box.Y+c.dy)
+		}
+	}
+}

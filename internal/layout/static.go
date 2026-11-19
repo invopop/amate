@@ -9,7 +9,8 @@ import "github.com/invopop/amate/internal/css"
 // (Box.After) once its containing block is laid out, so every later
 // move of the content (flex and table alignment, columns) is included:
 // a box that was inline-level stands right after that box on its line,
-// a block-level one below it, at the start of its parent's content.
+// a block-level one below it, at the start of its parent's content; a
+// child of a flex or grid container at the start of the container.
 
 // placed is a fragment and the line it sits on, if any.
 type placed struct {
@@ -59,6 +60,18 @@ func before(b *Box) *Box {
 // staticPosition is the static position of ab, false when the boxes it
 // is placed by have no fragment under the containing block.
 func staticPosition(ab *Box, at map[*Box][]placed) (x, y float64, ok bool) {
+	if p := ab.Parent; p != nil && (p.Kind == FlexBox || p.Kind == GridBox) {
+		// A child of a flex container stands as if it were the only
+		// item, at the start of the content (CSS Flexbox §4.1); one of a
+		// grid container in a grid area of its padding box (CSS Grid
+		// §9.2).
+		x, y, ok = contentStart(p, at)
+		if ok && p.Kind == GridBox {
+			e := resolveEdges(p.Style, at[p][0].f.W)
+			x, y = x-e.padding[css.Left], y-e.padding[css.Top]
+		}
+		return x, y, ok
+	}
 	inline := ab.Style != nil && ab.Style.Inline
 	for p := ab.After; p != nil; p = before(p) {
 		ps := at[p]

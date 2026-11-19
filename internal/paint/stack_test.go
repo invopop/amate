@@ -122,3 +122,19 @@ func TestPaintPiecesTogether(t *testing.T) {
 		t.Errorf("fills in order %s, want %s", got, want)
 	}
 }
+
+// TestPaintCullsOutsideClip checks that a box wholly outside the clip in
+// force draws no background, while one reaching into it does.
+func TestPaintCullsOutsideClip(t *testing.T) {
+	clipper := box(0.2, func(st *css.Style) {
+		st.Overflow, st.OverflowX, st.OverflowY = css.OverflowHidden, css.OverflowHidden, css.OverflowHidden
+	})
+	outside := box(0.3, nil)
+	outside.Y = 10 // starts where the clipper ends
+	inside := box(0.4, nil)
+	inside.Y = 5
+	clipper.Children = []*layout.Fragment{outside, inside}
+	if got, want := fills(paintPage(t, box(0.1, nil, clipper))), "1 2 4"; got != want {
+		t.Errorf("fills %s, want %s", got, want)
+	}
+}
