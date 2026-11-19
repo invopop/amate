@@ -8,7 +8,7 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/invopop/merino/internal/css"
+	"github.com/invopop/amate/internal/css"
 )
 
 // margins accumulates adjoining vertical margins (CSS 2.1 §8.3.1).

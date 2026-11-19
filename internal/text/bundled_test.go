@@ -3,7 +3,7 @@ package text
 import (
 	"testing"
 
-	"github.com/invopop/merino/internal/css"
+	"github.com/invopop/amate/internal/css"
 )
 
 // TestBundledFallback checks the bundled fallback order: a symbol

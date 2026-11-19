@@ -1,10 +1,10 @@
 //go:build js && wasm
 
-// Command merino-wasm is merino for the browser (and Node): it registers
-// a global merinoRender(html, options) that returns a Promise resolving
+// Command amate-wasm is amate for the browser (and Node): it registers
+// a global amateRender(html, options) that returns a Promise resolving
 // to the PDF as a Uint8Array.
 //
-//	const pdf = await merinoRender(html, { base: "https://example.com/", scripting: true })
+//	const pdf = await amateRender(html, { base: "https://example.com/", scripting: true })
 //
 // Remote stylesheets, fonts and images are fetched with the host's fetch
 // (Go's net/http uses it under js/wasm), so they must allow CORS; relative
@@ -25,21 +25,21 @@ import (
 	"fmt"
 	"syscall/js"
 
-	"github.com/invopop/merino"
+	"github.com/invopop/amate"
 )
 
 func main() {
-	js.Global().Set("merinoRender", js.FuncOf(render))
-	js.Global().Set("merinoVersion", merino.Version)
+	js.Global().Set("amateRender", js.FuncOf(render))
+	js.Global().Set("amateVersion", amate.Version)
 	select {}
 }
 
 func render(_ js.Value, args []js.Value) any {
 	if len(args) < 1 || args[0].Type() != js.TypeString {
-		return reject("merinoRender(html, options): html must be a string")
+		return reject("amateRender(html, options): html must be a string")
 	}
 	src := args[0].String()
-	var o merino.Options
+	var o amate.Options
 	if len(args) > 1 && args[1].Type() == js.TypeObject {
 		opts := args[1]
 		o.Base = str(opts, "base")
@@ -56,7 +56,7 @@ func render(_ js.Value, args []js.Value) any {
 	return js.Global().Get("Promise").New(js.FuncOf(func(_ js.Value, p []js.Value) any {
 		resolve, rejectFn := p[0], p[1]
 		go func() {
-			out, err := merino.Render(context.Background(), []byte(src), o)
+			out, err := amate.Render(context.Background(), []byte(src), o)
 			if err != nil {
 				rejectFn.Invoke(js.Global().Get("Error").New(err.Error()))
 				return
@@ -81,9 +81,9 @@ func reject(msg string) any {
 }
 
 // jsFetch adapts a JS async function (url) => Uint8Array | ArrayBuffer to
-// a merino fetcher. It blocks the calling goroutine only; the JS event
+// a amate fetcher. It blocks the calling goroutine only; the JS event
 // loop keeps running.
-func jsFetch(f js.Value) merino.Fetcher {
+func jsFetch(f js.Value) amate.Fetcher {
 	return func(ctx context.Context, url string) ([]byte, error) {
 		type result struct {
 			b   []byte

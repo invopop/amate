@@ -25,7 +25,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/invopop/merino"
+	"github.com/invopop/amate"
 )
 
 // Options say where the examples are and where the PDFs go.
@@ -147,7 +147,7 @@ func galleryOne(ctx context.Context, d galleryDoc, pdfPath, pngPath string) (int
 
 // renderFile renders an HTML file the way pdf.go does, scripts
 // included, with references resolved against base.
-func renderFile(ctx context.Context, path, base string, fetch merino.Fetcher) ([]byte, error) {
+func renderFile(ctx context.Context, path, base string, fetch amate.Fetcher) ([]byte, error) {
 	src, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -157,7 +157,7 @@ func renderFile(ctx context.Context, path, base string, fetch merino.Fetcher) ([
 	}
 	ctx, cancel := context.WithTimeout(ctx, renderTime)
 	defer cancel()
-	return merino.Render(ctx, src, merino.Options{Base: base, Fetch: fetch, Scripting: true})
+	return amate.Render(ctx, src, amate.Options{Base: base, Fetch: fetch, Scripting: true})
 }
 
 var (
@@ -186,7 +186,7 @@ func xhtmlToHTML(src []byte) []byte {
 
 // rasterise draws every page of a PDF at dpi.
 func rasterise(ctx context.Context, pdf []byte, dpi int) ([]image.Image, error) {
-	dir, err := os.MkdirTemp("", "merino-gallery")
+	dir, err := os.MkdirTemp("", "amate-gallery")
 	if err != nil {
 		return nil, err
 	}

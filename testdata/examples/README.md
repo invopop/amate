@@ -1,6 +1,6 @@
 # Examples
 
-Documents merino renders, with what it makes of them. `mage examples`
+Documents amate renders, with what it makes of them. `mage examples`
 renders them all again: it writes the PDFs to `bin/examples` and updates
 the previews and results here. It needs poppler's `pdftoppm` to
 rasterise the pages and network access for the web fonts and logos the
@@ -51,9 +51,9 @@ each URL mapping to a file here. `results.tsv` has one line per test:
   pixel per CSS pixel, the scale reftests are written for) and
   compared page by page, within the tolerance of the test's
   `<meta name=fuzzy>`. `pass`, or `fail` with how they differ.
-- **crashtest**: `pass` when merino returns, even with an error (the
+- **crashtest**: `pass` when amate returns, even with an error (the
   error is noted); `error` only for an internal error.
 - **visual**: a test without a reference, to be checked by eye;
   `rendered` with its page count.
 
-`error` on a reftest or visual test means merino refused the document.
+`error` on a reftest or visual test means amate refused the document.

@@ -10,8 +10,8 @@ import (
 	"github.com/go-text/typesetting/font"
 	ot "github.com/go-text/typesetting/font/opentype"
 
-	"github.com/invopop/merino/internal/css"
-	"github.com/invopop/merino/internal/text"
+	"github.com/invopop/amate/internal/css"
+	"github.com/invopop/amate/internal/text"
 )
 
 const sample = "Invoice Nº 2024-001 — Total: €1.620,00 (ÄÖÜ ñ ç) fi @#%&"
@@ -237,14 +237,14 @@ func TestSubsetEmpty(t *testing.T) {
 }
 
 // TestSubsetVariable checks that a variable font is embedded at the
-// requested instance. It needs a variable font: MERINO_VAR_FONT, or one
+// requested instance. It needs a variable font: AMATE_VAR_FONT, or one
 // in the font cache that rendering Inter-based documents fills.
 func TestSubsetVariable(t *testing.T) {
 	var data []byte
-	if p := os.Getenv("MERINO_VAR_FONT"); p != "" {
+	if p := os.Getenv("AMATE_VAR_FONT"); p != "" {
 		data, _ = os.ReadFile(p)
 	} else if dir, err := os.UserCacheDir(); err == nil {
-		files, _ := filepath.Glob(filepath.Join(dir, "merino", "fonts", "*"))
+		files, _ := filepath.Glob(filepath.Join(dir, "amate", "fonts", "*"))
 		for _, f := range files {
 			b, _ := os.ReadFile(f)
 			fs := text.NewFonts(text.Options{})

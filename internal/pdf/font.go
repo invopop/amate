@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/invopop/merino/internal/text"
+	"github.com/invopop/amate/internal/text"
 )
 
 // writeFont emits the Type0 font, its CIDFont, descriptor, program and

@@ -5,9 +5,9 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/invopop/merino/internal/css"
-	"github.com/invopop/merino/internal/guard"
-	"github.com/invopop/merino/internal/text"
+	"github.com/invopop/amate/internal/css"
+	"github.com/invopop/amate/internal/guard"
+	"github.com/invopop/amate/internal/text"
 )
 
 // itemKind classifies inline items.

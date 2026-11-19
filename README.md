@@ -1,6 +1,6 @@
-# merino
+# amate
 
-merino renders HTML and CSS to PDF. It is a Go library and a command-line
+amate renders HTML and CSS to PDF. It is a Go library and a command-line
 tool with no external processes or C dependencies. It was written to
 produce the invoices and receipts that
 [gobl.html](https://github.com/invopop/gobl.html) templates describe, so
@@ -9,6 +9,9 @@ longer documents need: `@page` with margins, named pages and margin
 boxes, running headers and footers, page counters and cross-references,
 links and PDF bookmarks,
 footnotes, page floats and multi-column layout.
+
+The name is that of amate, the bark paper made in Mexico since before the
+Spanish conquest, on which the codices were painted.
 
 Copyright [Invopop S.L.](https://invopop.com) 2026. Released publicly under the
 [Apache License Version 2.0](LICENSE). For commercial licenses, please contact
@@ -45,7 +48,7 @@ Needs Go 1.26 and [mage](https://magefile.org)
 (`go install github.com/magefile/mage@latest`).
 
 ```
-mage build   # bin/merino
+mage build   # bin/amate
 mage test    # go test -race ./...
 mage lint    # golangci-lint run
 mage check   # lint, then test
@@ -54,15 +57,15 @@ mage examples  # render testdata/examples: previews and test results
 ```
 
 `mage build` strips the symbol tables (`-ldflags="-s -w"`), a quarter of
-the file; `go build ./cmd/merino` keeps them for `pprof`. A service that
+the file; `go build ./cmd/amate` keeps them for `pprof`. A service that
 never enables `Scripting` can leave the JavaScript engine out with
 `-tags noscript`:
 
 | build | size |
 |---|---|
-| `go build ./cmd/merino` | 32 MB |
+| `go build ./cmd/amate` | 32 MB |
 | `mage build` | 23 MB |
-| `go build -tags noscript -ldflags="-s -w" ./cmd/merino` | 15 MB |
+| `go build -tags noscript -ldflags="-s -w" ./cmd/amate` | 15 MB |
 
 The bundled fonts and hyphenation patterns are stored brotli-compressed
 (2.3 MB) and decoded on first use.
@@ -74,11 +77,11 @@ keeps looking.
 ## Library
 
 ```go
-import "github.com/invopop/merino"
+import "github.com/invopop/amate"
 
-pdf, err := merino.Render(ctx, htmlBytes, merino.Options{
+pdf, err := amate.Render(ctx, htmlBytes, amate.Options{
 	PDFProfile:  "PDF/A-3b",
-	Attachments: []merino.Attachment{{Filename: "invoice.json", Relationship: "Data", Data: envelope}},
+	Attachments: []amate.Attachment{{Filename: "invoice.json", Relationship: "Data", Data: envelope}},
 })
 ```
 
@@ -108,7 +111,7 @@ early. The options that matter:
 ## Command line
 
 ```
-bin/merino [-scripting] [-fonts dir]... [-no-system-fonts] [-debug] in.html out.pdf
+bin/amate [-scripting] [-fonts dir]... [-no-system-fonts] [-debug] in.html out.pdf
 ```
 
 Relative references resolve against the input file's directory. The
@@ -118,13 +121,13 @@ harness uses. `-cpuprofile` and `-memprofile` write Go profiles.
 
 ## WebAssembly
 
-`mage wasm` builds `bin/wasm/merino.wasm` (41 MB, 8 MB with brotli) and
-`merino-noscript.wasm` without the JavaScript engine (23 MB, 5.7 MB),
+`mage wasm` builds `bin/wasm/amate.wasm` (41 MB, 8 MB with brotli) and
+`amate-noscript.wasm` without the JavaScript engine (23 MB, 5.7 MB),
 with Go's `wasm_exec.js` loader and a demo page to serve over HTTP. The
 module registers one global function:
 
 ```js
-const pdf = await merinoRender(html, { base: location.href, scripting: true })
+const pdf = await amateRender(html, { base: location.href, scripting: true })
 // pdf is a Uint8Array
 ```
 

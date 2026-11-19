@@ -1,6 +1,6 @@
 package layout
 
-import "github.com/invopop/merino/internal/css"
+import "github.com/invopop/amate/internal/css"
 
 // lineFootnotes lists the footnotes whose calls sit on a line.
 func lineFootnotes(ln *line) []*Box {

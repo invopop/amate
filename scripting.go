@@ -1,16 +1,16 @@
 //go:build !noscript
 
-package merino
+package amate
 
 import (
 	"context"
 	"io"
 	"strings"
 
-	"github.com/invopop/merino/internal/css"
-	"github.com/invopop/merino/internal/layout"
-	"github.com/invopop/merino/internal/script"
-	"github.com/invopop/merino/internal/text"
+	"github.com/invopop/amate/internal/css"
+	"github.com/invopop/amate/internal/layout"
+	"github.com/invopop/amate/internal/script"
+	"github.com/invopop/amate/internal/text"
 	"golang.org/x/net/html"
 )
 

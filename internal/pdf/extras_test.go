@@ -102,7 +102,7 @@ func packetOf(t *testing.T, pdf string) string {
 func count(s, sub string) int { return strings.Count(s, sub) }
 
 func TestXMPMerge(t *testing.T) {
-	out := writeDoc(t, Options{Title: "Invoice <1>", Creator: "invopop.com", Producer: "merino test",
+	out := writeDoc(t, Options{Title: "Invoice <1>", Creator: "invopop.com", Producer: "amate test",
 		CreationDate: testDate, PDFA: "3A", XMP: []byte(callerXMP)}, nil)
 	packet := packetOf(t, out)
 
@@ -114,7 +114,7 @@ func TestXMPMerge(t *testing.T) {
 		`<dc:creator><rdf:Seq><rdf:li>Invopop</rdf:li></rdf:Seq></dc:creator>`,
 		`<dc:description><rdf:Alt><rdf:li xml:lang="x-default">Factur-X &amp; ZUGFeRD</rdf:li></rdf:Alt></dc:description>`,
 		// …and producer, dates and identification are the writer's.
-		`<pdf:Producer>merino test</pdf:Producer>`,
+		`<pdf:Producer>amate test</pdf:Producer>`,
 		`<xmp:CreateDate>2026-11-12T09:30:15Z</xmp:CreateDate>`,
 		`<xmp:ModifyDate>2026-11-12T09:30:15Z</xmp:ModifyDate>`,
 		`<pdfaid:part>3</pdfaid:part>`,
@@ -147,7 +147,7 @@ func TestXMPMerge(t *testing.T) {
 
 	// The Info dictionary says the same.
 	for _, want := range []string{"/Title (Invoice <1>)", "/Author (Invopop)", "/Subject (Factur-X & ZUGFeRD)",
-		"/Creator (invopop.com)", "/Producer (merino test)",
+		"/Creator (invopop.com)", "/Producer (amate test)",
 		"/CreationDate (D:20261112093015Z)", "/ModDate (D:20261112093015Z)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("Info lacks %s", want)

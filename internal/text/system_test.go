@@ -7,7 +7,7 @@ import (
 
 	ot "github.com/go-text/typesetting/font/opentype"
 
-	"github.com/invopop/merino/internal/css"
+	"github.com/invopop/amate/internal/css"
 )
 
 // TestSansContext checks which family lists fall back through the sans

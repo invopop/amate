@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/andybalholm/cascadia"
-	"github.com/invopop/merino/internal/css"
-	"github.com/invopop/merino/internal/text"
+	"github.com/invopop/amate/internal/css"
+	"github.com/invopop/amate/internal/text"
 	"golang.org/x/net/html"
 )
 

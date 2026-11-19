@@ -18,9 +18,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/invopop/merino/internal/guard"
+	"github.com/invopop/amate/internal/guard"
 
-	"github.com/invopop/merino/internal/text"
+	"github.com/invopop/amate/internal/text"
 )
 
 // Attachment is an embedded file (PDF/A-3 associated file).
@@ -104,7 +104,7 @@ type Document struct {
 // New creates a document.
 func New(o Options) *Document {
 	if o.Producer == "" {
-		o.Producer = "merino"
+		o.Producer = "amate"
 	}
 	if o.CreationDate.IsZero() {
 		o.CreationDate = time.Now()

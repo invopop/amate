@@ -6,7 +6,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/invopop/merino/internal/text"
+	"github.com/invopop/amate/internal/text"
 )
 
 // Page collects drawing operations. Coordinates are points with the

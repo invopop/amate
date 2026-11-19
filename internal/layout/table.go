@@ -6,8 +6,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/invopop/merino/internal/css"
-	"github.com/invopop/merino/internal/guard"
+	"github.com/invopop/amate/internal/css"
+	"github.com/invopop/amate/internal/guard"
 )
 
 type gridCell struct {

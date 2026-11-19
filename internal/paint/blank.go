@@ -3,7 +3,7 @@ package paint
 import (
 	"unicode"
 
-	"github.com/invopop/merino/internal/layout"
+	"github.com/invopop/amate/internal/layout"
 )
 
 // blankGlyphs reports whether every glyph of a run stands for whitespace

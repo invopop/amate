@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/invopop/merino/internal/pdf"
+	"github.com/invopop/amate/internal/pdf"
 )
 
 // matrix is an affine transform [a b c d e f]:

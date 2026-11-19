@@ -6,9 +6,9 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/invopop/merino/internal/css"
-	"github.com/invopop/merino/internal/layout"
-	"github.com/invopop/merino/internal/pdf"
+	"github.com/invopop/amate/internal/css"
+	"github.com/invopop/amate/internal/layout"
+	"github.com/invopop/amate/internal/pdf"
 )
 
 // Structure tagging (PDF/A-3a). The painter tells the writer which

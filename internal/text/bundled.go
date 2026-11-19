@@ -14,7 +14,7 @@ import (
 	"github.com/go-text/typesetting/font"
 	ot "github.com/go-text/typesetting/font/opentype"
 
-	"github.com/invopop/merino/internal/css"
+	"github.com/invopop/amate/internal/css"
 )
 
 // The bundled fonts are the ones the production renderer image falls

@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/invopop/merino/internal/pdf"
-	"github.com/invopop/merino/internal/text"
+	"github.com/invopop/amate/internal/pdf"
+	"github.com/invopop/amate/internal/text"
 )
 
 // Image is a parsed SVG document that can be painted as vector paths.

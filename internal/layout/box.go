@@ -6,11 +6,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/invopop/merino/internal/svg"
+	"github.com/invopop/amate/internal/svg"
 
 	"golang.org/x/net/html"
 
-	"github.com/invopop/merino/internal/css"
+	"github.com/invopop/amate/internal/css"
 )
 
 // BoxKind classifies boxes for layout.

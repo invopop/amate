@@ -4,9 +4,9 @@ import (
 	"image"
 	"math"
 
-	"github.com/invopop/merino/internal/css"
-	"github.com/invopop/merino/internal/layout"
-	"github.com/invopop/merino/internal/pdf"
+	"github.com/invopop/amate/internal/css"
+	"github.com/invopop/amate/internal/layout"
+	"github.com/invopop/amate/internal/pdf"
 )
 
 // Gradients and box shadows, drawn as the reference draws them: a

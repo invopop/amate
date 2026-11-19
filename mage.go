@@ -11,17 +11,17 @@ import (
 	"github.com/magefile/mage/mg"
 	"github.com/magefile/mage/sh"
 
-	"github.com/invopop/merino/internal/gallery"
+	"github.com/invopop/amate/internal/gallery"
 )
 
-// Build compiles the CLI into bin/merino without the symbol tables and
-// DWARF data (a third of the file); `go build ./cmd/merino` keeps them.
+// Build compiles the CLI into bin/amate without the symbol tables and
+// DWARF data (a third of the file); `go build ./cmd/amate` keeps them.
 func Build() error {
-	return sh.RunV("go", "build", "-trimpath", "-ldflags=-s -w", "-o", "bin/merino", "./cmd/merino")
+	return sh.RunV("go", "build", "-trimpath", "-ldflags=-s -w", "-o", "bin/amate", "./cmd/amate")
 }
 
 // Wasm builds the WebAssembly module for browsers and Node into
-// bin/wasm: merino.wasm (with scripting), merino-noscript.wasm (without
+// bin/wasm: amate.wasm (with scripting), amate-noscript.wasm (without
 // the JavaScript engine, 18 MB smaller), Go's wasm_exec.js loader and
 // the demo page.
 func Wasm() error {
@@ -30,10 +30,10 @@ func Wasm() error {
 		return err
 	}
 	flags := []string{"build", "-trimpath", "-ldflags=-s -w"}
-	if err := sh.RunWithV(env, "go", append(flags, "-o", "bin/wasm/merino.wasm", "./cmd/merino-wasm")...); err != nil {
+	if err := sh.RunWithV(env, "go", append(flags, "-o", "bin/wasm/amate.wasm", "./cmd/amate-wasm")...); err != nil {
 		return err
 	}
-	if err := sh.RunWithV(env, "go", append(flags, "-tags", "noscript", "-o", "bin/wasm/merino-noscript.wasm", "./cmd/merino-wasm")...); err != nil {
+	if err := sh.RunWithV(env, "go", append(flags, "-tags", "noscript", "-o", "bin/wasm/amate-noscript.wasm", "./cmd/amate-wasm")...); err != nil {
 		return err
 	}
 	root, err := sh.Output("go", "env", "GOROOT")
@@ -43,7 +43,7 @@ func Wasm() error {
 	if err := sh.Copy("bin/wasm/wasm_exec.js", filepath.Join(strings.TrimSpace(root), "lib", "wasm", "wasm_exec.js")); err != nil {
 		return err
 	}
-	return sh.Copy("bin/wasm/index.html", "cmd/merino-wasm/index.html")
+	return sh.Copy("bin/wasm/index.html", "cmd/amate-wasm/index.html")
 }
 
 // Test runs the test suite with the race detector.

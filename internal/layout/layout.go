@@ -5,8 +5,8 @@ import (
 	"image"
 	"math"
 
-	"github.com/invopop/merino/internal/css"
-	"github.com/invopop/merino/internal/text"
+	"github.com/invopop/amate/internal/css"
+	"github.com/invopop/amate/internal/text"
 )
 
 // Image is a replaced element's content.

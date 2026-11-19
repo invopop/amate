@@ -1,6 +1,6 @@
-// Package merino renders HTML to PDF: a paged CSS engine written in Go for
+// Package amate renders HTML to PDF: a paged CSS engine written in Go for
 // the documents gobl.html produces.
-package merino
+package amate
 
 import (
 	"bytes"
@@ -32,13 +32,13 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/invopop/merino/internal/css"
-	"github.com/invopop/merino/internal/guard"
-	"github.com/invopop/merino/internal/layout"
-	"github.com/invopop/merino/internal/paint"
-	"github.com/invopop/merino/internal/pdf"
-	"github.com/invopop/merino/internal/svg"
-	"github.com/invopop/merino/internal/text"
+	"github.com/invopop/amate/internal/css"
+	"github.com/invopop/amate/internal/guard"
+	"github.com/invopop/amate/internal/layout"
+	"github.com/invopop/amate/internal/paint"
+	"github.com/invopop/amate/internal/pdf"
+	"github.com/invopop/amate/internal/svg"
+	"github.com/invopop/amate/internal/text"
 )
 
 // Version of the renderer, reported as the PDF producer.
@@ -130,7 +130,7 @@ func Render(ctx context.Context, src []byte, o Options) (out []byte, err error) 
 	load := o.loader(ctx)
 	if o.CacheDir == "" {
 		if dir, err := os.UserCacheDir(); err == nil {
-			o.CacheDir = filepath.Join(dir, "merino")
+			o.CacheDir = filepath.Join(dir, "amate")
 		}
 	}
 	dbg := func(format string, args ...any) {
@@ -211,7 +211,7 @@ func Render(ctx context.Context, src []byte, o Options) (out []byte, err error) 
 		o.Creator = head.Generator
 	}
 	if o.Creator == "" {
-		o.Creator = "merino"
+		o.Creator = "amate"
 	}
 	popts, err := pdfOptions(o, lang)
 	popts.Author, popts.Keywords = head.Author, head.Keywords
@@ -552,7 +552,7 @@ func publicTransport() *http.Transport {
 		ip := net.ParseIP(host)
 		if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
 			ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
-			return fmt.Errorf("merino: %s is not a public address", host)
+			return fmt.Errorf("amate: %s is not a public address", host)
 		}
 		return nil
 	}
@@ -570,7 +570,7 @@ func defaultFetch(ctx context.Context, u string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "merino/"+Version+" (+https://invopop.com) Firefox/999.0")
+	req.Header.Set("User-Agent", "amate/"+Version+" (+https://invopop.com) Firefox/999.0")
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, err
@@ -616,7 +616,7 @@ func loadImage(src string, load func(string) ([]byte, error)) *layout.Image {
 // it does not know is an error rather than a plain PDF, since the
 // caller asked for conformance.
 func pdfOptions(o Options, lang string) (pdf.Options, error) {
-	popts := pdf.Options{Title: o.Title, Creator: o.Creator, Producer: "merino " + Version, Lang: lang, Compress: true}
+	popts := pdf.Options{Title: o.Title, Creator: o.Creator, Producer: "amate " + Version, Lang: lang, Compress: true}
 	switch strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(o.PDFProfile), "PDF/A-")) {
 	case "":
 	case "3A":

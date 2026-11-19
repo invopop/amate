@@ -7,11 +7,11 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/invopop/merino/internal/css"
-	"github.com/invopop/merino/internal/layout"
-	"github.com/invopop/merino/internal/pdf"
-	"github.com/invopop/merino/internal/svg"
-	"github.com/invopop/merino/internal/text"
+	"github.com/invopop/amate/internal/css"
+	"github.com/invopop/amate/internal/layout"
+	"github.com/invopop/amate/internal/pdf"
+	"github.com/invopop/amate/internal/svg"
+	"github.com/invopop/amate/internal/text"
 )
 
 // Painter renders pages.

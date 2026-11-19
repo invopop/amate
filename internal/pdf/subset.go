@@ -5,7 +5,7 @@ import (
 	"math"
 	"sort"
 
-	"github.com/invopop/merino/internal/text"
+	"github.com/invopop/amate/internal/text"
 )
 
 // subset is a synthesised TrueType font program holding only the glyphs a

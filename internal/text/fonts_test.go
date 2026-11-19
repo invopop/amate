@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/invopop/merino/internal/css"
+	"github.com/invopop/amate/internal/css"
 )
 
 func TestSystemFallback(t *testing.T) {
@@ -75,7 +75,7 @@ func FuzzAddFontFile(f *testing.F) {
 		f.Add(ttf)
 	}
 	if dir, err := os.UserCacheDir(); err == nil {
-		files, _ := filepath.Glob(filepath.Join(dir, "merino", "fonts", "*"))
+		files, _ := filepath.Glob(filepath.Join(dir, "amate", "fonts", "*"))
 		for i, name := range files {
 			if i == 4 {
 				break

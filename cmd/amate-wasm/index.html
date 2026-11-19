@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>merino in the browser</title>
+<title>amate in the browser</title>
 <style>
   body { font: 14px/1.4 system-ui, sans-serif; margin: 0; display: grid; grid-template-columns: 1fr 1fr; height: 100vh }
   textarea { width: 100%; height: 100%; box-sizing: border-box; border: 0; border-right: 1px solid #ccc; padding: 12px; font: 12px/1.4 ui-monospace, monospace; resize: none }
@@ -15,7 +15,7 @@
 <body>
 <textarea id="src"><!doctype html>
 <html><head><style>@page { size: A4; margin: 20mm } body { font: 11pt sans-serif } h1 { color: #2563eb }</style></head>
-<body><h1>Invoice 2026-001</h1><p>Rendered by merino compiled to WebAssembly, in this page.</p></body></html></textarea>
+<body><h1>Invoice 2026-001</h1><p>Rendered by amate compiled to WebAssembly, in this page.</p></body></html></textarea>
 <div class="side">
   <div class="bar">
     <button id="go" disabled>Loading…</button>
@@ -27,9 +27,9 @@
 <script src="wasm_exec.js"></script>
 <script>
   // Serve this directory over HTTP (the module is fetched); bin/wasm after
-  // `mage wasm`. Use merino-noscript.wasm for a smaller download when
+  // `mage wasm`. Use amate-noscript.wasm for a smaller download when
   // documents carry no post-layout scripts.
-  const module = new URLSearchParams(location.search).get('module') || 'merino.wasm';
+  const module = new URLSearchParams(location.search).get('module') || 'amate.wasm';
   const go = new Go();
   WebAssembly.instantiateStreaming(fetch(module), go.importObject).then(({ instance }) => {
     go.run(instance);
@@ -41,7 +41,7 @@
       status.textContent = 'rendering…';
       const t = performance.now();
       try {
-        const pdf = await merinoRender(document.getElementById('src').value, {
+        const pdf = await amateRender(document.getElementById('src').value, {
           base: location.href,
           scripting: document.getElementById('scripting').checked,
         });

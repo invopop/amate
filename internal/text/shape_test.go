@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/invopop/merino/internal/css"
+	"github.com/invopop/amate/internal/css"
 )
 
 // TestShapeKerning pins the kerning that go-text v0.3.5 silently dropped

@@ -17,7 +17,7 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/invopop/merino"
+	"github.com/invopop/amate"
 )
 
 // The web-platform-tests are served from this host: every URL a test
@@ -190,7 +190,7 @@ func parseFuzzy(content string) (maxDiff, maxPixels int) {
 }
 
 // wptFetch serves the test host from the WPT root.
-func wptFetch(root string) merino.Fetcher {
+func wptFetch(root string) amate.Fetcher {
 	return func(_ context.Context, raw string) ([]byte, error) {
 		u, err := url.Parse(raw)
 		if err != nil {
@@ -231,7 +231,7 @@ func runWPT(ctx context.Context, o Options) error {
 
 // runTest renders a test and, for a reftest, its references, and
 // compares the pages.
-func runTest(ctx context.Context, root string, t *wptTest, fetch merino.Fetcher) (result, detail string) {
+func runTest(ctx context.Context, root string, t *wptTest, fetch amate.Fetcher) (result, detail string) {
 	got, err := renderTest(ctx, root, t.path, fetch)
 	switch {
 	case err != nil && t.kind == kindCrash && !strings.HasPrefix(err.Error(), "internal error"):
@@ -268,9 +268,9 @@ func runTest(ctx context.Context, root string, t *wptTest, fetch merino.Fetcher)
 	return "pass", ""
 }
 
-func renderTest(ctx context.Context, root, rel string, fetch merino.Fetcher) ([]image.Image, error) {
+func renderTest(ctx context.Context, root, rel string, fetch amate.Fetcher) ([]image.Image, error) {
 	if rel == "about:blank" {
-		pdf, err := merino.Render(ctx, []byte("<!doctype html>"), merino.Options{})
+		pdf, err := amate.Render(ctx, []byte("<!doctype html>"), amate.Options{})
 		if err != nil {
 			return nil, err
 		}

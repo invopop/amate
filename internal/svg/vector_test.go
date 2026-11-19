@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/invopop/merino/internal/pdf"
-	"github.com/invopop/merino/internal/text"
+	"github.com/invopop/amate/internal/pdf"
+	"github.com/invopop/amate/internal/text"
 )
 
 // recorder is a canvas that keeps what was drawn.

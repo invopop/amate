@@ -1,7 +1,7 @@
-// Command merino renders an HTML file to PDF.
+// Command amate renders an HTML file to PDF.
 //
-//	merino [-debug] <in.html> <out.pdf>
-//	merino [-debug] <jobdir> <out.pdf>   # a job directory
+//	amate [-debug] <in.html> <out.pdf>
+//	amate [-debug] <jobdir> <out.pdf>   # a job directory
 //
 // A job directory holds data.html, job.json (attachments, PDF profile,
 // XMP, scripting) and the attachment files; it is the format the
@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/invopop/merino"
+	"github.com/invopop/amate"
 )
 
 type job struct {
@@ -40,7 +40,7 @@ func main() {
 	noSys := flag.Bool("no-system-fonts", false, "do not fall back to system fonts")
 	scripting := flag.Bool("scripting", false, "run the document's JavaScript (post-layout hooks)")
 	var fontDirs multiFlag
-	flag.Var(&fontDirs, "fonts", "directory of font files to make available by family name (repeatable; MERINO_FONTS lists more, colon-separated)")
+	flag.Var(&fontDirs, "fonts", "directory of font files to make available by family name (repeatable; AMATE_FONTS lists more, colon-separated)")
 	cpuProfile := flag.String("cpuprofile", "", "write a CPU profile to this file")
 	memProfile := flag.String("memprofile", "", "write an allocation profile to this file at the end")
 	flag.Parse()
@@ -55,12 +55,12 @@ func main() {
 		defer pprof.StopCPUProfile()
 	}
 	if flag.NArg() != 2 {
-		fmt.Fprintln(os.Stderr, "usage: merino [-debug] <in.html|jobdir> <out.pdf>")
+		fmt.Fprintln(os.Stderr, "usage: amate [-debug] <in.html|jobdir> <out.pdf>")
 		os.Exit(2)
 	}
 	in, out := flag.Arg(0), flag.Arg(1)
-	opts := merino.Options{SystemFonts: !*noSys, Scripting: *scripting, FontDirs: fontDirs}
-	for _, d := range strings.Split(os.Getenv("MERINO_FONTS"), ":") {
+	opts := amate.Options{SystemFonts: !*noSys, Scripting: *scripting, FontDirs: fontDirs}
+	for _, d := range strings.Split(os.Getenv("AMATE_FONTS"), ":") {
 		if d != "" {
 			opts.FontDirs = append(opts.FontDirs, d)
 		}
@@ -99,7 +99,7 @@ func main() {
 				if err != nil {
 					fail(fmt.Errorf("attachment %s: %w", a.Filename, err))
 				}
-				opts.Attachments = append(opts.Attachments, merino.Attachment{Filename: a.Filename,
+				opts.Attachments = append(opts.Attachments, amate.Attachment{Filename: a.Filename,
 					Description: a.Description, Relationship: a.Relationship, Data: data})
 			}
 		}
@@ -113,7 +113,7 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	start := time.Now()
-	pdf, err := merino.Render(ctx, src, opts)
+	pdf, err := amate.Render(ctx, src, opts)
 	if err != nil {
 		fail(err)
 	}
@@ -138,7 +138,7 @@ func main() {
 }
 
 func fail(err error) {
-	fmt.Fprintln(os.Stderr, "merino:", err)
+	fmt.Fprintln(os.Stderr, "amate:", err)
 	os.Exit(1)
 }
 

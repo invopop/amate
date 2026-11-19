@@ -25,7 +25,7 @@ import (
 	ot "github.com/go-text/typesetting/font/opentype"
 	tdfont "github.com/tdewolff/font"
 
-	"github.com/invopop/merino/internal/css"
+	"github.com/invopop/amate/internal/css"
 )
 
 // Metrics are font-wide vertical metrics in points for a given size.

@@ -1,4 +1,4 @@
-package merino
+package amate
 
 import (
 	"bytes"

@@ -12,8 +12,8 @@ import (
 	"github.com/andybalholm/cascadia"
 	"golang.org/x/net/html"
 
-	"github.com/invopop/merino/internal/css"
-	"github.com/invopop/merino/internal/text"
+	"github.com/invopop/amate/internal/css"
+	"github.com/invopop/amate/internal/text"
 )
 
 // layoutHTML lays out a document given as a string with the bundled

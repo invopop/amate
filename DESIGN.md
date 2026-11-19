@@ -1,4 +1,4 @@
-# merino — design notes
+# amate — design notes
 
 A paged HTML+CSS renderer in Go that produces the PDFs pdf.go sends to
 customers today. Scope is what gobl.html's templates use: flexbox,
@@ -422,7 +422,7 @@ reference PDF:
   for its form samples carries no PDF fields; its user agent stylesheet
   draws inputs, buttons, check boxes, radio buttons, text areas and
   selects as styled inline-blocks whose content comes from attributes.
-  merino's stylesheet has the same rules, and `formControl` supplies what
+  amate's stylesheet has the same rules, and `formControl` supplies what
   the attributes decide: the value text, `size`/`cols`/`rows` as widths
   and heights in `ch` and `lh`, the selected option of a drop-down, and
   the rows of a list box, which aligns on its first row as the inline
@@ -664,7 +664,7 @@ Precedence when matching a family: the document's `@font-face` rules,
 then the caller's fonts (`Options.FontDirs`: directories scanned for
 TrueType, OpenType, WOFF and WOFF2 files registered under the family,
 weight and style their own tables declare; `Options.Fonts`: files given
-in memory; CLI `-fonts dir`, repeatable, and `MERINO_FONTS` with
+in memory; CLI `-fonts dir`, repeatable, and `AMATE_FONTS` with
 colon-separated directories), then the bundled Liberation and Noto Sans
 Arabic faces, then system fonts when enabled. A family nobody provides
 falls back to the generic family's bundled face, so a document that
@@ -690,7 +690,7 @@ fonts present, so production's image keeps the font packages the
 reference image has. A rune the chain does not reach takes any
 installed face that covers it, families in name order: the reference
 draws its replacement glyph for Georgian, Armenian, Ethiopic and emoji,
-merino draws the text. Installed fonts are indexed once per process by
+amate draws the text. Installed fonts are indexed once per process by
 go-text's scanner (the usual directories plus those a fontconfig
 configuration names, `FONTCONFIG_FILE`), parsed once and shared across
 renders, and named in the PDF by their own PostScript name
@@ -748,7 +748,7 @@ shaper, the Go runtime and the standard library's HTTP and TLS stacks.
 The evaluation harness is a separate, private tool: it holds customer
 documents and the production renderer's output for them, and compares a
 candidate's PDFs with those on text, word positions, pagination, fonts
-and rasterised ink. It takes `bin/merino` as a command-line candidate.
+and rasterised ink. It takes `bin/amate` as a command-line candidate.
 The difference between two versions of the production renderer is the
 bar: p95 drift ≤ 3 pt, ≤ 10% of words moved more than 2 pt, ink
 difference ≤ 25%.

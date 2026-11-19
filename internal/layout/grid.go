@@ -3,7 +3,7 @@ package layout
 import (
 	"math"
 
-	"github.com/invopop/merino/internal/css"
+	"github.com/invopop/amate/internal/css"
 )
 
 // gridItem is one child of a grid container with its placement.

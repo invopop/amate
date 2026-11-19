@@ -1,4 +1,4 @@
-package merino_test
+package amate_test
 
 import (
 	"bytes"
@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/invopop/merino"
-	"github.com/invopop/merino/internal/text"
+	"github.com/invopop/amate"
+	"github.com/invopop/amate/internal/text"
 )
 
 // offline refuses every fetch, so the renders below use the bundled fonts
@@ -42,7 +42,7 @@ func TestRender(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			out, err := merino.Render(context.Background(), src, merino.Options{
+			out, err := amate.Render(context.Background(), src, amate.Options{
 				Fetch:      offline,
 				CacheDir:   t.TempDir(),
 				PDFProfile: "PDF/A-3b",
@@ -68,11 +68,11 @@ func TestRenderScripting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plain, err := merino.Render(context.Background(), src, merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+	plain, err := amate.Render(context.Background(), src, amate.Options{Fetch: offline, CacheDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	scripted, err := merino.Render(context.Background(), src, merino.Options{Fetch: offline, CacheDir: t.TempDir(), Scripting: true})
+	scripted, err := amate.Render(context.Background(), src, amate.Options{Fetch: offline, CacheDir: t.TempDir(), Scripting: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestRenderScripting(t *testing.T) {
 func TestRenderCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := merino.Render(ctx, []byte("<p>hello</p>"), merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+	_, err := amate.Render(ctx, []byte("<p>hello</p>"), amate.Options{Fetch: offline, CacheDir: t.TempDir()})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
@@ -94,7 +94,7 @@ func TestRenderCancelled(t *testing.T) {
 func TestRenderMalformed(t *testing.T) {
 	// Garbage input must still produce a document, not a panic.
 	src := bytes.Repeat([]byte("<<>>\x00\xff<td><tr>}{"), 200)
-	out, err := merino.Render(context.Background(), src, merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+	out, err := amate.Render(context.Background(), src, amate.Options{Fetch: offline, CacheDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,8 +108,8 @@ func TestRenderMalformed(t *testing.T) {
 // are `background: url(…) no-repeat` on transparent boxes.
 func TestRenderBackgroundImage(t *testing.T) {
 	png := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
-	out, err := merino.Render(context.Background(), []byte(`<style>div{width:100pt;height:100pt;background:url(`+png+`) no-repeat 10pt bottom}</style><div></div>`),
-		merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+	out, err := amate.Render(context.Background(), []byte(`<style>div{width:100pt;height:100pt;background:url(`+png+`) no-repeat 10pt bottom}</style><div></div>`),
+		amate.Options{Fetch: offline, CacheDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestRenderCancelledMidway(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		start := time.Now()
-		_, err := merino.Render(ctx, []byte(sb.String()), merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+		_, err := amate.Render(ctx, []byte(sb.String()), amate.Options{Fetch: offline, CacheDir: t.TempDir()})
 		return time.Since(start), err
 	}
 	small, err := render(500, time.Minute)
@@ -160,7 +160,7 @@ func TestRenderCharset(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var dump bytes.Buffer
-			if _, err := merino.Render(context.Background(), []byte(c.src), merino.Options{Fetch: offline, CacheDir: t.TempDir(), Debug: &dump}); err != nil {
+			if _, err := amate.Render(context.Background(), []byte(c.src), amate.Options{Fetch: offline, CacheDir: t.TempDir(), Debug: &dump}); err != nil {
 				t.Fatal(err)
 			}
 			if s := dump.String(); !strings.Contains(s, "text Crème ") || !strings.Contains(s, "text brûlée ") {
@@ -182,7 +182,7 @@ func TestRenderTagged(t *testing.T) {
 <img src="` + png + `" alt="Logo" width="10" height="10">
 <ul><li>One</li></ul><div>Loose text</div>
 <table><thead><tr><th colspan="2">Head</th></tr></thead><tbody><tr><td>A</td><td>B</td></tr></tbody></table></body></html>`
-	out, err := merino.Render(context.Background(), []byte(src), merino.Options{Fetch: offline, CacheDir: t.TempDir(), PDFProfile: "PDF/A-3a"})
+	out, err := amate.Render(context.Background(), []byte(src), amate.Options{Fetch: offline, CacheDir: t.TempDir(), PDFProfile: "PDF/A-3a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestRenderEffects(t *testing.T) {
 .g { background: linear-gradient(to right, red, blue) }
 .s { background: #eee; box-shadow: 2pt 2pt 6pt rgba(0,0,0,.5) }
 .i { background: #eee; box-shadow: inset 0 0 4pt red, inset 0 0 0 2pt blue }</style><div class="g"></div><div class="s"></div><div class="i"></div>`
-	out, err := merino.Render(context.Background(), []byte(src), merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+	out, err := amate.Render(context.Background(), []byte(src), amate.Options{Fetch: offline, CacheDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func TestRenderResourcePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	render := func(src string) []byte {
-		out, err := merino.Render(context.Background(), []byte(src), merino.Options{Fetch: offline, CacheDir: t.TempDir(), Base: dir})
+		out, err := amate.Render(context.Background(), []byte(src), amate.Options{Fetch: offline, CacheDir: t.TempDir(), Base: dir})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -273,7 +273,7 @@ func TestRenderResourcePolicy(t *testing.T) {
 	if out := render(`<img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10'/%3E%3C/svg%3E">`); !strings.Contains(contentOf(out), " re\nf\n") {
 		t.Error("a percent-encoded SVG data URL was not drawn")
 	}
-	if _, err := merino.Render(context.Background(), []byte(`<p>x</p>`), merino.Options{Fetch: offline, CacheDir: t.TempDir(), PDFProfile: "PDF/A-1b"}); err == nil {
+	if _, err := amate.Render(context.Background(), []byte(`<p>x</p>`), amate.Options{Fetch: offline, CacheDir: t.TempDir(), PDFProfile: "PDF/A-1b"}); err == nil {
 		t.Error("an unsupported profile was accepted")
 	}
 	// Fonts follow the same policy: a face outside Base is not loaded
@@ -321,8 +321,8 @@ func contentOf(out []byte) string {
 func TestRenderImageFormats(t *testing.T) {
 	webp := "data:image/webp;base64,UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoCAAIAAgA0JaACdLoB+AADsAD+8MQL/yC5YXXI1/8gP+QH/ID/+PIAAAA="
 	bmp := "data:image/bmp;base64,Qk2aAAAAAAAAAIoAAAB8AAAAAgAAAAIAAAABABgAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AAD/AAD/AAAAAAAA/0JHUnOPwvUoUbgeFR6F6wEzMzMTZmZmJmZmZgaZmZkJPQrXAyhcjzIAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAA/wAA/wAAAAD/AAD/AAAAAA=="
-	out, err := merino.Render(context.Background(), []byte(`<img src="`+webp+`" width="20" height="20"><img src="`+bmp+`" width="20" height="20">`),
-		merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+	out, err := amate.Render(context.Background(), []byte(`<img src="`+webp+`" width="20" height="20"><img src="`+bmp+`" width="20" height="20">`),
+		amate.Options{Fetch: offline, CacheDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +336,7 @@ func TestRenderImageFormats(t *testing.T) {
 // options win when set.
 func TestRenderHeadMetadata(t *testing.T) {
 	src := []byte(`<html><head><title>Invoice INV-7</title><meta name="author" content="Acme S.L."><meta name="keywords" content="invoice, acme"><meta name="generator" content="gobl.html"></head><body>x</body></html>`)
-	out, err := merino.Render(context.Background(), src, merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+	out, err := amate.Render(context.Background(), src, amate.Options{Fetch: offline, CacheDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +345,7 @@ func TestRenderHeadMetadata(t *testing.T) {
 			t.Errorf("output lacks %s", want)
 		}
 	}
-	out, err = merino.Render(context.Background(), src, merino.Options{Fetch: offline, CacheDir: t.TempDir(), Creator: "invopop.com", Title: "Other"})
+	out, err = amate.Render(context.Background(), src, amate.Options{Fetch: offline, CacheDir: t.TempDir(), Creator: "invopop.com", Title: "Other"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +361,7 @@ func TestRenderLinksAndBookmarks(t *testing.T) {
 	src := `<style>h3 { bookmark-level: none } .lbl { bookmark-level: 2; bookmark-label: "Custom" } @page { size: 200pt 200pt }</style>
 <h1 id="top">Heading <em>one</em></h1><p>See <a href="#second">section two</a> and <a href="#nowhere">nothing</a>.</p>
 <h2 id="second" style="margin-top: 300pt">Heading two</h2><h3>Not listed</h3><div class="lbl">Text</div>`
-	out, err := merino.Render(context.Background(), []byte(src), merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+	out, err := amate.Render(context.Background(), []byte(src), amate.Options{Fetch: offline, CacheDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +393,7 @@ func TestRenderLinksAndBookmarks(t *testing.T) {
 func TestRenderInlineSVG(t *testing.T) {
 	src := `<p>Before <svg width="24" height="24" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#ff0000"/></svg> after.</p>
 <div><svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" fill="#0000ff"/><text x="10" y="26" fill="#fff" font-size="16">Logo</text></svg></div>`
-	out, err := merino.Render(context.Background(), []byte(src), merino.Options{Fetch: offline, CacheDir: t.TempDir()})
+	out, err := amate.Render(context.Background(), []byte(src), amate.Options{Fetch: offline, CacheDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,8 +414,8 @@ func TestRenderInlineSVG(t *testing.T) {
 // as a crash of the process.
 func TestRenderRecovers(t *testing.T) {
 	boom := func(context.Context, string) ([]byte, error) { panic("boom") }
-	_, err := merino.Render(context.Background(), []byte(`<link rel="stylesheet" href="https://example.com/a.css"><p>x</p>`), merino.Options{Fetch: boom, CacheDir: t.TempDir()})
-	if err == nil || !strings.Contains(err.Error(), "internal error: panic: boom") || !strings.Contains(err.Error(), "merino_test.go") {
+	_, err := amate.Render(context.Background(), []byte(`<link rel="stylesheet" href="https://example.com/a.css"><p>x</p>`), amate.Options{Fetch: boom, CacheDir: t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "internal error: panic: boom") || !strings.Contains(err.Error(), "amate_test.go") {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -432,7 +432,7 @@ func TestRenderConcurrent(t *testing.T) {
 	if err != nil || len(files) == 0 {
 		t.Fatal("no fixtures", err)
 	}
-	opts := merino.Options{Fetch: offline, CacheDir: t.TempDir(), Scripting: true, PDFProfile: "PDF/A-3b"}
+	opts := amate.Options{Fetch: offline, CacheDir: t.TempDir(), Scripting: true, PDFProfile: "PDF/A-3b"}
 	type doc struct {
 		name      string
 		src, want []byte
@@ -443,7 +443,7 @@ func TestRenderConcurrent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out, err := merino.Render(context.Background(), src, opts)
+		out, err := amate.Render(context.Background(), src, opts)
 		if err != nil {
 			t.Fatal(f, err)
 		}
@@ -457,7 +457,7 @@ func TestRenderConcurrent(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				out, err := merino.Render(context.Background(), d.src, opts)
+				out, err := amate.Render(context.Background(), d.src, opts)
 				if err != nil {
 					errs <- fmt.Errorf("%s: %w", d.name, err)
 				} else if !bytes.Equal(volatile.ReplaceAll(out, nil), d.want) {
@@ -504,7 +504,7 @@ func FuzzRender(f *testing.F) {
 	f.Fuzz(func(t *testing.T, src []byte) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		out, err := merino.Render(ctx, src, merino.Options{Fetch: offline, CacheDir: cache})
+		out, err := amate.Render(ctx, src, amate.Options{Fetch: offline, CacheDir: cache})
 		if err != nil {
 			if strings.Contains(err.Error(), "internal error") {
 				t.Fatal(err)

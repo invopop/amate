@@ -1,4 +1,4 @@
-module github.com/invopop/merino
+module github.com/invopop/amate
 
 go 1.26.0
 

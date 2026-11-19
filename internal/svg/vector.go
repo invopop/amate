@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/invopop/merino/internal/css"
-	"github.com/invopop/merino/internal/pdf"
-	"github.com/invopop/merino/internal/text"
+	"github.com/invopop/amate/internal/css"
+	"github.com/invopop/amate/internal/pdf"
+	"github.com/invopop/amate/internal/text"
 )
 
 // canvas is the part of *pdf.Page the renderer draws with.

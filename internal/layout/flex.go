@@ -4,7 +4,7 @@ import (
 	"math"
 	"sort"
 
-	"github.com/invopop/merino/internal/css"
+	"github.com/invopop/amate/internal/css"
 )
 
 type flexItem struct {
