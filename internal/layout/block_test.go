@@ -307,7 +307,7 @@ func TestContainSize(t *testing.T) {
 // such boxes; a block holding only white space (and absolutely
 // positioned boxes, which are not its children) stays in the columns.
 func TestSpansColumns(t *testing.T) {
-	ws := &Box{Kind: TextBox, Text: []rune("\n  ")}
+	ws := &Box{Kind: TextBox, Text: []rune("\n  "), Style: &css.Style{}}
 	span := &Box{Kind: BlockBox, Style: &css.Style{ColumnSpan: true}}
 	plain := &Box{Kind: BlockBox, Style: &css.Style{}}
 	for name, tc := range map[string]struct {
