@@ -28,9 +28,13 @@ type Fragment struct {
 	Children   []*Fragment
 	Text       *TextFrag
 	IsLine     bool
-	First      bool    // first fragment of an inline box (draw start edge)
-	Last       bool    // last fragment of an inline box (draw end edge)
-	Baseline   float64 // from top of fragment; valid for lines and atomic inlines
+	First      bool // first fragment of an inline box (draw start edge)
+	Last       bool // last fragment of an inline box (draw end edge)
+	// CutTop and CutBottom mark a piece of a block that a column break
+	// split: the edge on that side belongs to another piece and is not
+	// drawn, unless box-decoration-break clones it.
+	CutTop, CutBottom bool
+	Baseline          float64 // from top of fragment; valid for lines and atomic inlines
 	// Marker fragments (images) carry the image.
 	Image *Image
 	// Collapsed table borders drawn by the table: per-cell border overrides.

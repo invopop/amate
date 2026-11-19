@@ -154,6 +154,39 @@ type builder struct {
 	// cbs is the stack of containing blocks for absolutely positioned
 	// boxes: the root and every positioned ancestor.
 	cbs []*Box
+	// quoteDepth is how many quotes are open where the builder is.
+	quoteDepth int
+}
+
+// quoteMark is the opening (side 0) or closing (side 1) mark of a quote
+// depth levels deep: the deepest pair of quotes serves any deeper
+// level, and quotes: auto takes the pairs of the element's language.
+func quoteMark(st *css.Style, n *html.Node, depth, side int) string {
+	qs := st.Quotes
+	if qs == nil {
+		qs = css.QuotesFor(langOf(n))
+	}
+	pairs := len(qs) / 2
+	if pairs == 0 {
+		return ""
+	}
+	return qs[2*min(depth, pairs-1)+side]
+}
+
+// langOf is the language of a node: the lang attribute of the node or
+// its nearest ancestor that has one.
+func langOf(n *html.Node) string {
+	for ; n != nil; n = n.Parent {
+		if n.Type != html.ElementNode {
+			continue
+		}
+		for _, a := range n.Attr {
+			if a.Key == "lang" || a.Key == "xml:lang" || a.Namespace == "xml" && a.Key == "lang" {
+				return a.Val
+			}
+		}
+	}
+	return ""
 }
 
 // ImageLoader resolves an image source to a decoded image, or nil.
@@ -442,13 +475,18 @@ func (b *builder) generated(box *Box, items []css.ContentItem, st *css.Style) {
 			if ib.Image != nil {
 				box.add(ib)
 			}
-		case css.ContentOpenQuote:
-			if len(st.Quotes) > 0 {
-				box.add(&Box{Kind: TextBox, Text: []rune(st.Quotes[0]), Style: st, Node: box.Node})
+		case css.ContentOpenQuote, css.ContentNoOpenQuote:
+			if q := quoteMark(st, box.Node, b.quoteDepth, 0); q != "" && it.Kind == css.ContentOpenQuote {
+				box.add(&Box{Kind: TextBox, Text: []rune(q), Style: st, Node: box.Node})
 			}
-		case css.ContentCloseQuote:
-			if len(st.Quotes) > 1 {
-				box.add(&Box{Kind: TextBox, Text: []rune(st.Quotes[1]), Style: st, Node: box.Node})
+			b.quoteDepth++
+		case css.ContentCloseQuote, css.ContentNoCloseQuote:
+			if b.quoteDepth == 0 {
+				break // a close with nothing open draws nothing
+			}
+			b.quoteDepth--
+			if q := quoteMark(st, box.Node, b.quoteDepth, 1); q != "" && it.Kind == css.ContentCloseQuote {
+				box.add(&Box{Kind: TextBox, Text: []rune(q), Style: st, Node: box.Node})
 			}
 		case css.ContentLeader:
 			box.add(&Box{Kind: TextBox, Text: []rune(it.Text), Style: st, Node: box.Node, Pseudo: "leader"})
@@ -717,6 +755,7 @@ func anonymousStyle(parent *css.Style) *css.Style {
 	st.BreakInside, st.BreakBefore, st.BreakAfter = css.BreakAuto, css.BreakAuto, css.BreakAuto
 	st.PageGroupStart = false
 	st.ColumnCount, st.ColumnWidth, st.ColumnSpan = 0, css.Value{K: css.Auto}, false
+	st.ColumnHeight, st.ColumnWrap = css.Value{K: css.Auto}, ""
 	st.StringSet = nil
 	st.CounterReset, st.CounterIncrement = nil, nil
 	st.Transform = nil

@@ -21,6 +21,9 @@ type ctx struct {
 	metrics FontMetrics
 	units   [2]float64
 	unitsOK bool
+	// vp is the viewport the vw and vh units refer to: the first page's
+	// page area.
+	vp [2]float64
 }
 
 // fontUnit is the size of 1ch (i = 0) or 1ex (i = 1) in points: measured
@@ -64,9 +67,14 @@ func (c *ctx) length(t Token, pct bool, autoWords ...string) (Value, bool) {
 			return Pt(t.Num * c.fontUnit(0)), true
 		case "lh":
 			return Pt(t.Num * c.fontSize * 1.2), true
-		case "vw", "vh", "vmin", "vmax":
-			// Viewport units against A4 in print; rare.
-			return Pt(t.Num * 595.276 / 100), true
+		case "vw":
+			return Pt(t.Num * c.vp[0] / 100), true
+		case "vh":
+			return Pt(t.Num * c.vp[1] / 100), true
+		case "vmin":
+			return Pt(t.Num * min(c.vp[0], c.vp[1]) / 100), true
+		case "vmax":
+			return Pt(t.Num * max(c.vp[0], c.vp[1]) / 100), true
 		}
 	case TokPercentage:
 		if pct {
@@ -173,6 +181,9 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 		return
 	}
 	name = stripVendor(name)
+	if c.applyLogical(st, name, v) {
+		return
+	}
 	if len(v) == 1 && v[0].Type == TokIdent {
 		switch strings.ToLower(v[0].Text) {
 		case "inherit":
@@ -442,9 +453,6 @@ func (c *ctx) applySize(st *Style, name string, v []Token, t Token, _ string) bo
 		if val, ok := c.length(t, true); ok {
 			st.Padding[sideIndex(name[8:])] = val
 		}
-	case "margin-inline-start", "margin-inline-end", "padding-inline-start", "padding-inline-end",
-		"margin-block-start", "margin-block-end", "padding-block-start", "padding-block-end":
-		c.logical(st, name, t)
 	default:
 		return false
 	}
@@ -986,6 +994,10 @@ func (c *ctx) applyWrap(st *Style, name string, _ []Token, _ Token, word string)
 		default:
 			st.TextWrap = TextWrapAuto
 		}
+	case "writing-mode":
+		if wm, ok := writingModeWord(word); ok {
+			st.WritingMode = wm
+		}
 	case "direction":
 		if word == "rtl" {
 			st.Direction = RTL
@@ -1252,6 +1264,20 @@ func (c *ctx) applyColumns(st *Style, name string, v []Token, t Token, word stri
 		if val, ok := c.length(t, true, "normal"); ok {
 			st.ColumnGap = val
 		}
+	case "column-height":
+		st.ColumnHeight = Value{K: Auto}
+		if val, ok := c.length(t, false); ok && val.K == Length && val.V > 0 {
+			st.ColumnHeight = val
+		}
+	case "box-decoration-break", "-webkit-box-decoration-break":
+		st.DecorationClone = word == "clone"
+	case "column-wrap":
+		switch word {
+		case "wrap", "nowrap":
+			st.ColumnWrap = word
+		default:
+			st.ColumnWrap = ""
+		}
 	case "border-collapse":
 		st.BorderCollapse = word == "collapse"
 	case "border-spacing":
@@ -1400,10 +1426,13 @@ func (c *ctx) applyPage(st *Style, name string, v []Token, t Token, word string)
 				qs = append(qs, tk.Text)
 			}
 		}
-		if word == "none" {
+		switch {
+		case word == "none":
+			st.Quotes = []string{}
+		case word == "auto":
 			st.Quotes = nil
-		} else if len(qs) >= 2 {
-			st.Quotes = qs
+		case len(qs) >= 2:
+			st.Quotes = qs[:len(qs)/2*2]
 		}
 	default:
 		return false
@@ -1423,40 +1452,6 @@ func (c *ctx) parentWeight() int {
 		return c.parent.FontWeight
 	}
 	return 400
-}
-
-func (c *ctx) logical(st *Style, name string, t Token) {
-	// Horizontal writing mode: inline = left/right (by direction), block = top/bottom.
-	dir := LTR
-	if c.parent != nil {
-		dir = c.parent.Direction
-	}
-	var side int
-	switch {
-	case strings.Contains(name, "inline-start"):
-		side = Left
-		if dir == RTL {
-			side = Right
-		}
-	case strings.Contains(name, "inline-end"):
-		side = Right
-		if dir == RTL {
-			side = Left
-		}
-	case strings.Contains(name, "block-start"):
-		side = Top
-	default:
-		side = Bottom
-	}
-	val, ok := c.length(t, true, "auto")
-	if !ok {
-		return
-	}
-	if strings.HasPrefix(name, "margin") {
-		st.Margin[side] = val
-	} else {
-		st.Padding[side] = val
-	}
 }
 
 func (c *ctx) borderShorthand(st *Style, v []Token, which []int) {
@@ -1741,6 +1736,10 @@ func parseContent(v []Token) ([]ContentItem, bool) {
 				items = append(items, ContentItem{Kind: ContentOpenQuote})
 			case "close-quote":
 				items = append(items, ContentItem{Kind: ContentCloseQuote})
+			case "no-open-quote":
+				items = append(items, ContentItem{Kind: ContentNoOpenQuote})
+			case "no-close-quote":
+				items = append(items, ContentItem{Kind: ContentNoCloseQuote})
 			}
 		case TokFunction:
 			args := withoutCommas(tk.Args)
@@ -2057,7 +2056,7 @@ func isInherited(name string) bool {
 		return true
 	case "color", "font-family", "font-size", "font-weight", "font-style", "font", "line-height",
 		"text-align", "text-transform", "white-space", "word-break", "overflow-wrap", "word-wrap",
-		"text-wrap", "text-indent", "letter-spacing", "word-spacing", "direction", "visibility",
+		"text-wrap", "text-indent", "letter-spacing", "word-spacing", "direction", "writing-mode", "visibility",
 		"border-collapse", "border-spacing", "caption-side", "list-style", "list-style-type",
 		"orphans", "widows", "quotes":
 		return true
@@ -2109,6 +2108,8 @@ func copyProp(dst, src *Style, name string) {
 		dst.WhiteSpace = src.WhiteSpace
 	case "direction":
 		dst.Direction = src.Direction
+	case "writing-mode":
+		dst.WritingMode = src.WritingMode
 	case "width":
 		dst.Width = src.Width
 	case "height":

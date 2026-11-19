@@ -112,6 +112,7 @@ type Style struct {
 	VerticalAlign       VerticalAlign
 	VerticalAlignLength Value
 	Direction           Direction
+	WritingMode         WritingMode
 	UnicodeBidi         UnicodeBidi
 
 	FlexDirection  FlexDirection
@@ -136,10 +137,19 @@ type Style struct {
 	ColumnGap                             Value
 	// Multi-column layout: ColumnCount 0 is auto, at most MaxColumns; ColumnWidth auto or a
 	// length; ColumnSpan all; ColumnFill balance (default) or auto.
-	ColumnCount int
-	ColumnWidth Value
-	ColumnSpan  bool
-	ColumnFill  string
+	// ColumnHeight (auto or a length) fixes the height of the columns;
+	// ColumnWrap ("", nowrap or wrap) says whether columns past the
+	// count start a new row below or overflow to the side, "" (auto)
+	// wrapping when ColumnHeight is set.
+	ColumnCount  int
+	ColumnWidth  Value
+	ColumnHeight Value
+	ColumnWrap   string
+	ColumnSpan   bool
+	ColumnFill   string
+	// DecorationClone (box-decoration-break: clone) draws a box's
+	// borders, padding edge and radius on every piece a break makes.
+	DecorationClone bool
 
 	BorderCollapse bool
 	BorderSpacing  [2]float64
@@ -183,6 +193,7 @@ func initial() *Style {
 		MinHeight:       Value{K: Auto},
 		MaxWidth:        Value{K: Auto},
 		ColumnWidth:     Value{K: Auto},
+		ColumnHeight:    Value{K: Auto},
 		FloatDeferPage:  -1,
 		MaxHeight:       Value{K: Auto},
 		Color:           Black,
@@ -208,7 +219,6 @@ func initial() *Style {
 		Right:           Value{K: Auto},
 		Bottom:          Value{K: Auto},
 		TextIndent:      Pt(0),
-		Quotes:          []string{"“", "”", "‘", "’"},
 	}
 	for i := range st.Margin {
 		st.Margin[i] = Pt(0)
@@ -249,6 +259,7 @@ func inheritFrom(parent *Style) *Style {
 	st.LetterSpacing = parent.LetterSpacing
 	st.WordSpacing = parent.WordSpacing
 	st.Direction = parent.Direction
+	st.WritingMode = parent.WritingMode
 	st.Visibility = parent.Visibility
 	st.BorderCollapse = parent.BorderCollapse
 	st.BorderSpacing = parent.BorderSpacing

@@ -418,6 +418,8 @@ func (d *Doc) layoutBlockBox(b *Box, x, y, cbW, cbH float64, cbHKnown bool, fl *
 	}
 	var frag *Fragment
 	switch {
+	case orthogonal(b):
+		frag = d.layoutOrthogonal(b, x, y, cbW, cbH, cbHKnown, P, o)
 	case isMulticol(b) && !o.inColumns:
 		frag = d.layoutMulticol(b, x, y, cbW, cbH, cbHKnown, pg, P, o)
 	case b.Kind == FlexBox:
@@ -1670,7 +1672,8 @@ func emptyList(b *Box) bool {
 // isMulticol reports a block that lays its content out in columns.
 func isMulticol(b *Box) bool {
 	st := b.Style
-	return b.Kind == BlockBox && (st.ColumnCount > 1 || (st.ColumnWidth.K == css.Length && st.ColumnWidth.V > 0))
+	container := b.Kind == BlockBox || b.Kind == AtomicInlineBox && st.Display == css.DisplayInlineBlock && b.Image == nil
+	return container && (st.ColumnCount > 1 || (st.ColumnWidth.K == css.Length && st.ColumnWidth.V > 0))
 }
 
 // columnsFor resolves the column count, width and gap of a multi-column
@@ -1691,10 +1694,7 @@ func columnsFor(st *css.Style, cw float64) (n int, colW, gap float64) {
 		}
 	}
 	n = min(max(n, 1), css.MaxColumns)
-	colW = (cw - float64(n-1)*gap) / float64(n)
-	if colW < 1 {
-		colW = 1
-	}
+	colW = maxf((cw-float64(n-1)*gap)/float64(n), 0)
 	return n, colW, gap
 }
 
@@ -1716,6 +1716,7 @@ func (d *Doc) layoutMulticol(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *
 	n, colW, gap := columnsFor(st, cw)
 	frag := &Fragment{Box: b, X: bx, Y: by, W: cw + e.bpHorizontal()}
 	curY := contentY
+	rows := columnRows(st, &e, cw, cbH, cbHKnown)
 	// Margins collapse between a spanning child and the column content
 	// around it, like siblings' do (a spanner's bottom margin and the
 	// first heading's top margin inside the columns give one gap).
@@ -1727,7 +1728,12 @@ func (d *Doc) layoutMulticol(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *
 		}
 		inner := &Box{Kind: BlockBox, Style: anonymousStyle(st), Anonymous: true, Parent: b, Children: run}
 		wrapInlines(inner)
-		cf, bottom := d.layoutColumns(inner, contentX, curY, colW, n, gap, pg, st.ColumnFill != "auto", pending)
+		segRows := rows
+		if segRows.h > 0 && segRows.fromBox {
+			// Spanners above take their share of the box's height.
+			segRows.h = maxf(rows.h-(curY-contentY), 1)
+		}
+		cf, bottom := d.layoutColumns(inner, contentX, curY, colW, n, gap, pg, st.ColumnFill != "auto", pending, segRows)
 		frag.Children = append(frag.Children, cf)
 		curY = bottom
 		run = nil
@@ -1761,9 +1767,11 @@ func (d *Doc) layoutMulticol(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *
 // whole pages) and every fragment is then moved to its column. Content
 // that fits the first page's columns is balanced. It returns the
 // fragment and the flow position below the columns.
-func (d *Doc) layoutColumns(inner *Box, x0, y0, colW float64, n int, gap float64, outer *pager, balance bool, P *margins) (*Fragment, float64) {
+func (d *Doc) layoutColumns(inner *Box, x0, y0, colW float64, n int, gap float64, outer *pager, balance bool, P *margins, rows colRows) (*Fragment, float64) {
 	first := 1e9
-	if outer.active() {
+	if rows.h > 0 {
+		first = rows.h
+	} else if outer.active() {
 		first = outer.limit(y0) - y0
 		if first < 24 {
 			y0 = outer.nextTop(y0)
@@ -1777,7 +1785,7 @@ func (d *Doc) layoutColumns(inner *Box, x0, y0, colW float64, n int, gap float64
 		*P = startP
 		cs := &colSeq{outer: outer, n: n, base: y0, first: first, tops: []float64{y0}, node: inner.Parent.Node,
 			topRes: d.floats.colRes[inner.Parent.Node], lastPage: lastPage, lastH: lastH,
-			x0: x0, width: float64(n)*colW + float64(n-1)*gap, colW: colW, gap: gap}
+			x0: x0, width: float64(n)*colW + float64(n-1)*gap, colW: colW, gap: gap, rows: rows}
 		fl := &floatCtx{}
 		f := d.layoutBlockBox(inner, x0, y0, colW, 0, false, fl, &pager{cols: cs}, P, layoutOpts{forceW: -1, forceH: -1, inColumns: true})
 		f.Children = append(f.Children, fl.frags...)
@@ -1791,6 +1799,11 @@ func (d *Doc) layoutColumns(inner *Box, x0, y0, colW float64, n int, gap float64
 		p := cs.colOf(end-0.01) / n
 		full := cs.heightOf(p, &pageCursor{})
 		target := math.Ceil((end - cs.tops[p*n]) / float64(n))
+		if rows.h > 0 && !rows.wrap && p > 0 {
+			// Content past the box's columns overflows to the side; there
+			// is nothing left to balance.
+			target = full
+		}
 		accepted := false
 		for i := 0; i < 8 && target < full; i++ {
 			f2, cs2, end2 := lay(p, target)
@@ -1806,7 +1819,7 @@ func (d *Doc) layoutColumns(inner *Box, x0, y0, colW float64, n int, gap float64
 			f, cs, end = lay(-1, 0)
 		}
 	}
-	cs.remap(f, colW+gap)
+	cs.remap(f)
 	last := cs.colOf(end - 0.01)
 	p := last / n
 	bottom := cs.pageTop(p)
@@ -1837,8 +1850,12 @@ func (d *Doc) columnRules(cs *colSeq, st *css.Style, lastPage int, bottom float6
 		if h <= 0 {
 			continue
 		}
-		for i := 0; i < cs.n-1; i++ {
-			x := cs.colX(i) + cs.colW + (cs.gap-rule.Width)/2
+		gaps := cs.n - 1
+		if cs.rows.h > 0 && !cs.rows.wrap && p < lastPage {
+			gaps++ // the gap to the overflow columns beside
+		}
+		for i := 0; i < gaps; i++ {
+			x := cs.colX(p*cs.n+i) + cs.colW + (cs.gap-rule.Width)/2
 			out = append(out, &Fragment{Box: &Box{Kind: BlockBox, Style: rs, Anonymous: true}, X: x, Y: top, W: rule.Width, H: h})
 		}
 	}
@@ -1863,10 +1880,57 @@ type colSeq struct {
 	// Geometry: the container's content box starts at x0 and is width
 	// wide; columns are colW wide with gap between them.
 	x0, width, colW, gap float64
+	// rows, when its height is set, makes every row of columns that
+	// high instead of what the pages leave; the groups of n columns
+	// stand for rows rather than pages.
+	rows colRows
 }
 
-// colX is the left edge of column i.
-func (cs *colSeq) colX(i int) float64 { return cs.x0 + float64(i%cs.n)*(cs.colW+cs.gap) }
+// colRows is the height the multi-column box gives its columns.
+type colRows struct {
+	h       float64 // column height; zero when the pages decide it
+	wrap    bool    // columns past the count start a row below; else they overflow to the side
+	rowGap  float64 // between wrapped rows
+	fromBox bool    // h is the box's own height, which spanners share
+}
+
+// columnRows resolves the column height of a multi-column box:
+// column-height, else the box's own height, else its max-height as a
+// cap; none leaves it to the pages.
+func columnRows(st *css.Style, e *edges, cw, cbH float64, cbHKnown bool) colRows {
+	r := colRows{rowGap: st.RowGap.ResolveOr(cw, true, 0)}
+	if st.RowGap.IsAuto() {
+		r.rowGap = 0
+	}
+	switch {
+	case st.ColumnHeight.K == css.Length && st.ColumnHeight.V > 0:
+		r.h = st.ColumnHeight.V
+		r.wrap = st.ColumnWrap != "nowrap"
+	case contentHeight(st, e, cbH, cbHKnown) >= 0:
+		r.h = clampHeight(st, e, contentHeight(st, e, cbH, cbHKnown), cbH, cbHKnown)
+		r.fromBox = true
+	default:
+		if mx := clampHeight(st, e, math.Inf(1), cbH, cbHKnown); !math.IsInf(mx, 1) {
+			r.h, r.fromBox = mx, true
+		}
+	}
+	if r.h > 0 && st.ColumnWrap == "wrap" {
+		r.wrap = true
+	}
+	if r.h > 0 && r.h < 1 {
+		r.h = 1
+	}
+	return r
+}
+
+// colX is the left edge of column i: columns past the count overflow
+// to the side of a box that fixes their height and does not wrap them.
+func (cs *colSeq) colX(i int) float64 {
+	if cs.rows.h > 0 && !cs.rows.wrap {
+		return cs.x0 + float64(i)*(cs.colW+cs.gap)
+	}
+	return cs.x0 + float64(i%cs.n)*(cs.colW+cs.gap)
+}
 
 func (cs *colSeq) reserveOf(i int) float64 { return cs.reserves[i] }
 
@@ -1896,6 +1960,12 @@ func (cs *colSeq) pageTop(p int) float64 {
 // pageTopAt is pageTop moving c forward to page p (or restarting it
 // when p is behind it).
 func (cs *colSeq) pageTopAt(p int, c *pageCursor) float64 {
+	if cs.rows.h > 0 {
+		if cs.rows.wrap {
+			return cs.base + float64(p)*(cs.rows.h+cs.rows.rowGap)
+		}
+		return cs.base
+	}
 	if p == 0 || !cs.outer.active() {
 		return cs.base
 	}
@@ -1914,6 +1984,9 @@ func (cs *colSeq) heightOf(p int, c *pageCursor) float64 {
 	}
 	if p == 0 {
 		return cs.first
+	}
+	if cs.rows.h > 0 {
+		return cs.rows.h
 	}
 	if !cs.outer.active() {
 		return 1e9
@@ -1939,30 +2012,52 @@ func (cs *colSeq) colOf(y float64) int {
 }
 
 // remap moves every fragment from the strip to its column: down to the
-// column's page and across by the column pitch.
-func (cs *colSeq) remap(f *Fragment, pitch float64) {
+// column's page and across to its column.
+func (cs *colSeq) remap(f *Fragment) {
 	var c pageCursor
-	var walk func(f *Fragment)
-	walk = func(f *Fragment) {
+	// walk moves f and its subtree, and returns the pieces of f that
+	// continue in later columns, to be placed beside it.
+	var walk func(f *Fragment) []*Fragment
+	walk = func(f *Fragment) []*Fragment {
 		if f.Pinned {
 			// A page float spanning the columns is already in page
 			// coordinates.
-			return
+			return nil
 		}
 		i := cs.colOf(f.Y)
-		for _, c := range f.Children {
-			walk(c)
+		kids := f.Children[:0:0]
+		for _, ch := range f.Children {
+			kids = append(append(kids, ch), walk(ch)...)
 		}
-		f.X += float64(i%cs.n) * pitch
+		f.Children = kids
+		sy, sh := f.Y, f.H
+		f.X += cs.colX(i) - cs.x0
 		f.Y += cs.pageTopAt(i/cs.n, &c) - cs.tops[i]
-		// A block running past its column keeps its lines (they moved on
-		// their own) but is clipped to the column, so it neither paints
-		// over the next column nor counts towards the page count.
-		if colBottom := f.Y + cs.tops[i+1] - cs.tops[i]; f.Y+f.H > colBottom {
-			f.H = maxf(colBottom-f.Y, 0)
+		if sy+sh <= cs.tops[i+1]+0.01 {
+			return nil
 		}
+		// A block running past its column keeps its lines (they moved on
+		// their own) and is cut at the column's foot, so it neither
+		// paints over the next column nor counts towards the page count;
+		// its box goes on in the columns it reaches.
+		f.H = maxf(cs.tops[i+1]-sy, 0)
+		if f.Text != nil || f.IsLine || f.Image != nil || f.Box == nil || f.Box.Kind != BlockBox && f.Box.Kind != FlexBox && f.Box.Kind != GridBox {
+			return nil
+		}
+		f.CutBottom = true
+		var pieces []*Fragment
+		last := cs.colOf(sy + sh - 0.01)
+		for j := i + 1; j <= last; j++ {
+			h := minf(sy+sh, cs.tops[j+1]) - cs.tops[j]
+			if h <= 0 {
+				continue
+			}
+			pieces = append(pieces, &Fragment{Box: f.Box, X: f.X - (cs.colX(i) - cs.x0) + (cs.colX(j) - cs.x0),
+				Y: cs.pageTopAt(j/cs.n, &c), W: f.W, H: h, CutTop: true, CutBottom: j < last, OutOfFlow: f.OutOfFlow})
+		}
+		return pieces
 	}
-	walk(f)
+	f.Children = append(f.Children, walk(f)...)
 }
 
 // spansColumns reports a child that spans all columns: one with

@@ -390,6 +390,16 @@ const (
 	RTL
 )
 
+// WritingMode values: the direction lines stack in.
+type WritingMode uint8
+
+// WritingMode values.
+const (
+	WritingHorizontal WritingMode = iota // horizontal-tb
+	WritingVerticalRL                    // vertical-rl: lines top to bottom, stacked right to left
+	WritingVerticalLR                    // vertical-lr: stacked left to right
+)
+
 // UnicodeBidi values.
 type UnicodeBidi uint8
 
@@ -520,6 +530,8 @@ const (
 	ContentText          // content(): the element's own text, in string-set
 	ContentStringRef     // string(name, policy): a running string
 	ContentTargetCounter // target-counter(url, counter, style): a cross-reference
+	ContentNoOpenQuote   // no-open-quote: a level deeper, no mark
+	ContentNoCloseQuote  // no-close-quote: a level out, no mark
 )
 
 // ContentItem is one piece of a content list.

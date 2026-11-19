@@ -613,10 +613,17 @@ func (d *Doc) layoutMarginBoxes(ps *css.PageStyle) []*Fragment {
 		if xw, ok := widths[edgeOf(name)][name]; ok {
 			x, w = xw[0], xw[1]
 		}
+		if edge := edgeOf(name); (edge == "left" || edge == "right") && loneSideBox(ps, edge) {
+			// A side box alone on its edge takes the whole edge, as a
+			// top or bottom one does.
+			y, h = ps.Margin[css.Top], ps.Height-ps.Margin[css.Top]-ps.Margin[css.Bottom]
+		}
 		box := d.marginBoxContent(mst)
 		if box == nil {
 			continue
 		}
+		var forceW float64
+		x, y, w, h, forceW = sizedMarginBox(ps, name, mst, box, x, y, w, h)
 		// A box's own text-align and vertical-align (CSS Paged Media
 		// §7.2): left, center and right boxes align that way, side boxes
 		// centre and sit at their top, middle or bottom, corner boxes
@@ -630,8 +637,11 @@ func (d *Doc) layoutMarginBoxes(ps *css.PageStyle) []*Fragment {
 		// Margins move the box's edges: a negative margin-right lets a
 		// right-aligned running head reach into the margin (measured).
 		e := resolveEdges(box.Style, w)
+		if forceW < 0 {
+			forceW = w - e.horizontal()
+		}
 		P := &margins{}
-		frag := d.layoutBlockBox(box, x, y, w, h, true, nil, nil, P, layoutOpts{forceW: w - e.horizontal(), forceH: -1})
+		frag := d.layoutBlockBox(box, x, y, w, h, true, nil, nil, P, layoutOpts{forceW: forceW, forceH: -1})
 		// Vertical alignment inside the margin area: middle by default.
 		total := frag.H + e.margin[css.Top] + e.margin[css.Bottom]
 		dy := 0.0
@@ -646,10 +656,95 @@ func (d *Doc) layoutMarginBoxes(ps *css.PageStyle) []*Fragment {
 		if dy < 0 {
 			dy = 0
 		}
-		shiftFragment(frag, 0, y+dy+e.margin[css.Top]-frag.Y)
+		// The box fills its area (its border and background too) and
+		// vertical-align places the content inside it.
+		shiftFragment(frag, 0, y+e.margin[css.Top]-frag.Y)
+		for _, c := range frag.Children {
+			shiftFragment(c, 0, dy)
+		}
+		frag.H = maxf(frag.H, h-e.margin[css.Top]-e.margin[css.Bottom])
 		out = append(out, frag)
 	}
 	return out
+}
+
+// loneSideBox reports whether a left or right edge has a single margin
+// box with content.
+func loneSideBox(ps *css.PageStyle, edge string) bool {
+	n := 0
+	for _, pos := range []string{"-top", "-middle", "-bottom"} {
+		if mst := ps.MarginBoxes[edge+pos]; mst != nil && mst.ContentSet && len(mst.Content) > 0 {
+			n++
+		}
+	}
+	return n == 1
+}
+
+// sizedMarginBox applies a margin box's own width and height (CSS Paged
+// Media 3 §6.3.2). Percentages refer to the page area along the edge
+// and to the margin across it. A sized box sits against the page area
+// across its edge and keeps its place along it: a left or top box at
+// the start, a right or bottom one at the end, a middle one centred.
+// It returns the box's area and its content width, or -1 when the width
+// is the area's.
+func sizedMarginBox(ps *css.PageStyle, name string, mst *css.Style, box *Box, x, y, w, h float64) (float64, float64, float64, float64, float64) {
+	edge := edgeOf(name)
+	if edge == "corner" || edge == name {
+		return x, y, w, h, -1
+	}
+	ml, mt := ps.Margin[css.Left], ps.Margin[css.Top]
+	areaW := ps.Width - ml - ps.Margin[css.Right]
+	areaH := ps.Height - mt - ps.Margin[css.Bottom]
+	wBase, hBase := areaW, ps.Margin[css.Top]
+	if edge == "bottom" {
+		hBase = ps.Margin[css.Bottom]
+	}
+	if edge == "left" || edge == "right" {
+		wBase, hBase = ps.Margin[css.Left], areaH
+		if edge == "right" {
+			wBase = ps.Margin[css.Right]
+		}
+	}
+	e := resolveEdges(mst, wBase)
+	forceW := -1.0
+	if !mst.Width.IsAuto() && mst.Width.K != css.MaxContent && mst.Width.K != css.MinContent && mst.Width.K != css.FitContent {
+		cw := mst.Width.Resolve(wBase, 0)
+		if mst.BoxSizing == css.BorderBox {
+			cw -= e.bpHorizontal()
+		}
+		cw = maxf(cw, 0)
+		outer := cw + e.horizontal()
+		switch {
+		case edge == "left":
+			x += w - outer // against the page area
+		case edge == "right":
+		case strings.HasSuffix(name, "-right"):
+			x += w - outer
+		case strings.HasSuffix(name, "-center"):
+			x += (w - outer) / 2
+		}
+		w, forceW = outer, cw
+	}
+	if !mst.Height.IsAuto() && mst.Height.K != css.MaxContent && mst.Height.K != css.MinContent && mst.Height.K != css.FitContent {
+		ch := mst.Height.Resolve(hBase, 0)
+		if mst.BoxSizing == css.BorderBox {
+			ch -= e.bpVertical()
+		}
+		ch = maxf(ch, 0)
+		box.Style.Height = css.Pt(ch)
+		outer := ch + e.bpVertical() + e.margin[css.Top] + e.margin[css.Bottom]
+		switch {
+		case edge == "top":
+			y += h - outer // against the page area
+		case edge == "bottom":
+		case strings.HasSuffix(name, "-bottom"):
+			y += h - outer
+		case strings.HasSuffix(name, "-middle"):
+			y += (h - outer) / 2
+		}
+		h = outer
+	}
+	return x, y, w, h, forceW
 }
 
 // edgeWidths sizes the left, centre and right boxes of a top or bottom

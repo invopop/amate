@@ -19,6 +19,7 @@ h4 { font-size: 12pt; margin: 16pt 0; }
 h5 { font-size: 10pt; margin: 16.5pt 0; }
 h6 { font-size: 8pt; margin: 21pt 0; }
 address { font-style: italic; }
+q::before { content: open-quote; } q::after { content: close-quote; }
 blockquote { margin: 1.12em 22.5pt; }
 p { margin-top: 1.12em; margin-bottom: 1.12em; }
 pre { margin-top: 1.12em; margin-bottom: 1.12em; font-family: monospace; white-space: pre; }

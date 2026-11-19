@@ -604,6 +604,51 @@ into the reference binary, script-defined content functions, a column count that
 follows each page's width (`columns: 25em` on a landscape first page
 followed by portrait pages), column-flow auto-placement and subgrids.
 
+## From the web-platform-tests
+
+These came from the reftests under `testdata/examples/wpt`.
+
+- **Column height.** A multi-column box with a height, a max-height or
+  `column-height` gives its columns that height instead of what the page
+  leaves (`columnRows`): columns past the count overflow to the side,
+  or start a new row below with `column-wrap: wrap` (the default when
+  `column-height` is set), `row-gap` apart. A box that runs past the foot
+  of a column goes on in the next one: the column code adds a piece of
+  it in every column it reaches (`colSeq.remap`), whose cut edges are not
+  drawn (`Fragment.CutTop`, `CutBottom`) unless `box-decoration-break:
+  clone` asks for them on every piece.
+- **Flow-relative properties** (`css/logical.go`): `inline-size`,
+  `block-size` and their min and max, the block and inline margins,
+  paddings, borders and insets (start, end, and the two-value
+  shorthands), `inset`, and the logical corner radii set the physical
+  property their side maps to under the inherited writing mode and
+  direction.
+- **Quotation marks.** `quotes: auto` (the initial value) takes the
+  marks of the element's language from CLDR's table (`css/quotes.go`,
+  nearest `lang` attribute, subtags dropped one at a time); nested quotes
+  take the next pair and the deepest pair serves any deeper level;
+  `no-open-quote` and `no-close-quote` move the depth without a mark; `q`
+  has its marks in the default stylesheet.
+- **Margin box sizes.** A margin box's own width and height count:
+  percentages refer to the page area along its edge and to the margin
+  across it, and a sized box sits against the page area, keeping its
+  place along the edge (`sizedMarginBox`). Every margin box fills its
+  area, border and background included, with vertical-align placing its
+  content inside; a side box alone on its edge takes the whole edge.
+- **Viewport units** refer to the page area of the first page, computed
+  from the @page rules under the initial root style (`Resolver.viewport`).
+- **Vertical writing modes** (`layout/orthogonal.go`). A box whose
+  writing mode is vertical inside a horizontal flow is laid out by the
+  horizontal layout in rotated coordinates: its subtree's styles are
+  turned a quarter for that layout (widths become heights; in
+  vertical-rl the top side becomes the right one), the box's height, or
+  else the page area's, is the line length, and every fragment is turned
+  back, text drawn rotated a quarter clockwise. Lines stack right to left
+  in vertical-rl and left to right in vertical-lr. All glyphs are set
+  sideways (CJK too, which `text-orientation: mixed` would set upright),
+  a vertical flow is not split across pages, and a horizontal box inside
+  a vertical one is laid out as part of the vertical flow.
+
 ## Text
 
 Emoji and the symbols no other font has fall back to the bundled Noto

@@ -281,3 +281,10 @@ func TestMinMaxClamp(t *testing.T) {
 		t.Errorf("font-size clamp: got %v, want 20", st.FontSize)
 	}
 }
+
+func TestViewportUnits(t *testing.T) {
+	st := styleOfTag(t, `@page { size: 400pt 300pt; margin: 50pt } div { width: 50vw; height: 10vh; min-width: 10vmin; max-width: 10vmax }`, `<div>x</div>`, "div")
+	if st.Width != Pt(150) || st.Height != Pt(20) || st.MinWidth != Pt(20) || st.MaxWidth != Pt(30) {
+		t.Errorf("viewport units against a 300×200pt page area: width %v height %v min %v max %v", st.Width, st.Height, st.MinWidth, st.MaxWidth)
+	}
+}

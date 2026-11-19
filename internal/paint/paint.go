@@ -338,6 +338,12 @@ func (pt *Painter) fragment(f *layout.Fragment) {
 		return
 	}
 	if f.Text != nil {
+		if len(f.Transform) > 0 {
+			// Text of a vertical flow, turned about its centre.
+			pt.page.Save()
+			defer pt.page.Restore()
+			pt.applyTransform(f.Transform, f, [2]css.Value{css.Pct(50), css.Pct(50)})
+		}
 		if pt.visible(f) {
 			if m := markerOf(f.Box); m != nil && pt.tagged {
 				leave := pt.enterLabel(m, f)
@@ -540,10 +546,12 @@ func (pt *Painter) borders(f *layout.Fragment) {
 		}
 	}
 	inline := f.Box.Kind == layout.InlineBox
-	drawLeft := !inline || f.First
-	drawRight := !inline || f.Last
+	drawLeft := !inline || f.First || st.DecorationClone
+	drawRight := !inline || f.Last || st.DecorationClone
+	drawTop := !f.CutTop || st.DecorationClone
+	drawBottom := !f.CutBottom || st.DecorationClone
 	// Uniform solid border with radius: stroke the rounded path.
-	if st.Radius != [4]float64{} && b[0].Width > 0 && b[0] == b[1] && b[1] == b[2] && b[2] == b[3] && b[0].Style == css.BorderSolid && drawLeft && drawRight {
+	if st.Radius != [4]float64{} && b[0].Width > 0 && b[0] == b[1] && b[1] == b[2] && b[2] == b[3] && b[0].Style == css.BorderSolid && drawLeft && drawRight && drawTop && drawBottom {
 		w := b[0].Width
 		pt.page.Save()
 		pt.page.ClipRoundedRect(f.X, f.Y, f.W, f.H, st.Radius)
@@ -557,7 +565,7 @@ func (pt *Painter) borders(f *layout.Fragment) {
 		if bw <= 0 || b[side].Style == css.BorderNone || b[side].Style == css.BorderHidden {
 			continue
 		}
-		if side == css.Left && !drawLeft || side == css.Right && !drawRight {
+		if side == css.Left && !drawLeft || side == css.Right && !drawRight || side == css.Top && !drawTop || side == css.Bottom && !drawBottom {
 			continue
 		}
 		c := col(b[side].Color)

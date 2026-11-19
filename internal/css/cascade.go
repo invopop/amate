@@ -80,6 +80,8 @@ type Resolver struct {
 	shared    map[string]*Style
 	pageCache map[PageSelector]*PageStyle
 	order     int
+	vp        [2]float64 // viewport (width, height): the first page area
+	vpSet     bool
 	quirks    map[string]bool
 }
 
@@ -279,7 +281,7 @@ func (r *Resolver) compute(parent *Style, decls []declRef, n *html.Node, isRoot 
 			st.Custom[d.d.Name] = rawText(d.d.Value)
 		}
 	}
-	c := &ctx{parent: parent, fontSize: st.FontSize, rootFontSize: 12, parentFont: st.FontSize}
+	c := &ctx{parent: parent, fontSize: st.FontSize, rootFontSize: 12, parentFont: st.FontSize, vp: r.viewport()}
 	if isRoot {
 		c.rootFontSize = st.FontSize
 	} else {
@@ -492,6 +494,30 @@ func (r *Resolver) PageFor(sel PageSelector) *PageStyle {
 	if rootStyle == nil {
 		rootStyle = initial()
 	}
+	ps := r.pageStyle(sel, rootStyle)
+	r.pageCache[sel] = ps
+	return ps
+}
+
+// viewport is the size the viewport units refer to: the page area of
+// the first page (CSS Paged Media 3 §3.3), from the @page rules with
+// the initial root style, since the root's own style may use them.
+func (r *Resolver) viewport() [2]float64 {
+	if !r.vpSet {
+		// Letter less 54pt margins while the first page is computed, in
+		// case its own rules use viewport units.
+		r.vpSet, r.vp = true, [2]float64{504, 684}
+		ps := r.pageStyle(PageSelector{First: true, Right: true}, initial())
+		r.vp = [2]float64{
+			max(ps.Width-ps.Margin[Left]-ps.Margin[Right], 0),
+			max(ps.Height-ps.Margin[Top]-ps.Margin[Bottom], 0),
+		}
+	}
+	return r.vp
+}
+
+// pageStyle computes the @page context of a page under a root style.
+func (r *Resolver) pageStyle(sel PageSelector, rootStyle *Style) *PageStyle {
 	ps := &PageStyle{Width: 612, Height: 792, MarginBoxes: map[string]*Style{}, Raw: map[string][]Declaration{}}
 	type scored struct {
 		rule *PageRule
@@ -553,7 +579,7 @@ func (r *Resolver) PageFor(sel PageSelector) *PageStyle {
 	st := r.compute(rootStyle, decls, nil, false)
 	st.Display = DisplayBlock
 	ps.Style = st
-	c := &ctx{parent: rootStyle, fontSize: st.FontSize, rootFontSize: rootStyle.FontSize, parentFont: rootStyle.FontSize, cur: st, metrics: r.Metrics}
+	c := &ctx{parent: rootStyle, fontSize: st.FontSize, rootFontSize: rootStyle.FontSize, parentFont: rootStyle.FontSize, cur: st, metrics: r.Metrics, vp: r.viewport()}
 	// Page margins default to 1in-ish in browsers; the reference renderer uses 54pt. The
 	// templates always set them.
 	ps.Margin = [4]float64{54, 54, 54, 54}
@@ -637,7 +663,6 @@ func (r *Resolver) PageFor(sel PageSelector) *PageStyle {
 		os.Display = DisplayBlock
 		ps.Overlay = os
 	}
-	r.pageCache[sel] = ps
 	return ps
 }
 
