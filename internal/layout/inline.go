@@ -239,11 +239,11 @@ func (d *Doc) flattenNow(b *Box, cbW, cbH float64, cbHKnown bool) *paragraph {
 		for _, b := range para {
 			lo, hi := maxInt(b.Start, it.start), minInt(b.End, it.start+len(it.runes))
 			if hi > lo {
-				spans = append(spans, text.BidiSpan{Start: lo - it.start, End: hi - it.start, RTL: b.RTL})
+				spans = append(spans, text.BidiSpan{Start: lo - it.start, End: hi - it.start, RTL: b.RTL, Level: b.Level})
 			}
 		}
 		if spans == nil {
-			spans = []text.BidiSpan{{Start: 0, End: len(it.runes), RTL: p.rtl}}
+			spans = []text.BidiSpan{{Start: 0, End: len(it.runes), RTL: p.rtl, Level: paraLevel(p.rtl)}}
 		}
 		// The paragraph's break opportunities inside the item (not the
 		// hyphenator's: a word stays one run for kerning) spare shaping
@@ -386,7 +386,8 @@ type piece struct {
 	it       *item
 	from, to int // rune range within item (text)
 	w        float64
-	rtl      bool // resolved bidi direction of the piece
+	rtl      bool  // resolved bidi direction of the piece
+	level    uint8 // its bidi embedding level, odd when rtl
 	// hyphAt marks a piece ending at a hyphenation point; hyphen says the
 	// line ends there and the piece shows the hyphen (w includes it).
 	hyphAt, hyphen bool
@@ -394,21 +395,29 @@ type piece struct {
 	leader bool
 }
 
-// runEnd returns the end (exclusive) of the shaped runs that continue in
-// one direction from rune index pos of a text item, and whether they are
-// right-to-left: pieces are cut per direction, not per shaping run, so a
-// word keeps the space after it in its fragment.
-func (it *item) runEnd(pos int) (int, bool) {
+// runEnd returns the end (exclusive) of the shaped runs that continue at
+// one bidi level from rune index pos of a text item, and that level:
+// pieces are cut per level, not per shaping run, so a word keeps the
+// space after it in its fragment.
+func (it *item) runEnd(pos int) (int, uint8) {
 	for i, r := range it.runs {
 		if pos >= r.Start && pos < r.End {
 			end := r.End
-			for j := i + 1; j < len(it.runs) && it.runs[j].Start == end && it.runs[j].RTL == r.RTL; j++ {
+			for j := i + 1; j < len(it.runs) && it.runs[j].Start == end && it.runs[j].Level == r.Level; j++ {
 				end = it.runs[j].End
 			}
-			return end, r.RTL
+			return end, r.Level
 		}
 	}
-	return len(it.runes), false
+	return len(it.runes), 0
+}
+
+// paraLevel is the embedding level of a paragraph's base direction.
+func paraLevel(rtl bool) uint8 {
+	if rtl {
+		return 1
+	}
+	return 0
 }
 
 // lineBuilder breaks a paragraph's items into lines: the state of the
@@ -718,8 +727,8 @@ func (lb *lineBuilder) breakInWord(it *item, pos, measEnd int) int {
 	if cut == pos {
 		return pos
 	}
-	_, rtl := it.runEnd(pos)
-	lb.addPiece(piece{it: it, from: pos, to: cut, w: it.width(pos, cut), rtl: rtl})
+	_, lvl := it.runEnd(pos)
+	lb.addPiece(piece{it: it, from: pos, to: cut, w: it.width(pos, cut), rtl: lvl%2 == 1, level: lvl})
 	lb.flushLine(false)
 	return cut
 }
@@ -776,14 +785,14 @@ func (lb *lineBuilder) text(it *item) {
 		// Emit the segment as one piece per bidi run so lines can be
 		// reordered visually.
 		for sp := pos; sp < segEnd; {
-			re, rtl := it.runEnd(sp)
+			re, lvl := it.runEnd(sp)
 			if re > segEnd {
 				re = segEnd
 			}
 			if re <= sp {
 				re = segEnd
 			}
-			lb.addPiece(piece{it: it, from: sp, to: re, w: it.width(sp, re), rtl: rtl, hyphAt: hyph && re == segEnd})
+			lb.addPiece(piece{it: it, from: sp, to: re, w: it.width(sp, re), rtl: lvl%2 == 1, level: lvl, hyphAt: hyph && re == segEnd})
 			sp = re
 		}
 		pos = segEnd
@@ -1037,17 +1046,19 @@ func (d *Doc) buildLine(b *Box, ln *line, strutA, strutD float64, last bool) *Fr
 }
 
 // visualOrder returns the indexes of the pieces in visual (left to right)
-// order. Edge pieces take the direction of the content they wrap and
-// atomic pieces the paragraph direction.
+// order (UAX #9 rule L2): from the highest bidi level down to the lowest
+// odd one, every sequence of pieces at that level or above is reversed.
+// Edge pieces take the level of the content they wrap and atomic pieces
+// the paragraph's.
 func visualOrder(pieces []piece, paraRTL bool) []int {
 	n := len(pieces)
-	dir := make([]bool, n)
+	lvl := make([]uint8, n)
 	for i, pc := range pieces {
 		switch pc.it.kind {
 		case itemText:
-			dir[i] = pc.rtl
+			lvl[i] = pc.level
 		default:
-			dir[i] = paraRTL
+			lvl[i] = paraLevel(paraRTL)
 		}
 	}
 	// Edges follow their neighbouring text.
@@ -1056,56 +1067,41 @@ func visualOrder(pieces []piece, paraRTL bool) []int {
 		case itemOpen:
 			for j := i + 1; j < n; j++ {
 				if pieces[j].it.kind == itemText {
-					dir[i] = dir[j]
+					lvl[i] = lvl[j]
 					break
 				}
 			}
 		case itemClose:
 			for j := i - 1; j >= 0; j-- {
 				if pieces[j].it.kind == itemText {
-					dir[i] = dir[j]
+					lvl[i] = lvl[j]
 					break
 				}
 			}
 		}
 	}
 	order := make([]int, n)
+	var hi, lo uint8 = 0, 255
 	for i := range order {
 		order[i] = i
-	}
-	reverse := func(a, b int) {
-		for a < b {
-			order[a], order[b] = order[b], order[a]
-			a++
-			b--
+		hi = max(hi, lvl[i])
+		if lvl[i]%2 == 1 {
+			lo = min(lo, lvl[i])
 		}
 	}
-	if paraRTL {
-		reverse(0, n-1)
-		// Runs of LTR pieces read left to right again.
+	for l := hi; l >= lo && l > 0; l-- {
 		for i := 0; i < n; {
-			if dir[order[i]] {
+			if lvl[order[i]] < l {
 				i++
 				continue
 			}
 			j := i
-			for j < n && !dir[order[j]] {
+			for j < n && lvl[order[j]] >= l {
 				j++
 			}
-			reverse(i, j-1)
-			i = j
-		}
-	} else {
-		for i := 0; i < n; {
-			if !dir[order[i]] {
-				i++
-				continue
+			for a, b := i, j-1; a < b; a, b = a+1, b-1 {
+				order[a], order[b] = order[b], order[a]
 			}
-			j := i
-			for j < n && dir[order[j]] {
-				j++
-			}
-			reverse(i, j-1)
 			i = j
 		}
 	}

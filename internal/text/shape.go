@@ -10,12 +10,12 @@ import (
 
 	ot "github.com/go-text/typesetting/font/opentype"
 
+	"github.com/go-text/typesetting/bidi"
 	"github.com/go-text/typesetting/di"
 	"github.com/go-text/typesetting/language"
 	"github.com/go-text/typesetting/segmenter"
 	"github.com/go-text/typesetting/shaping"
 	"golang.org/x/image/math/fixed"
-	"golang.org/x/text/unicode/bidi"
 
 	"github.com/invopop/amate/internal/css"
 )
@@ -36,6 +36,7 @@ type Run struct {
 	Start   int // rune range within the item text
 	End     int
 	RTL     bool
+	Level   uint8   // bidi embedding level, odd when RTL
 	Glyphs  []Glyph // visual order
 	Advance float64
 }
@@ -68,10 +69,12 @@ type Item struct {
 	Breaks []int
 }
 
-// BidiSpan is a directional run of a rune slice.
+// BidiSpan is a directional run of a rune slice: its embedding level
+// (UAX #9), odd for right-to-left.
 type BidiSpan struct {
 	Start, End int
 	RTL        bool
+	Level      uint8
 }
 
 // BidiRuns resolves the directional runs of a paragraph (UAX #9) in
@@ -79,7 +82,7 @@ type BidiSpan struct {
 func BidiRuns(text []rune, baseRTL bool) []BidiSpan {
 	var out []BidiSpan
 	for _, sp := range bidiRuns(text, baseRTL, false) {
-		out = append(out, BidiSpan{sp.start, sp.end, sp.rtl})
+		out = append(out, BidiSpan{sp.start, sp.end, sp.rtl, sp.level})
 	}
 	return out
 }
@@ -165,7 +168,7 @@ func (f *Fonts) shapeKey(it Item) (shapeKey, bool) {
 	if it.Bidi != nil {
 		var sb strings.Builder
 		for _, b := range it.Bidi {
-			fmt.Fprintf(&sb, "%d:%d:%t;", b.Start, b.End, b.RTL)
+			fmt.Fprintf(&sb, "%d:%d:%t:%d;", b.Start, b.End, b.RTL, b.Level)
 		}
 		k.bidi = sb.String()
 	}
@@ -207,7 +210,7 @@ func (f *Fonts) shape(it Item) []Run {
 		spans = spans[:0]
 		for _, b := range it.Bidi {
 			if b.End > b.Start {
-				spans = append(spans, span{b.Start, b.End, b.RTL, nil})
+				spans = append(spans, span{b.Start, b.End, b.RTL, b.Level, nil})
 			}
 		}
 	}
@@ -244,10 +247,10 @@ func (f *Fonts) shape(it Item) []Run {
 					if p >= sr.end {
 						break
 					}
-					runs = append(runs, f.shapeRun(it, s, p, fr.face, br.rtl, lang, feats))
+					runs = append(runs, f.shapeRun(it, s, p, fr.face, br, lang, feats))
 					s = p
 				}
-				runs = append(runs, f.shapeRun(it, s, sr.end, fr.face, br.rtl, lang, feats))
+				runs = append(runs, f.shapeRun(it, s, sr.end, fr.face, br, lang, feats))
 			}
 		}
 	}
@@ -257,13 +260,20 @@ func (f *Fonts) shape(it Item) []Run {
 type span struct {
 	start, end int
 	rtl        bool
+	level      uint8
 	face       *Face
 }
 
-// bidiRuns splits the text into directional runs (logical order).
+// bidiRuns splits the text into directional runs (logical order), each
+// with its embedding level, so lines can be reordered by levels (UAX #9
+// rule L2): a number after Arabic text is a run of its own one level up.
 func bidiRuns(text []rune, baseRTL, override bool) []span {
+	base := uint8(0)
+	if baseRTL {
+		base = 1
+	}
 	if override {
-		return []span{{0, len(text), baseRTL, nil}}
+		return []span{{0, len(text), baseRTL, base, nil}}
 	}
 	// Fast path: no strong RTL characters.
 	hasRTL := false
@@ -274,46 +284,25 @@ func bidiRuns(text []rune, baseRTL, override bool) []span {
 		}
 	}
 	if !hasRTL && !baseRTL {
-		return []span{{0, len(text), false, nil}}
+		return []span{{0, len(text), false, 0, nil}}
 	}
-	s := string(text)
-	var p bidi.Paragraph
 	dir := bidi.LeftToRight
 	if baseRTL {
 		dir = bidi.RightToLeft
 	}
-	if _, err := p.SetString(s, bidi.DefaultDirection(dir)); err != nil {
-		return []span{{0, len(text), baseRTL, nil}}
-	}
-	ord, err := p.Order()
-	if err != nil {
-		return []span{{0, len(text), baseRTL, nil}}
-	}
-	// Run.Pos reports rune offsets with an inclusive end.
+	var p bidi.Paragraph
+	runs := p.Segment(text, dir)
 	var out []span
-	for i := 0; i < ord.NumRuns(); i++ {
-		run := ord.Run(i)
-		rs, re := run.Pos()
-		re++
-		if rs < 0 || re > len(text) || re <= rs {
-			continue
+	for i := 0; i < runs.NumRuns(); i++ {
+		r := runs.Run(i)
+		if r.End > r.Start {
+			out = append(out, span{r.Start, r.End, !r.IsLeftToRight(), uint8(r.Level), nil})
 		}
-		out = append(out, span{rs, re, run.Direction() == bidi.RightToLeft, nil})
 	}
-	// Ordering returns visual order; sort back to logical for layout.
-	sortSpans(out)
 	if len(out) == 0 {
-		return []span{{0, len(text), baseRTL, nil}}
+		return []span{{0, len(text), baseRTL, base, nil}}
 	}
 	return out
-}
-
-func sortSpans(s []span) {
-	for i := 1; i < len(s); i++ {
-		for j := i; j > 0 && s[j].start < s[j-1].start; j-- {
-			s[j], s[j-1] = s[j-1], s[j]
-		}
-	}
 }
 
 func isRTL(r rune) bool {
@@ -368,14 +357,14 @@ func (f *Fonts) faceRuns(text []rune, start, end int, primary *Face, it Item, fa
 		}
 		if face != cur {
 			if i > runStart {
-				out = append(out, span{runStart, i, false, cur})
+				out = append(out, span{runStart, i, false, 0, cur})
 			}
 			runStart = i
 			cur = face
 		}
 	}
 	if end > runStart {
-		out = append(out, span{runStart, end, false, cur})
+		out = append(out, span{runStart, end, false, 0, cur})
 	}
 	return out
 }
@@ -396,16 +385,17 @@ func scriptRuns(text []rune, start, end int) []span {
 			continue
 		}
 		if s != cur {
-			out = append(out, span{runStart, i, false, nil})
+			out = append(out, span{runStart, i, false, 0, nil})
 			runStart = i
 			cur = s
 		}
 	}
-	out = append(out, span{runStart, end, false, nil})
+	out = append(out, span{runStart, end, false, 0, nil})
 	return out
 }
 
-func (f *Fonts) shapeRun(it Item, start, end int, face *Face, rtl bool, lang language.Language, feats []shaping.FontFeature) Run {
+func (f *Fonts) shapeRun(it Item, start, end int, face *Face, dir span, lang language.Language, feats []shaping.FontFeature) Run {
+	rtl := dir.rtl
 	slot := face.shaper()
 	defer face.putShaper(slot)
 	// go-text rounds the requested size up to whole points before scaling
@@ -435,7 +425,7 @@ func (f *Fonts) shapeRun(it Item, start, end int, face *Face, rtl bool, lang lan
 	}
 	out := slot.shaper.Shape(in)
 	scale := it.Size / upem
-	run := Run{Face: face, Size: it.Size, Start: start, End: end, RTL: rtl, Advance: fixedToFloat(out.Advance) * scale}
+	run := Run{Face: face, Size: it.Size, Start: start, End: end, RTL: rtl, Level: dir.level, Advance: fixedToFloat(out.Advance) * scale}
 	run.Glyphs = make([]Glyph, len(out.Glyphs))
 	for i, g := range out.Glyphs {
 		run.Glyphs[i] = Glyph{

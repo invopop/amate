@@ -30,26 +30,32 @@ func TestShapeKerning(t *testing.T) {
 	}
 }
 
+// TestBidiRuns checks the directional runs and their embedding levels
+// (UAX #9): numbers after Arabic letters are Arabic numbers a level up,
+// bracket pairs take the direction of the text before them (N0) and a
+// space between opposite directions takes the paragraph's (N2).
 func TestBidiRuns(t *testing.T) {
 	cases := []struct {
 		s    string
 		rtl  bool
-		want string
+		want string // level[text] for each run
 	}{
-		{"الرقم الضريبي: (SA) 311588107200003", true, "R[الرقم الضريبي: (] L[SA) 311588107200003]"},
-		{"ر.س825.00", true, "R[ر.س] L[825.00]"},
-		{"Candlelight: أفضل الأعمال العربية", true, "L[Candlelight] R[: أفضل الأعمال العربية]"},
-		{"Total 825.00", false, "L[Total 825.00]"},
-		{"مرحبا world", false, "R[مرحبا ] L[world]"},
+		{"الرقم الضريبي: (SA) 311588107200003", true, "1[الرقم الضريبي: (] 2[SA] 1[) ] 2[311588107200003]"},
+		{"ر.س825.00", true, "1[ر.س] 2[825.00]"},
+		{"ر.س1,534.72", false, "1[ر.س] 2[1,534.72]"},
+		{"Sum ر.س1,534.72", false, "0[Sum ] 1[ر.س] 2[1,534.72]"},
+		{"Candlelight: أفضل الأعمال العربية", true, "2[Candlelight] 1[: أفضل الأعمال العربية]"},
+		{"Total 825.00", false, "0[Total 825.00]"},
+		{"Total 825.00", true, "2[Total 825.00]"},
+		{"مرحبا world", false, "1[مرحبا] 0[ world]"},
 	}
 	for _, c := range cases {
 		var parts []string
 		for _, r := range bidiRuns([]rune(c.s), c.rtl, false) {
-			dir := "L"
-			if r.rtl {
-				dir = "R"
+			if r.rtl != (r.level%2 == 1) {
+				t.Errorf("%q: run %d-%d rtl %v at level %d", c.s, r.start, r.end, r.rtl, r.level)
 			}
-			parts = append(parts, dir+"["+string([]rune(c.s)[r.start:r.end])+"]")
+			parts = append(parts, fmt.Sprintf("%d[%s]", r.level, string([]rune(c.s)[r.start:r.end])))
 		}
 		if got := strings.Join(parts, " "); got != c.want {
 			t.Errorf("%q rtl=%v:\n got %s\nwant %s", c.s, c.rtl, got, c.want)

@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -187,5 +188,59 @@ func TestInlinePercentMargins(t *testing.T) {
 	}
 	if j := byID(t, r, "j"); !near(j.X, 40) {
 		t.Errorf("inline box with margin-left: 10%% at x=%.1f, want 40", j.X)
+	}
+}
+
+// TestVisualOrder checks the reordering of a line by bidi levels (UAX #9
+// rule L2): each sequence at a level or above is reversed, from the
+// highest level down to the lowest odd one, and edges follow the text
+// they wrap.
+func TestVisualOrder(t *testing.T) {
+	txt, open := &item{kind: itemText}, &item{kind: itemOpen}
+	for _, tc := range []struct {
+		levels []uint8 // 9 is an inline box's opening edge
+		rtl    bool
+		want   string
+	}{
+		{[]uint8{0, 0, 0}, false, "012"},
+		{[]uint8{0, 1, 2}, false, "021"},         // Sum, currency, number
+		{[]uint8{0, 1, 2, 1, 0}, false, "03214"}, // a number inside Arabic inside Latin
+		{[]uint8{1, 1, 1}, true, "210"},
+		{[]uint8{1, 2, 2, 1}, true, "3120"},  // Latin words inside Arabic keep their order
+		{[]uint8{0, 9, 1, 1}, false, "0321"}, // the edge opening Arabic text lands at its right
+	} {
+		var pcs []piece
+		for _, l := range tc.levels {
+			if l == 9 {
+				pcs = append(pcs, piece{it: open})
+				continue
+			}
+			pcs = append(pcs, piece{it: txt, level: l, rtl: l%2 == 1})
+		}
+		got := ""
+		for _, i := range visualOrder(pcs, tc.rtl) {
+			got += fmt.Sprint(i)
+		}
+		if got != tc.want {
+			t.Errorf("levels %v rtl=%v: order %s, want %s", tc.levels, tc.rtl, got, tc.want)
+		}
+	}
+}
+
+// TestBidiAmount checks a price in Arabic currency on a left-to-right
+// line: the digits after the Arabic letters are an Arabic number, so the
+// amount reads left of the currency symbol, after the Latin label.
+func TestBidiAmount(t *testing.T) {
+	r := layoutHTML(t, `<style>body{margin:0;font-family:"Noto Sans Arabic","Liberation Sans"}</style><p>Sum ر.س1,534.72</p>`)
+	x := map[string]float64{}
+	findFrag(r, func(f *Fragment) bool {
+		if f.Text != nil {
+			x[strings.TrimSpace(string(f.Text.Runes))] = f.X
+		}
+		return false
+	})
+	sum, num, cur := x["Sum"], x["1,534.72"], x["ر.س"]
+	if len(x) != 3 || !(sum < num && num < cur) {
+		t.Errorf("fragments %v, want Sum, then 1,534.72, then ر.س from left to right", x)
 	}
 }
