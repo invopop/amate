@@ -711,7 +711,24 @@ These came from the reftests under `testdata/examples/wpt`.
   where it would have been in flow, read off the final fragments of the
   in-flow box it follows (`Box.After`) once its containing block is laid
   out: an inline-level box right after that box on its line, a
-  block-level one below it, or at the start of its parent's content.
+  block-level one below it, or at the start of its parent's content;
+  the child of a flex container at the start of its content, as the
+  only item would stand, and that of a grid container at the start of
+  its padding box.
+- **Overflow per axis** (CSS Overflow 3): `overflow-x` and
+  `overflow-y` are kept apart for painting, which clips only the axes
+  set to `clip` (the other reaches far past the page); a box hiding,
+  scrolling or auto in either axis clips both. `clip` alone does not
+  start a formatting context. The pieces of a box that goes on in later
+  columns hold the pieces of its children in those columns, and the
+  children pushed into those columns, so they stay under it and its
+  clip there, and paint together in its layer. A box wholly outside the
+  clip in force draws no background (rasterisers tint the pixels along
+  a clip's edge with a fill just past it).
+- **Column content trackers**: whether a column holds content yet (a
+  box that cannot split and fills a column stays only on an empty one)
+  is tracked per column strip (`pager.contentMax`, `boxMax`), as the
+  document tracks it per page.
 - **Opacity** paints the box and everything in its stacking context as
   one transparency group (`pdf/group.go`), a form XObject drawn with the
   opacity. A tagged document scales each drawing's alpha instead, since
