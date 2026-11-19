@@ -687,6 +687,13 @@ These came from the reftests under `testdata/examples/wpt`.
   in that parent's group; it keeps the overflow clips between it and its
   context. Floats and block backgrounds are not yet separated from
   inline content.
+- **Rows taller than the page**: a table row that still crosses a
+  page or column break once moved is laid out again with its cells
+  paginated, so their lines break at the break rather than being cut by
+  it, and the header rows repeat at the top of every page it reaches
+  (`pager.repeat` keeps their height free below the page top). Header
+  rows repeat only when they take at most a quarter of the page or
+  column the table starts in, as browsers do.
 - **Widows and orphans** (CSS Fragmentation §4.4, `keepLines`): once
   a block's lines are placed, a page or column break leaving fewer than
   `widows` lines after it comes earlier, as long as `orphans` lines stay

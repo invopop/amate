@@ -1,6 +1,8 @@
 package layout
 
 import (
+	"math"
+	"strings"
 	"testing"
 )
 
@@ -60,5 +62,39 @@ func TestPercentColumnsStretchTable(t *testing.T) {
 	c := byID(t, r, "c")
 	if want := cellText(t, r, "c1") + cellText(t, r, "c2"); !near(c.W, want) {
 		t.Errorf("inline-block: table w=%.2f, want its content width %.2f", c.W, want)
+	}
+}
+
+// TestTallRowBreaksLines checks a row taller than a page: its cells'
+// lines break at the page break instead of being cut by it, and the
+// header row repeats at the top of the next pages above them.
+func TestTallRowBreaksLines(t *testing.T) {
+	r := layoutHTML(t, `<style>@page{size:200pt 100pt;margin:0} body{margin:0;font:10pt/15pt "Liberation Sans"} table{border-spacing:0} td,th{padding:0}</style>
+<table><thead><tr><th id="h">Head</th></tr></thead><tbody><tr><td id="c">`+strings.Repeat("x<br>", 11)+`x</td></tr></tbody></table>`)
+	if len(r.Pages) != 3 {
+		t.Fatalf("%d pages, want 3", len(r.Pages))
+	}
+	top := r.Pages[1].OffsetY
+	var heads []float64
+	firstLine := math.Inf(1)
+	findFrag(r, func(f *Fragment) bool {
+		if !f.IsLine && f.Box != nil && f.Box.Kind == TableCellBox && f.Box.Node != nil && attr(f.Box.Node, "id") == "h" {
+			heads = append(heads, f.Y)
+		}
+		if f.IsLine && f.Box != nil && f.Box.Node != nil && attr(f.Box.Node, "id") == "c" {
+			if f.Y < top-0.01 && f.Y+f.H > top+0.01 {
+				t.Errorf("line at %.2f-%.2f cut by the page break at %.2f", f.Y, f.Y+f.H, top)
+			}
+			if f.Y >= top-0.01 {
+				firstLine = math.Min(firstLine, f.Y)
+			}
+		}
+		return false
+	})
+	if len(heads) != len(r.Pages) || !near(heads[1], top) {
+		t.Fatalf("header rows at %v, want one at the top of each of the %d pages", heads, len(r.Pages))
+	}
+	if !near(firstLine, top+15) {
+		t.Errorf("first line of page 2 at %.2f, want %.2f, below the repeated header", firstLine, top+15)
 	}
 }

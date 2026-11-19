@@ -73,6 +73,9 @@ type pager struct {
 	// decorations (box-decoration-break: clone), which repeat at every
 	// break, in columns too; splitEdge counts them as well.
 	cloneEdge float64
+	// repeat is the height of the header rows a table repeats at the top
+	// of every page a row continues onto, kept free below the page top.
+	repeat float64
 }
 
 // edgeEntry is an open box's top edge and whether a forced break has
@@ -96,9 +99,9 @@ func (p *pager) markSplit() {
 // below a top page float's space and the split boxes' repeated edges.
 func (p *pager) pageStart(b float64) float64 {
 	if p.seq == nil {
-		return b + p.topReserve(b) + p.cloneEdge
+		return b + p.topReserve(b) + p.cloneEdge + p.repeat
 	}
-	return b + p.topReserve(b) + p.splitEdge
+	return b + p.topReserve(b) + p.splitEdge + p.repeat
 }
 
 func (p *pager) active() bool { return p != nil && (p.seq != nil || p.cols != nil || p.ch > 0) }
@@ -138,6 +141,25 @@ func (p *pager) top(y float64) float64 {
 		return p.cols.tops[p.cols.colOf(y)]
 	}
 	return float64(p.pageOf(y)) * p.ch
+}
+
+// capacity is the content height of the page or column containing y,
+// unbounded without pages.
+func (p *pager) capacity(y float64) float64 {
+	if !p.active() {
+		return math.Inf(1)
+	}
+	return p.heightAt(y)
+}
+
+// eachBreak calls at with the top of every page (or column) after the
+// one holding from, up to the one holding to.
+func (p *pager) eachBreak(from, to float64, at func(next float64)) {
+	for y := from; p.pageOf(y) < p.pageOf(to); {
+		next := p.bottom(y)
+		at(next)
+		y = next
+	}
 }
 
 // heightAt is the content height of the page containing y.

@@ -647,6 +647,9 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 		frag   *Fragment
 		height float64
 	}
+	// paged, while a row taller than the rest of its page is laid out
+	// again, lets its cells break their lines at the page breaks.
+	var paged *pager
 	cellLayout := func(gc *gridCell, rowY float64) (*Fragment, float64) {
 		cb := gc.box
 		ce := cellEdges(cb, collapse, cbW)
@@ -665,7 +668,7 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 			cellX = colX[last]
 		}
 		P := &margins{}
-		cf := d.layoutBlockContainer(cb, cellX, rowY, width, 0, false, nil, nil, P, layoutOpts{forceW: contentW, forceH: -1})
+		cf := d.layoutBlockContainer(cb, cellX, rowY, width, 0, false, nil, paged, P, layoutOpts{forceW: contentW, forceH: -1})
 		// Cell edges with halved borders: recompute the fragment box.
 		cf.X = cellX
 		cf.W = width
@@ -731,7 +734,19 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 	}
 
 	curY := contentY + vs
+	// Header rows repeat on the pages the table goes on to only when
+	// they take at most a quarter of the page (or column) the table
+	// starts in, so a tall header does not crowd out the rows (as
+	// browsers do).
+	fragH := pg.capacity(curY)
 	var headerRows []rowResult
+	headerH := func() float64 {
+		h := 0.0
+		for _, rr := range headerRows {
+			h += rr.height + vs
+		}
+		return h
+	}
 	repeatHeader := func(atY float64) float64 {
 		h := 0.0
 		for ri := 0; ri < g.header; ri++ {
@@ -756,10 +771,26 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 			if ny != curY {
 				// Move to the next page, repeating header rows first.
 				curY = ny
-				if ri >= g.header && g.header > 0 {
+				if ri >= g.header && repeats(headerH(), fragH) > 0 {
 					curY += repeatHeader(curY)
 				}
 				rr = layoutRow(ri, curY)
+			}
+			if pg.active() && pg.pageOf(curY) != pg.pageOf(curY+rr.height-0.01) && ri >= g.header {
+				// Taller than what is left of the page: its cells break
+				// their lines at the page breaks, below the header rows
+				// repeated at the top of every page it reaches.
+				rh := repeats(headerH(), fragH)
+				pg.repeat += rh
+				paged = pg
+				rr = layoutRow(ri, curY)
+				paged = nil
+				pg.eachBreak(curY, curY+rr.height-0.01, func(next float64) {
+					if rh > 0 {
+						repeatHeader(pg.pageStart(next) - rh)
+					}
+				})
+				pg.repeat -= rh
 			}
 		}
 		gf := groupFrag(g.groups[ri])
@@ -860,4 +891,14 @@ func (d *Doc) tableIntrinsic(t *Box) (float64, float64) {
 		return maxf(smin, st.Width.V), maxf(smin, st.Width.V)
 	}
 	return smin, smax
+}
+
+// repeats is the height of header rows h that repeat on the pages a
+// table goes on to: all of it when it takes at most a quarter of the
+// page or column the table starts in (capacity), else none.
+func repeats(h, capacity float64) float64 {
+	if h > capacity/4 {
+		return 0
+	}
+	return h
 }

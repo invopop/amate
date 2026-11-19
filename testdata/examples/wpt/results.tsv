@@ -1130,9 +1130,9 @@ css/css-break/table/overflow-scroll-row.html	reftest	fail	5000 pixels differ, by
 css/css-break/table/overflow-scroll-section.html	reftest	fail	8500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/table/repeated-section/abspos-in-monolithic.tentative.html	reftest	fail	1000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/table/repeated-section/abspos-uncontained-text.html	reftest	pass	
-css/css-break/table/repeated-section/abspos-uncontained.tentative.html	reftest	fail	1500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/table/repeated-section/abspos-uncontained.tentative.html	reftest	fail	1520 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/table/repeated-section/abspos.tentative.html	reftest	fail	2000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/table/repeated-section/background-001.tentative.html	reftest	fail	201 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/table/repeated-section/background-001.tentative.html	reftest	fail	5251 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/table/repeated-section/balanced-inner-multicol.html	reftest	fail	700 pixels differ, by up to 255 (css/css-break/table/repeated-section/balanced-inner-multicol-ref.html)
 css/css-break/table/repeated-section/block-in-inline.tentative.html	reftest	fail	1500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/table/repeated-section/border-spacing-taller-than-fragmentainer-001-crash.html	crashtest	pass	
@@ -1143,7 +1143,7 @@ css/css-break/table/repeated-section/captions.tentative.html	reftest	fail	8500 p
 css/css-break/table/repeated-section/fixedpos-in-footer-forced-break-print.html	reftest	fail	1 pages, reference 4 (css/css-break/table/repeated-section/fixedpos-in-footer-forced-break-print-ref.html)
 css/css-break/table/repeated-section/footer.tentative.html	reftest	fail	1500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/table/repeated-section/forced-break-before-repeated-footer-001.tentative.html	reftest	fail	2250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/table/repeated-section/forced-break-before-repeated-footer-002.tentative.html	reftest	fail	2250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/table/repeated-section/forced-break-before-repeated-footer-002.tentative.html	reftest	fail	1500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/table/repeated-section/forced-break-before-repeated-footer-003.tentative.html	reftest	fail	2250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/table/repeated-section/header-after-break.tentative.html	reftest	fail	5500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/table/repeated-section/header-footer.tentative.html	reftest	fail	3000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -1160,9 +1160,9 @@ css/css-break/table/repeated-section/repeated-section-in-clipped-overflow-002.te
 css/css-break/table/repeated-section/repeated-section-in-clipped-overflow-003.tentative.html	reftest	fail	7500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/table/repeated-section/special-elements-crash.html	crashtest	pass	
 css/css-break/table/repeated-section/tall-monolithic-after-repeated-header.tentative.html	reftest	fail	14000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/table/repeated-section/text-in-nested-multicol.html	reftest	fail	184 pixels differ, by up to 252 (css/css-break/table/repeated-section/text-in-nested-multicol-ref.html)
-css/css-break/table/repeated-section/variable-fragmentainer-size-001.html	reftest	fail	2400 pixels differ, by up to 255 (css/css-break/table/repeated-section/variable-fragmentainer-size-001-ref.html)
-css/css-break/table/repeated-section/variable-fragmentainer-size-002.html	reftest	pass	
+css/css-break/table/repeated-section/text-in-nested-multicol.html	reftest	pass	
+css/css-break/table/repeated-section/variable-fragmentainer-size-001.html	reftest	fail	2000 pixels differ, by up to 255 (css/css-break/table/repeated-section/variable-fragmentainer-size-001-ref.html)
+css/css-break/table/repeated-section/variable-fragmentainer-size-002.html	reftest	fail	400 pixels differ, by up to 255 (css/css-break/table/repeated-section/variable-fragmentainer-size-002-ref.html)
 css/css-break/table/repeated-section/variable-fragmentainer-size-003-crash.html	crashtest	pass	
 css/css-break/table/repeated-section/variable-fragmentainer-size-004-crash.html	crashtest	pass	
 css/css-break/table/repeated-section/variable-fragmentainer-size-005-crash.html	crashtest	pass	
@@ -1220,8 +1220,8 @@ css/css-break/table/table-fragmentation-002c-print.html	reftest	pass
 css/css-break/table/table-fragmentation-002d-print.html	reftest	pass	
 css/css-break/table/table-fragmentation-003a-print.html	reftest	fail	53568 pixels differ, by up to 255 (css/css-break/table/table-fragmentation-003a-print-ref.html)
 css/css-break/table/table-fragmentation-003b-print.html	reftest	fail	53568 pixels differ, by up to 255 (css/css-break/table/table-fragmentation-003a-print-ref.html)
-css/css-break/table/table-fragmentation-003c-print.html	reftest	fail	65088 pixels differ, by up to 255 (css/css-break/table/table-fragmentation-003c-print-ref.html)
-css/css-break/table/table-fragmentation-003d-print.html	reftest	fail	65088 pixels differ, by up to 255 (css/css-break/table/table-fragmentation-003c-print-ref.html)
+css/css-break/table/table-fragmentation-003c-print.html	reftest	fail	73728 pixels differ, by up to 255 (css/css-break/table/table-fragmentation-003c-print-ref.html)
+css/css-break/table/table-fragmentation-003d-print.html	reftest	fail	73728 pixels differ, by up to 255 (css/css-break/table/table-fragmentation-003c-print-ref.html)
 css/css-break/table/table-grid-paint-htb-ltr.html	reftest	fail	22000 pixels differ, by up to 255 (css/css-break/table/table-grid-paint-htb-ltr-ref.html)
 css/css-break/table/table-grid-paint-vlr-rtl.html	reftest	fail	22550 pixels differ, by up to 255 (css/css-break/table/table-grid-paint-vlr-rtl-ref.html)
 css/css-break/table/table-grid-paint-vrl-rtl.html	reftest	fail	22550 pixels differ, by up to 255 (css/css-break/table/table-grid-paint-vrl-rtl-ref.html)
@@ -2155,7 +2155,7 @@ css/css-page/monolithic-overflow-027-print.html	reftest	fail	1 pages, reference 
 css/css-page/monolithic-overflow-028-print.html	reftest	fail	1 pages, reference 4 (css/css-page/monolithic-overflow-028-print-ref.html)
 css/css-page/monolithic-overflow-029-print.html	reftest	fail	1 pages, reference 4 (css/css-page/monolithic-overflow-029-print-ref.html)
 css/css-page/monolithic-overflow-030-print.html	reftest	fail	1 pages, reference 4 (css/css-page/monolithic-overflow-030-print-ref.html)
-css/css-page/monolithic-overflow-031-print.html	reftest	fail	6 pages, reference 5 (css/css-page/monolithic-overflow-031-print-ref.html)
+css/css-page/monolithic-overflow-031-print.html	reftest	fail	6469 pixels differ, by up to 255 (css/css-page/monolithic-overflow-031-print-ref.html)
 css/css-page/monolithic-overflow-032-print.tentative.html	reftest	fail	52000 pixels differ, by up to 255 (css/css-page/monolithic-overflow-032-print-ref.html)
 css/css-page/page-background-000.xht	visual	rendered	1 pages
 css/css-page/page-background-001-print.html	reftest	fail	6415 pixels differ, by up to 255 (css/css-page/page-background-001-print-ref.html)
