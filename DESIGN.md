@@ -637,9 +637,10 @@ These came from the reftests under `testdata/examples/wpt`.
   breaks as flow content does. The columns are balanced and added for
   such boxes too, unless a box clips them (`columnsBottom`). The columns
   before a spanner are balanced whatever `column-fill` says.
-- **Formatting contexts.** `display: flow-root` and a one-column box
-  keep their first child's top margin inside them, like other
-  formatting context roots.
+- **`display: flow-root` and one-column boxes are plain blocks.** The
+  reference collapses margins through them (measured: a paragraph's
+  20pt margins between two of them give one 20pt gap), so they do not
+  start a formatting context here either.
 - **Flow-relative properties** (`css/logical.go`): `inline-size`,
   `block-size` and their min and max, the block and inline margins,
   paddings, borders and insets (start, end, and the two-value

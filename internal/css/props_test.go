@@ -348,20 +348,3 @@ func TestOverflowAxes(t *testing.T) {
 		}
 	}
 }
-
-// TestFlowRoot checks that display: flow-root and its two-keyword forms
-// give a block that is a formatting context root, and other displays not.
-func TestFlowRoot(t *testing.T) {
-	for display, want := range map[string]bool{
-		"flow-root": true, "block flow-root": true, "inline flow-root": true,
-		"block": false, "inline-block": false, "flex": false,
-	} {
-		st := styleOf(t, "p{display:"+display+"}", "<p>x</p>")
-		if st.FlowRoot != want {
-			t.Errorf("display:%s: FlowRoot %v, want %v", display, st.FlowRoot, want)
-		}
-	}
-	if st := styleOf(t, "p{display:flow-root}", "<p>x</p>"); st.Display != DisplayBlock {
-		t.Errorf("display:flow-root is display %v, want block", st.Display)
-	}
-}

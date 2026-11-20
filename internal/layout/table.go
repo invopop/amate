@@ -735,7 +735,10 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 			h += layoutRow(ri, curY).height + vs
 		}
 		measuring = false
-		footRes = repeats(h, fragH)
+		if r := repeats(h, fragH); r > 0 {
+			// With the spacing between the last row and the footer.
+			footRes = r + vs
+		}
 	}
 	repeatFooter := func(atY float64) {
 		if footRes > 0 {

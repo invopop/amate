@@ -440,18 +440,6 @@ func TestFixedHeightAcrossColumns(t *testing.T) {
 	}
 }
 
-// TestFlowRootKeepsMargins checks that display: flow-root and a
-// one-column box start a formatting context: their first child's top
-// margin stays inside them, also at the top of the page.
-func TestFlowRootKeepsMargins(t *testing.T) {
-	for _, st := range []string{"display:flow-root", "columns:1"} {
-		r := layoutHTML(t, `<style>body{margin:0} p{margin:10pt 0}</style><div style="`+st+`"><p id="p">x</p></div>`)
-		if p := byID(t, r, "p"); !near(p.Y, 10) {
-			t.Errorf("%s: paragraph at %.2f, want 10 (its margin inside the box)", st, p.Y)
-		}
-	}
-}
-
 // TestHeaderGapAcrossColumns checks a block running through four columns
 // under a table header repeated at the top of each: its pieces start
 // below the header in every column after the first, and the table and

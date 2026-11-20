@@ -10,10 +10,7 @@ const MaxColumns = 1000
 // are in points. Fields that are not meaningful for a property's current
 // keyword hold their zero value.
 type Style struct {
-	Display Display
-	// FlowRoot marks display: flow-root, a block that starts a block
-	// formatting context.
-	FlowRoot bool
+	Display  Display
 	Position Position
 	Running  string // running(name) for position: running
 	// PageName is the named page (`page: body`), inherited; PageGroupStart

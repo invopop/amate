@@ -792,7 +792,7 @@ func (d *Doc) usedWidth(b *Box, e *edges, cbW float64, o layoutOpts) float64 {
 func isBFCRoot(b *Box, o layoutOpts) bool {
 	st := b.Style
 	return b.Kind != BlockBox || st.Overflow != css.OverflowVisible && st.Overflow != css.OverflowClip || st.Contain&(css.ContainLayout|css.ContainPaint) != 0 || st.Float != css.FloatNone ||
-		st.Display == css.DisplayInlineBlock || st.FlowRoot || st.ColumnCount == 1 || o.shrink || st.Position == css.PositionRunning || st.ColumnSpan
+		st.Display == css.DisplayInlineBlock || o.shrink || st.Position == css.PositionRunning || st.ColumnSpan
 }
 
 // needsAtomic reports boxes that must not be split across pages. Flex
