@@ -753,10 +753,12 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 		}
 		rr := layoutRow(ri, curY)
 		if pg != nil {
-			// A row must fit with the border below it (measured: the
-			// reference breaks before a row whose bottom border would not
-			// fit), although the next row is placed from the shared line.
-			fitH := rr.height
+			brk := spacingAtBreak(pg, vs)
+			// A row must fit with the border or the border spacing below
+			// it (measured: the reference breaks before a row whose bottom
+			// border or spacing would not fit), although the next row is
+			// placed from the shared line.
+			fitH := rr.height + brk
 			if collapse {
 				fitH += lineBorder[ri+1]
 			}
@@ -767,7 +769,8 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 				if body && ri > g.header {
 					repeatFooter(curY)
 				}
-				curY = ny
+				// The table goes on below its border spacing (measured).
+				curY = ny + brk
 				if ri >= g.header && repeats(headerH(), fragH) > 0 {
 					curY += repeatHeader(curY)
 				}
@@ -777,8 +780,13 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 				// Taller than what is left of the page: its cells break
 				// their lines at the page breaks, below the header rows
 				// repeated at the top of every page it reaches.
+				// The header rows sit below the border spacing.
 				rh := repeats(headerH(), fragH)
-				pg.repeat += rh
+				band := rh
+				if rh > 0 {
+					band += brk
+				}
+				pg.repeat += band
 				paged = pg
 				rr = layoutRow(ri, curY)
 				paged = nil
@@ -790,7 +798,7 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 						repeatHeader(pg.pageStart(next) - rh)
 					}
 				})
-				pg.repeat -= rh
+				pg.repeat -= band
 			}
 		}
 		if body && footRes > 0 {
@@ -969,6 +977,16 @@ func (d *Doc) tableIntrinsic(t *Box) (float64, float64) {
 		return maxf(smin, st.Width.V), maxf(smin, st.Width.V)
 	}
 	return smin, smax
+}
+
+// spacingAtBreak is the vertical border spacing a table keeps at a break:
+// on pages it stays with the rows on both sides (measured); in columns it
+// is truncated there, as browsers do.
+func spacingAtBreak(pg *pager, vs float64) float64 {
+	if pg.cols != nil {
+		return 0
+	}
+	return vs
 }
 
 // repeats is the height of header rows h that repeat on the pages a

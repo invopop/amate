@@ -127,3 +127,35 @@ func TestFooterRepeats(t *testing.T) {
 		t.Errorf("footers at %v, want %v: under the fourth row of each page and after the last", foots, want)
 	}
 }
+
+// TestSpacingAtPageBreak checks the border spacing at a page break, as
+// measured: a row must fit with the spacing below it, and the next page
+// starts with the spacing above the repeated header.
+func TestSpacingAtPageBreak(t *testing.T) {
+	var rows string
+	for i := 0; i < 6; i++ {
+		rows += `<tr><td class="b">x</td></tr>`
+	}
+	r := layoutHTML(t, `<style>@page{size:200pt 112pt;margin:0} body{margin:0;font:10pt/12pt "Liberation Sans"} table{border-spacing:0 10pt} td,th{padding:0}</style>
+<table><thead><tr><th id="h">H</th></tr></thead><tbody>`+rows+`</tbody></table>`)
+	// Pages of 112pt: spacing, header and three rows, 12pt each and
+	// 10pt apart, end at 98pt. A fourth row would fit by 110pt, but not
+	// the spacing under it, so it starts the next page.
+	var heads, cells []float64
+	findFrag(r, func(f *Fragment) bool {
+		if !f.IsLine && f.Box != nil && f.Box.Kind == TableCellBox && f.Box.Node != nil {
+			if attr(f.Box.Node, "id") == "h" {
+				heads = append(heads, f.Y)
+			} else {
+				cells = append(cells, f.Y)
+			}
+		}
+		return false
+	})
+	if want := []float64{10, 122}; fmt.Sprint(heads) != fmt.Sprint(want) {
+		t.Errorf("headers at %v, want %v: below the spacing at each page top", heads, want)
+	}
+	if want := []float64{32, 54, 76, 144, 166, 188}; fmt.Sprint(cells) != fmt.Sprint(want) {
+		t.Errorf("rows at %v, want %v", cells, want)
+	}
+}

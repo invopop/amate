@@ -717,6 +717,11 @@ These came from the reftests under `testdata/examples/wpt`.
   (`pager.repeat` keeps their height free below the page top). Header
   rows repeat only when they take at most a quarter of the page or
   column the table starts in, as browsers do.
+- **Border spacing at page breaks** (measured): a row moves to the next
+  page unless it fits with the vertical border spacing below it, and
+  the table goes on below that spacing at the top of the next page,
+  repeated header rows included. In columns the spacing is truncated at
+  the break, as browsers do.
 - **Repeated footers**: the footer rows close every page or column a
   table breaks out of, under the last row placed there (or at the foot
   of a row running across the break), on the same quarter rule. While

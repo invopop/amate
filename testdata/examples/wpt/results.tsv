@@ -1218,10 +1218,10 @@ css/css-break/table/table-fragmentation-002a-print.html	reftest	pass
 css/css-break/table/table-fragmentation-002b-print.html	reftest	pass	
 css/css-break/table/table-fragmentation-002c-print.html	reftest	pass	
 css/css-break/table/table-fragmentation-002d-print.html	reftest	pass	
-css/css-break/table/table-fragmentation-003a-print.html	reftest	fail	56448 pixels differ, by up to 255 (css/css-break/table/table-fragmentation-003a-print-ref.html)
-css/css-break/table/table-fragmentation-003b-print.html	reftest	fail	56448 pixels differ, by up to 255 (css/css-break/table/table-fragmentation-003a-print-ref.html)
-css/css-break/table/table-fragmentation-003c-print.html	reftest	fail	4 pages, reference 3 (css/css-break/table/table-fragmentation-003c-print-ref.html)
-css/css-break/table/table-fragmentation-003d-print.html	reftest	fail	4 pages, reference 3 (css/css-break/table/table-fragmentation-003c-print-ref.html)
+css/css-break/table/table-fragmentation-003a-print.html	reftest	fail	4 pages, reference 3 (css/css-break/table/table-fragmentation-003a-print-ref.html)
+css/css-break/table/table-fragmentation-003b-print.html	reftest	fail	4 pages, reference 3 (css/css-break/table/table-fragmentation-003a-print-ref.html)
+css/css-break/table/table-fragmentation-003c-print.html	reftest	fail	5 pages, reference 3 (css/css-break/table/table-fragmentation-003c-print-ref.html)
+css/css-break/table/table-fragmentation-003d-print.html	reftest	fail	5 pages, reference 3 (css/css-break/table/table-fragmentation-003c-print-ref.html)
 css/css-break/table/table-grid-paint-htb-ltr.html	reftest	fail	20700 pixels differ, by up to 255 (css/css-break/table/table-grid-paint-htb-ltr-ref.html)
 css/css-break/table/table-grid-paint-vlr-rtl.html	reftest	fail	21800 pixels differ, by up to 255 (css/css-break/table/table-grid-paint-vlr-rtl-ref.html)
 css/css-break/table/table-grid-paint-vrl-rtl.html	reftest	fail	21800 pixels differ, by up to 255 (css/css-break/table/table-grid-paint-vrl-rtl-ref.html)
