@@ -376,7 +376,7 @@ div{border-top:4pt solid;padding-top:10pt;box-decoration-break:`+tc.deco+`}</sty
 // strip: past the cloned edges reserved at each break, over a sliced
 // box's reserve, and past a cloned box's edges only until that box ends.
 func TestPagerSpan(t *testing.T) {
-	ended := &pager{ch: 100, reserve: 15, cloneReserve: 15, cloneEdge: 15,
+	ended := &pager{ch: 100, reserve: 15, hardReserve: 15, cloneEdge: 15,
 		clones: []*cloneEntry{{top: 15, bottom: 15, end: 85}}}
 	for name, tc := range map[string]struct {
 		pg      *pager
@@ -385,10 +385,10 @@ func TestPagerSpan(t *testing.T) {
 		wantGap [][2]float64 // gaps of a fragment from y to want
 	}{
 		"fits":        {&pager{ch: 100}, 10, 50, 60, nil},
-		"clone":       {&pager{ch: 100, reserve: 15, cloneReserve: 15, cloneEdge: 15}, 15, 140, 185, [][2]float64{{85, 115}}},
+		"clone":       {&pager{ch: 100, reserve: 15, hardReserve: 15, cloneEdge: 15}, 15, 140, 185, [][2]float64{{85, 115}}},
 		"slice":       {&pager{ch: 100, reserve: 15}, 15, 140, 155, nil},
 		"clone ended": {ended, 15, 185, 200, nil},
-		"two breaks":  {&pager{ch: 100, reserve: 10, cloneReserve: 10, cloneEdge: 10}, 10, 240, 290, [][2]float64{{90, 110}, {190, 210}}},
+		"two breaks":  {&pager{ch: 100, reserve: 10, hardReserve: 10, cloneEdge: 10}, 10, 240, 290, [][2]float64{{90, 110}, {190, 210}}},
 	} {
 		if got := tc.pg.span(tc.y, tc.h); !near(got, tc.want) {
 			t.Errorf("%s: span ends at %.2f, want %.2f", name, got, tc.want)
@@ -449,5 +449,26 @@ func TestFlowRootKeepsMargins(t *testing.T) {
 		if p := byID(t, r, "p"); !near(p.Y, 10) {
 			t.Errorf("%s: paragraph at %.2f, want 10 (its margin inside the box)", st, p.Y)
 		}
+	}
+}
+
+// TestHeaderGapAcrossColumns checks a block running through four columns
+// under a table header repeated at the top of each: its pieces start
+// below the header in every column after the first, and the table and
+// its parts go on as pieces of their own.
+func TestHeaderGapAcrossColumns(t *testing.T) {
+	r := layoutHTML(t, `<style>body{margin:0}
+#m{columns:4;column-gap:0;column-fill:auto;width:100pt;height:100pt}</style>
+<div id="m"><div id="t" style="display:table"><div style="display:table-header-group"><div style="height:20pt"></div></div>
+<div id="k" style="width:25pt;height:320pt"></div></div></div>`)
+	var got []string
+	for _, p := range piecesOf(r, "k") {
+		got = append(got, fmt.Sprintf("%g,%g %gx%g", p.X, p.Y, p.W, p.H))
+	}
+	if want := []string{"0,20 25x80", "25,20 25x80", "50,20 25x80", "75,20 25x80"}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("pieces %v, want %v", got, want)
+	}
+	if n := len(piecesOf(r, "t")); n != 4 {
+		t.Errorf("table in %d pieces, want 4", n)
 	}
 }

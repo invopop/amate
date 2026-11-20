@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -96,5 +97,33 @@ func TestTallRowBreaksLines(t *testing.T) {
 	}
 	if !near(firstLine, top+15) {
 		t.Errorf("first line of page 2 at %.2f, want %.2f, below the repeated header", firstLine, top+15)
+	}
+}
+
+// TestFooterRepeats checks that footer rows close every page a table
+// breaks out of, right under the last row placed there, and that the
+// rows keep the footer's height free: a row that would reach into it
+// moves on.
+func TestFooterRepeats(t *testing.T) {
+	var rows string
+	for i := 0; i < 9; i++ {
+		rows += `<tr><td class="b">x</td></tr>`
+	}
+	r := layoutHTML(t, `<style>@page{size:200pt 100pt;margin:0} body{margin:0;font:10pt/20pt "Liberation Sans"} table{border-spacing:0} td{padding:0}</style>
+<table><tfoot><tr><td id="f">Foot</td></tr></tfoot><tbody>`+rows+`</tbody></table>`)
+	// Pages of 100pt: four 20pt rows and the footer fill one, and the
+	// ninth row and the footer close the table on the third.
+	if len(r.Pages) != 3 {
+		t.Fatalf("%d pages, want 3", len(r.Pages))
+	}
+	var foots []float64
+	findFrag(r, func(f *Fragment) bool {
+		if !f.IsLine && f.Box != nil && f.Box.Kind == TableCellBox && f.Box.Node != nil && attr(f.Box.Node, "id") == "f" {
+			foots = append(foots, f.Y)
+		}
+		return false
+	})
+	if want := []float64{80, 180, 220}; fmt.Sprint(foots) != fmt.Sprint(want) {
+		t.Errorf("footers at %v, want %v: under the fourth row of each page and after the last", foots, want)
 	}
 }

@@ -73,9 +73,10 @@ type pager struct {
 	// decorations (box-decoration-break: clone), which repeat at every
 	// break, in columns too; splitEdge counts them as well.
 	cloneEdge float64
-	// cloneReserve is the part of reserve the cloning boxes' bottom edges
-	// take: the only part a box's own height leaves free at a break.
-	cloneReserve float64
+	// hardReserve is the part of reserve that a box's own height keeps
+	// free at a break as well as lines do: the cloning boxes' bottom
+	// edges and the footer rows a table repeats there.
+	hardReserve float64
 	// clones are the open cloning boxes. One whose height is its own ends
 	// where that height runs out: its edges are not repeated at the
 	// breaks below, where the content overflowing it goes on.
@@ -295,10 +296,11 @@ func (p *pager) fit(y, h float64) float64 {
 
 // hardLimit is how low a box's own height may reach on the page holding
 // y: the limit, but for the bottom edges of the boxes that slice their
-// decorations, which only lines and boxes moving whole keep clear of.
+// decorations, which only lines and boxes moving whole keep clear of
+// (the reserve less its hard part).
 func (p *pager) hardLimit(y float64) float64 {
 	_, ended := p.ended(p.bottom(y))
-	return p.limit(y) + p.reserve - p.cloneReserve + ended
+	return p.limit(y) + p.reserve - p.hardReserve + ended
 }
 
 // span lays content h high out from y across breaks: what does not fit
@@ -554,12 +556,12 @@ func (d *Doc) layoutBlockBox(b *Box, x, y, cbW, cbH float64, cbHKnown bool, fl *
 			pg.reserve += pb
 			clone := b.Style.DecorationClone
 			if clone {
-				pg.cloneReserve += pb
+				pg.hardReserve += pb
 			}
 			defer func() {
 				pg.reserve -= pb
 				if clone {
-					pg.cloneReserve -= pb
+					pg.hardReserve -= pb
 				}
 			}()
 		}
@@ -2385,7 +2387,7 @@ func (cs *colSeq) remap(f *Fragment) {
 			// above the first and goes on below the second.
 			end := func(j int) float64 {
 				for _, g := range f.gaps {
-					if g[0] >= cs.tops[j]-0.01 && g[0] <= cs.tops[j+1]+0.01 {
+					if g[0] > cs.tops[j]+0.01 && g[0] <= cs.tops[j+1]+0.01 {
 						return minf(g[0], cs.tops[j+1])
 					}
 				}
@@ -2401,7 +2403,7 @@ func (cs *colSeq) remap(f *Fragment) {
 				return t
 			}
 			f.H = maxf(end(i)-sy, 0)
-			if f.Text == nil && !f.IsLine && f.Image == nil && f.Box != nil && (f.Box.Kind == BlockBox || f.Box.Kind == FlexBox || f.Box.Kind == GridBox) {
+			if f.Text == nil && !f.IsLine && f.Image == nil && f.Box != nil && breaksInColumns(f.Box.Kind) {
 				f.CutBottom = true
 				last := cs.colOf(sy + sh - 0.01)
 				for j := i + 1; j <= last; j++ {
@@ -2444,6 +2446,16 @@ func (cs *colSeq) remap(f *Fragment) {
 	for _, p := range walk(f) {
 		f.Children = append(f.Children, p.f)
 	}
+}
+
+// breaksInColumns reports the kinds of box that go on in the next column
+// as a piece of their own: block containers and tables with their parts.
+func breaksInColumns(k BoxKind) bool {
+	switch k {
+	case BlockBox, FlexBox, GridBox, TableBox, TableRowGroupBox, TableRowBox, TableCellBox:
+		return true
+	}
+	return false
 }
 
 // spansColumns reports a child that spans all columns: one with

@@ -553,21 +553,7 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 	}
 	tableContentW = clampWidth(st, &e, tableContentW, cbW)
 	cols, W := d.columnWidths(t, g, cbW, tableContentW, haveWidth)
-	// Auto margins centre or push the table.
-	if free := cbW - W - e.bpHorizontal() - e.margin[css.Left] - e.margin[css.Right]; free > 0 {
-		switch {
-		case e.marginAuto[css.Left] && e.marginAuto[css.Right]:
-			e.margin[css.Left], e.margin[css.Right] = free/2, free/2
-		case e.marginAuto[css.Left]:
-			e.margin[css.Left] = free
-		case e.marginAuto[css.Right]:
-			e.margin[css.Right] = free
-		default:
-			if st.Direction == css.RTL {
-				e.margin[css.Left] += free
-			}
-		}
-	}
+	autoMargins(&e, cbW-W-e.bpHorizontal()-e.margin[css.Left]-e.margin[css.Right], st.Direction == css.RTL)
 	bx := x + e.margin[css.Left]
 	if !o.noTopMargin {
 		P.add(e.margin[css.Top])
@@ -580,21 +566,8 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 	if !collapse {
 		hs, vs = st.BorderSpacing[0], st.BorderSpacing[1]
 	}
-	// Column x positions (right to left in RTL tables).
-	colX := make([]float64, g.ncols+1)
-	cx := contentX + hs
-	for i := 0; i < g.ncols; i++ {
-		colX[i] = cx
-		cx += cols[i].width + hs
-	}
-	colX[g.ncols] = cx
 	rtl := st.Direction == css.RTL
-	if rtl {
-		right := contentX + W
-		for i := 0; i < g.ncols; i++ {
-			colX[i] = right - (colX[i] - contentX) - cols[i].width
-		}
-	}
+	colX := columnXs(cols, contentX, hs, W, rtl)
 
 	frag := &Fragment{Box: t, X: bx, Y: by, W: W + e.bpHorizontal()}
 	groupFrags := map[*Box]*Fragment{}
@@ -617,30 +590,9 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 		return f
 	}
 
-	// Collapsed borders (measured against the reference): the border on
-	// each horizontal grid line is the widest of the borders meeting
-	// there; a row is that border plus its content, the content sitting
-	// a full border below the line; the last line closes the table.
 	var lineBorder []float64
 	if collapse {
-		lineBorder = make([]float64, len(g.rows)+1)
-		for _, gc := range g.cells {
-			be := resolveEdges(gc.box.Style, cbW)
-			lineBorder[gc.row] = maxf(lineBorder[gc.row], be.border[css.Top])
-			if end := gc.row + gc.rs; end < len(lineBorder) {
-				lineBorder[end] = maxf(lineBorder[end], be.border[css.Bottom])
-			}
-		}
-		// Rows and the table collapse their borders into the lines too.
-		for i, r := range g.rows {
-			re := resolveEdges(r.Style, cbW)
-			lineBorder[i] = maxf(lineBorder[i], re.border[css.Top])
-			lineBorder[i+1] = maxf(lineBorder[i+1], re.border[css.Bottom])
-		}
-		if n := len(g.rows); n > 0 {
-			lineBorder[0] = maxf(lineBorder[0], e.border[css.Top])
-			lineBorder[n] = maxf(lineBorder[n], e.border[css.Bottom])
-		}
+		lineBorder = collapsedLines(g, &e, cbW)
 	}
 	// Lay out rows. Each row: cells at column widths, height = max.
 	type rowResult struct {
@@ -696,9 +648,13 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 	}
 	pf := d.prefetchCells(rowCells)
 	defer pf.stop()
+	// measuring lays out rows out of order, ahead of the prefetcher.
+	measuring := false
 	layoutRow := func(ri int, rowY float64) rowResult {
 		d.checkCtx()
-		pf.ahead(ri)
+		if !measuring {
+			pf.ahead(ri)
+		}
 		r := g.rows[ri]
 		rf := &Fragment{Box: r, X: contentX, Y: rowY, W: W}
 		rowH := 0.0
@@ -747,17 +703,51 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 		}
 		return h
 	}
-	repeatHeader := func(atY float64) float64 {
+	// repeatRows lays out a copy of rows [from, to) at atY, in row group
+	// fragments of their own, and returns their height.
+	repeatRows := func(from, to int, atY float64) float64 {
 		h := 0.0
-		for ri := 0; ri < g.header; ri++ {
+		copies := map[*Box]*Fragment{}
+		for ri := from; ri < to; ri++ {
 			rr := layoutRow(ri, atY+h)
-			gf := groupFrag(g.groups[ri])
+			grp := g.groups[ri]
+			gf := copies[grp]
+			if gf == nil {
+				gf = &Fragment{Box: grp, X: contentX, W: W}
+				copies[grp] = gf
+				groupOrder = append(groupOrder, gf)
+			}
 			gf.Children = append(gf.Children, rr.frag)
 			h += rr.height + vs
 		}
 		return h
 	}
+	repeatHeader := func(atY float64) float64 { return repeatRows(0, g.header, atY) }
+	// Footer rows repeat at the foot of every page (or column) the table
+	// breaks out of, under the same rule as the header; the body rows
+	// keep their height free.
+	footStart := len(g.rows) - g.footer
+	footRes := 0.0
+	if g.footer > 0 && pg.active() {
+		measuring = true
+		h := 0.0
+		for ri := footStart; ri < len(g.rows); ri++ {
+			h += layoutRow(ri, curY).height + vs
+		}
+		measuring = false
+		footRes = repeats(h, fragH)
+	}
+	repeatFooter := func(atY float64) {
+		if footRes > 0 {
+			repeatRows(footStart, len(g.rows), atY)
+		}
+	}
 	for ri := 0; ri < len(g.rows); ri++ {
+		body := ri >= g.header && ri < footStart
+		if body && footRes > 0 {
+			pg.reserve += footRes
+			pg.hardReserve += footRes
+		}
 		rr := layoutRow(ri, curY)
 		if pg != nil {
 			// A row must fit with the border below it (measured: the
@@ -769,7 +759,11 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 			}
 			ny := pg.fit(curY, fitH)
 			if ny != curY {
-				// Move to the next page, repeating header rows first.
+				// Move to the next page, closing this one with the footer
+				// rows and repeating the header rows first.
+				if body && ri > g.header {
+					repeatFooter(curY)
+				}
 				curY = ny
 				if ri >= g.header && repeats(headerH(), fragH) > 0 {
 					curY += repeatHeader(curY)
@@ -786,12 +780,19 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 				rr = layoutRow(ri, curY)
 				paged = nil
 				pg.eachBreak(curY, curY+rr.height-0.01, func(next float64) {
+					if body {
+						repeatFooter(pg.limit(next - 0.01))
+					}
 					if rh > 0 {
 						repeatHeader(pg.pageStart(next) - rh)
 					}
 				})
 				pg.repeat -= rh
 			}
+		}
+		if body && footRes > 0 {
+			pg.reserve -= footRes
+			pg.hardReserve -= footRes
 		}
 		gf := groupFrag(g.groups[ri])
 		gf.Children = append(gf.Children, rr.frag)
@@ -804,8 +805,54 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 		}
 	}
 	_ = headerRows
-	// Group fragment extents.
-	for _, gf := range groupOrder {
+	frag.Children = append(frag.Children, groupExtents(groupOrder)...)
+	h := curY - contentY
+	if len(g.rows) == 0 {
+		h = 0
+	} else if collapse {
+		h += lineBorder[len(g.rows)]
+	}
+	if fh := contentHeight(st, &e, cbH, cbHKnown); fh > h {
+		h = pg.spanHeight(st, contentY, fh, true)
+	}
+	frag.H = h + e.bpVertical()
+	P.reset()
+	P.add(e.margin[css.Bottom])
+	return frag
+}
+
+// collapsedLines is the border on each horizontal grid line of a table
+// with collapsed borders (measured against the reference): the widest
+// of the borders meeting there. A row is that border plus its content,
+// the content sitting a full border below the line; the last line
+// closes the table.
+func collapsedLines(g *tableGrid, e *edges, cbW float64) []float64 {
+	lineBorder := make([]float64, len(g.rows)+1)
+	for _, gc := range g.cells {
+		be := resolveEdges(gc.box.Style, cbW)
+		lineBorder[gc.row] = maxf(lineBorder[gc.row], be.border[css.Top])
+		if end := gc.row + gc.rs; end < len(lineBorder) {
+			lineBorder[end] = maxf(lineBorder[end], be.border[css.Bottom])
+		}
+	}
+	// Rows and the table collapse their borders into the lines too.
+	for i, r := range g.rows {
+		re := resolveEdges(r.Style, cbW)
+		lineBorder[i] = maxf(lineBorder[i], re.border[css.Top])
+		lineBorder[i+1] = maxf(lineBorder[i+1], re.border[css.Bottom])
+	}
+	if n := len(g.rows); n > 0 {
+		lineBorder[0] = maxf(lineBorder[0], e.border[css.Top])
+		lineBorder[n] = maxf(lineBorder[n], e.border[css.Bottom])
+	}
+	return lineBorder
+}
+
+// groupExtents sizes the row group fragments to the rows they hold and
+// returns those holding any.
+func groupExtents(groups []*Fragment) []*Fragment {
+	var out []*Fragment
+	for _, gf := range groups {
 		if len(gf.Children) == 0 {
 			continue
 		}
@@ -815,21 +862,49 @@ func (d *Doc) layoutTable(t *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *floa
 			bottom = maxf(bottom, rf.Y+rf.H)
 		}
 		gf.Y, gf.H = top, bottom-top
-		frag.Children = append(frag.Children, gf)
+		out = append(out, gf)
 	}
-	h := curY - contentY
-	if len(g.rows) == 0 {
-		h = 0
-	} else if collapse {
-		h += lineBorder[len(g.rows)]
+	return out
+}
+
+// autoMargins centres or pushes a table with auto margins over the free
+// width; without them an over-constrained right-to-left table gives the
+// free width to its left margin.
+func autoMargins(e *edges, free float64, rtl bool) {
+	if free <= 0 {
+		return
 	}
-	if fh := contentHeight(st, &e, cbH, cbHKnown); fh > h {
-		h = fh
+	switch {
+	case e.marginAuto[css.Left] && e.marginAuto[css.Right]:
+		e.margin[css.Left], e.margin[css.Right] = free/2, free/2
+	case e.marginAuto[css.Left]:
+		e.margin[css.Left] = free
+	case e.marginAuto[css.Right]:
+		e.margin[css.Right] = free
+	case rtl:
+		e.margin[css.Left] += free
 	}
-	frag.H = h + e.bpVertical()
-	P.reset()
-	P.add(e.margin[css.Bottom])
-	return frag
+}
+
+// columnXs is the left edge of each column of a table and, last, the
+// right edge of the last one (columns run right to left in an RTL
+// table).
+func columnXs(cols []column, contentX, hs, W float64, rtl bool) []float64 {
+	n := len(cols)
+	colX := make([]float64, n+1)
+	cx := contentX + hs
+	for i := 0; i < n; i++ {
+		colX[i] = cx
+		cx += cols[i].width + hs
+	}
+	colX[n] = cx
+	if rtl {
+		right := contentX + W
+		for i := 0; i < n; i++ {
+			colX[i] = right - (colX[i] - contentX) - cols[i].width
+		}
+	}
+	return colX
 }
 
 // alignCell applies vertical-align within a cell of the given height.

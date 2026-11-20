@@ -623,8 +623,8 @@ These came from the reftests under `testdata/examples/wpt`.
   break as its content would: what does not fit above the column's or
   page's limit goes on below the next one's start, so the box takes
   more of the strip than its height (`pager.span`). Only cloned bottom
-  edges are kept clear here, not the sliced ones lines keep clear of
-  (`hardLimit`). A cloning box with a height of its own stops repeating
+  edges and repeated table footers are kept clear here, not the sliced
+  edges lines keep clear of (`hardLimit`). A cloning box with a height of its own stops repeating
   its edges once that height runs out, and what overflows it goes on
   without them (`pager.clones`). A cloning border-box height is the sum
   of the pieces, edges included, so it is not spanned. A box crossing
@@ -710,6 +710,14 @@ These came from the reftests under `testdata/examples/wpt`.
   (`pager.repeat` keeps their height free below the page top). Header
   rows repeat only when they take at most a quarter of the page or
   column the table starts in, as browsers do.
+- **Repeated footers**: the footer rows close every page or column a
+  table breaks out of, under the last row placed there (or at the foot
+  of a row running across the break), on the same quarter rule. While
+  the body rows are placed their height is kept free, for lines and
+  boxes' own heights alike (`pager.hardReserve`). Each repeated header
+  or footer copy has row group fragments of its own. Tables and their
+  rows, groups and cells go on in the next column as pieces, like
+  blocks.
 - **Widows and orphans** (CSS Fragmentation §4.4, `keepLines`): once
   a block's lines are placed, a page or column break leaving fewer than
   `widows` lines after it comes earlier, as long as `orphans` lines stay
