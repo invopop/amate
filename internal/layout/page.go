@@ -148,7 +148,7 @@ func layoutDocStream(ctx context.Context, doc *html.Node, res *css.Resolver, fon
 			if !ab.Fixed {
 				continue
 			}
-			f := d.placeAbs(ab, 0, 0, st.AreaWidth(), st.AreaHeight(), nil)
+			f := d.placeAbs(ab, 0, 0, st.AreaWidth(), st.AreaHeight(), nil, nil)
 			shiftFragment(f, st.Inset(css.Left), st.Inset(css.Top))
 			relativeOffsets(f, f.W, f.H, true)
 			p.MarginBox = append(p.MarginBox, f)

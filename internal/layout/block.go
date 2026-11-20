@@ -605,15 +605,20 @@ func (d *Doc) layoutBlockBox(b *Box, x, y, cbW, cbH float64, cbHKnown bool, fl *
 		frag = d.layoutBlockContainer(b, x, y, cbW, cbH, cbHKnown, fl, pg, P, o)
 	}
 	if len(b.Abs) > 0 {
-		d.layoutAbs(b, frag)
+		var cols *pager
+		if pg != nil && pg.cols != nil {
+			cols = &pager{cols: pg.cols}
+		}
+		d.layoutAbs(b, frag, cols)
 	}
 	return frag
 }
 
 // layoutAbs lays out the absolutely positioned boxes whose containing
 // block is cb, against its padding box (the first page area for the
-// root), and paints them with it. Fixed boxes are placed per page.
-func (d *Doc) layoutAbs(cb *Box, cbFrag *Fragment) {
+// root), and paints them with it. Fixed boxes are placed per page. In
+// columns (cols), their content breaks across them as flow content does.
+func (d *Doc) layoutAbs(cb *Box, cbFrag *Fragment, cols *pager) {
 	e := resolveEdges(cb.Style, cbFrag.W)
 	x, y := cbFrag.X+e.border[css.Left], cbFrag.Y+e.border[css.Top]
 	w, h := cbFrag.W-e.border[css.Left]-e.border[css.Right], cbFrag.H-e.border[css.Top]-e.border[css.Bottom]
@@ -647,7 +652,7 @@ func (d *Doc) layoutAbs(cb *Box, cbFrag *Fragment) {
 				x, y, w, h = 0, d.seq.tops[n], st.AreaWidth(), st.AreaHeight()
 			}
 		}
-		cbFrag.Children = append(cbFrag.Children, d.placeAbs(ab, x, y, w, h, static))
+		cbFrag.Children = append(cbFrag.Children, d.placeAbs(ab, x, y, w, h, static, cols))
 	}
 }
 
@@ -667,7 +672,7 @@ func (d *Doc) pageOfAnchor(ab *Box, tops map[*Box]float64) (int, bool) {
 // width, then offset by the insets (bottom and right measured from the
 // far edges), or, along an axis with both insets auto, placed at its
 // static position when it has one.
-func (d *Doc) placeAbs(ab *Box, x, y, w, h float64, static *[2]float64) *Fragment {
+func (d *Doc) placeAbs(ab *Box, x, y, w, h float64, static *[2]float64, cols *pager) *Fragment {
 	st := ab.Style
 	ae := resolveEdges(st, w)
 	opts := layoutOpts{forceW: -1, forceH: -1, shrink: true, avail: w}
@@ -706,6 +711,12 @@ func (d *Doc) placeAbs(ab *Box, x, y, w, h float64, static *[2]float64) *Fragmen
 		fy = y + h - st.Bottom.Resolve(h, 0) - frag.H - ae.margin[css.Bottom]
 	case static != nil:
 		fy = static[1] + ae.margin[css.Top]
+	}
+	if cols != nil {
+		// Placed where its unbroken layout puts it, then laid out there
+		// again across the columns.
+		frag = d.layoutBlockBox(ab, x, fy-ae.margin[css.Top], w, h, true, nil, cols, &margins{}, opts)
+		fy = frag.Y
 	}
 	shiftFragment(frag, fx-frag.X, fy-frag.Y)
 	frag.OutOfFlow = true
@@ -2058,7 +2069,9 @@ func (d *Doc) layoutMulticol(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *
 	// first heading's top margin inside the columns give one gap).
 	pending := &margins{}
 	var run []*Box
-	flush := func() {
+	// The columns before a spanner are balanced whatever column-fill
+	// says (CSS Multi-column §7.1).
+	flush := func(beforeSpanner bool) {
 		if len(run) == 0 {
 			return
 		}
@@ -2069,7 +2082,7 @@ func (d *Doc) layoutMulticol(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *
 			// Spanners above take their share of the box's height.
 			segRows.h = maxf(rows.h-(curY-contentY), 1)
 		}
-		cf, bottom := d.layoutColumns(inner, contentX, curY, colW, n, gap, pg, st.ColumnFill != "auto", pending, segRows)
+		cf, bottom := d.layoutColumns(inner, contentX, curY, colW, n, gap, pg, beforeSpanner || st.ColumnFill != "auto", pending, segRows)
 		frag.Children = append(frag.Children, cf)
 		curY = bottom
 		run = nil
@@ -2077,7 +2090,7 @@ func (d *Doc) layoutMulticol(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *
 	for _, c := range b.Children {
 		if spansColumns(c) {
 			// A spanning child (an inline image too) is a block of its own.
-			flush()
+			flush(true)
 			cf := d.layoutBlockBox(c, contentX, curY, cw, cbH, cbHKnown, &floatCtx{}, pg, pending, layoutOpts{forceW: -1, forceH: -1})
 			frag.Children = append(frag.Children, cf)
 			curY = cf.Y + cf.H
@@ -2085,7 +2098,7 @@ func (d *Doc) layoutMulticol(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *
 		}
 		run = append(run, c)
 	}
-	flush()
+	flush(false)
 	curY += pending.value()
 	h := curY - contentY
 	if fh := contentHeight(st, &e, cbH, cbHKnown); fh >= 0 {
@@ -2125,7 +2138,7 @@ func (d *Doc) layoutColumns(inner *Box, x0, y0, colW float64, n int, gap float64
 		fl := &floatCtx{}
 		f := d.layoutBlockBox(inner, x0, y0, colW, 0, false, fl, &pager{cols: cs}, P, layoutOpts{forceW: -1, forceH: -1, inColumns: true})
 		f.Children = append(f.Children, fl.frags...)
-		return f, cs, maxf(f.Y+f.H, deepestBottom(f))
+		return f, cs, maxf(f.Y+f.H, columnsBottom(f))
 	}
 	f, cs, end := lay(-1, 0)
 	if balance {
@@ -2446,6 +2459,28 @@ func (cs *colSeq) remap(f *Fragment) {
 	for _, p := range walk(f) {
 		f.Children = append(f.Children, p.f)
 	}
+}
+
+// columnsBottom is the lowest edge of the content of columns, the
+// absolutely positioned boxes in them included (but for those a box
+// clips): the columns are balanced and added for those too.
+func columnsBottom(f *Fragment) float64 {
+	b := deepestBottom(f)
+	var walk func(f *Fragment)
+	walk = func(f *Fragment) {
+		for _, c := range f.Children {
+			if c.OutOfFlow && !c.Pinned && c.Box != nil && c.Box.Style != nil && c.Box.Style.Position == css.PositionAbsolute {
+				b = maxf(b, c.Y+c.H)
+				continue
+			}
+			clipped := c.Box != nil && c.Box.Style != nil && (c.Box.Style.Overflow != css.OverflowVisible || c.Box.Style.Contain&css.ContainPaint != 0)
+			if c.Text == nil && !c.IsLine && !clipped {
+				walk(c)
+			}
+		}
+	}
+	walk(f)
+	return b
 }
 
 // breaksInColumns reports the kinds of box that go on in the next column

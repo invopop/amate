@@ -472,3 +472,31 @@ func TestHeaderGapAcrossColumns(t *testing.T) {
 		t.Errorf("table in %d pieces, want 4", n)
 	}
 }
+
+// TestAbsInColumns checks an absolutely positioned box inside columns:
+// its content breaks across them as flow content does (a block that
+// avoids breaks moves to the next column whole), and the columns before
+// a spanner are balanced with the box in them.
+func TestAbsInColumns(t *testing.T) {
+	r := layoutHTML(t, `<style>body{margin:0}
+#m{columns:2;column-gap:0;column-fill:auto;width:100pt;height:100pt}</style>
+<div id="m"><div style="position:relative;height:190pt"><div style="position:absolute;width:50pt;bottom:0">
+<div style="height:90pt"></div><div id="a" style="height:50pt;break-inside:avoid"></div><div style="height:50pt"></div></div></div></div>`)
+	if a := byID(t, r, "a"); !near(a.X, 50) || !near(a.Y, 0) {
+		t.Errorf("avoiding block at %.2f,%.2f, want 50,0: at the top of the second column", a.X, a.Y)
+	}
+	r = layoutHTML(t, `<style>body{margin:0}
+#m{columns:2;column-gap:0;column-fill:auto;width:100pt;height:100pt}</style>
+<div id="m"><div style="position:relative;height:100pt"><div id="a" style="position:absolute;width:50pt;top:0;height:160pt"></div></div>
+<div id="s" style="column-span:all;height:20pt"></div></div>`)
+	if s := byID(t, r, "s"); !near(s.Y, 80) {
+		t.Errorf("spanner at %.2f, want 80: under columns balanced to hold the positioned box", s.Y)
+	}
+	var got []string
+	for _, p := range piecesOf(r, "a") {
+		got = append(got, fmt.Sprintf("%g,%g %gx%g", p.X, p.Y, p.W, p.H))
+	}
+	if want := []string{"0,0 50x80", "50,0 50x80"}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("positioned box pieces %v, want %v", got, want)
+	}
+}

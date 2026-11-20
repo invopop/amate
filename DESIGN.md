@@ -631,6 +631,12 @@ These came from the reftests under `testdata/examples/wpt`.
   bands it does not fill (the edges of the boxes around it, the space
   kept at a column's top) records them as gaps (`Fragment.gaps`), and
   its column pieces end above a gap and start below it.
+- **Positioned boxes in columns.** An absolutely positioned box whose
+  containing block is inside columns is placed as its unbroken layout
+  puts it, then laid out there again across the columns, so its content
+  breaks as flow content does. The columns are balanced and added for
+  such boxes too, unless a box clips them (`columnsBottom`). The columns
+  before a spanner are balanced whatever `column-fill` says.
 - **Formatting contexts.** `display: flow-root` and a one-column box
   keep their first child's top margin inside them, like other
   formatting context roots.
