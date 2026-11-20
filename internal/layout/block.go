@@ -73,12 +73,49 @@ type pager struct {
 	// decorations (box-decoration-break: clone), which repeat at every
 	// break, in columns too; splitEdge counts them as well.
 	cloneEdge float64
+	// cloneReserve is the part of reserve the cloning boxes' bottom edges
+	// take: the only part a box's own height leaves free at a break.
+	cloneReserve float64
+	// clones are the open cloning boxes. One whose height is its own ends
+	// where that height runs out: its edges are not repeated at the
+	// breaks below, where the content overflowing it goes on.
+	clones []*cloneEntry
 	// repeat is the height of the header rows a table repeats at the top
 	// of every page a row continues onto, kept free below the page top.
 	repeat float64
 	// contentMax and boxMax are, in a column strip, the lowest line and
 	// box placed so far (the document's own track the pages).
 	contentMax, boxMax float64
+}
+
+// cloneEntry is an open box that clones its decorations at breaks, its
+// top and bottom edges, and where its content ends on the strip (+Inf
+// while its content decides).
+type cloneEntry struct {
+	b                *Box
+	top, bottom, end float64
+}
+
+// ended sums the edges of the cloning boxes that end above a break at b.
+func (p *pager) ended(b float64) (top, bottom float64) {
+	for _, c := range p.clones {
+		if c.end <= b+0.01 {
+			top += c.top
+			bottom += c.bottom
+		}
+	}
+	return top, bottom
+}
+
+// endClone records where the content of b, an open cloning box with a
+// height of its own, ends.
+func (p *pager) endClone(b *Box, end float64) {
+	if !p.active() {
+		return
+	}
+	if n := len(p.clones); n > 0 && p.clones[n-1].b == b {
+		p.clones[n-1].end = end
+	}
 }
 
 // edgeEntry is an open box's top edge and whether a forced break has
@@ -101,10 +138,11 @@ func (p *pager) markSplit() {
 // pageStart is where flow content starts on the page whose top is b:
 // below a top page float's space and the split boxes' repeated edges.
 func (p *pager) pageStart(b float64) float64 {
+	ended, _ := p.ended(b)
 	if p.seq == nil {
-		return b + p.topReserve(b) + p.cloneEdge + p.repeat
+		return b + p.topReserve(b) + p.cloneEdge - ended + p.repeat
 	}
-	return b + p.topReserve(b) + p.splitEdge + p.repeat
+	return b + p.topReserve(b) + p.splitEdge - ended + p.repeat
 }
 
 func (p *pager) active() bool { return p != nil && (p.seq != nil || p.cols != nil || p.ch > 0) }
@@ -253,6 +291,78 @@ func (p *pager) fit(y, h float64) float64 {
 		return p.pageStart(p.bottom(y))
 	}
 	return y
+}
+
+// hardLimit is how low a box's own height may reach on the page holding
+// y: the limit, but for the bottom edges of the boxes that slice their
+// decorations, which only lines and boxes moving whole keep clear of.
+func (p *pager) hardLimit(y float64) float64 {
+	_, ended := p.ended(p.bottom(y))
+	return p.limit(y) + p.reserve - p.cloneReserve + ended
+}
+
+// span lays content h high out from y across breaks: what does not fit
+// above a page's (or column's) hard limit goes on below the next one's
+// start. It returns where the content ends on the strip.
+func (p *pager) span(y, h float64) float64 {
+	if !p.active() || h <= 0 {
+		return y + h
+	}
+	for i := 0; i < 10000; i++ {
+		lim := p.hardLimit(y)
+		if y+h <= lim+0.01 {
+			break
+		}
+		next := p.pageStart(p.bottom(y))
+		if p.hardLimit(next)-next < 0.01 {
+			// Nothing fits on the next page either: run on unbroken.
+			break
+		}
+		h -= maxf(lim-y, 0)
+		y = next
+	}
+	return y + h
+}
+
+// spanHeight is the height on the strip of a box's content box h high
+// starting at contentY: h itself when the content decides it (it already
+// ran across the breaks), else (own is set) h spanned across them. A
+// cloning border-box height is what the box's pieces add up to, edges
+// and all.
+func (p *pager) spanHeight(st *css.Style, contentY, h float64, own bool) float64 {
+	if !own || st.DecorationClone && st.BoxSizing == css.BorderBox || monolithic(st) {
+		return h
+	}
+	return p.span(contentY, h) - contentY
+}
+
+// monolithic reports a box that is not broken across columns or pages
+// (CSS Fragmentation 3 §4.1): under size containment, or a scroll
+// container. It moves whole, or overflows the fragmentainer it starts in.
+func monolithic(st *css.Style) bool {
+	return st.Contain&css.ContainSize != 0 || st.Overflow != css.OverflowVisible && st.Overflow != css.OverflowClip
+}
+
+// gapsOf finds the bands of the strip a fragment laid out under p runs
+// across without filling them: those its own edges do not take.
+func (p *pager) gapsOf(f *Fragment) [][2]float64 {
+	if !p.active() || f.H <= 0 {
+		return nil
+	}
+	var gaps [][2]float64
+	end := f.Y + f.H
+	for y := f.Y; end > p.bottom(y)+0.01; {
+		b := p.bottom(y)
+		lim, next := p.hardLimit(y), p.pageStart(b)
+		if lim < b-0.01 || next > b+0.01 {
+			gaps = append(gaps, [2]float64{maxf(lim, y), next})
+		}
+		if b <= y {
+			break
+		}
+		y = b
+	}
+	return gaps
 }
 
 // bottomEdge is the space a box's bottom padding and border take, which
@@ -416,7 +526,15 @@ type layoutOpts struct {
 // layoutBlockBox dispatches a block-level box. x is the containing block's
 // content left edge; y is the flow position before the box's top margin
 // (pending margins in P).
-func (d *Doc) layoutBlockBox(b *Box, x, y, cbW, cbH float64, cbHKnown bool, fl *floatCtx, pg *pager, P *margins, o layoutOpts) *Fragment {
+func (d *Doc) layoutBlockBox(b *Box, x, y, cbW, cbH float64, cbHKnown bool, fl *floatCtx, pg *pager, P *margins, o layoutOpts) (frag *Fragment) {
+	if pg.active() {
+		// Once the box's own edges are off the pager again.
+		defer func() {
+			if frag != nil {
+				frag.gaps = pg.gapsOf(frag)
+			}
+		}()
+	}
 	if pg.active() {
 		d.lastLeft = leftPageAt(pg, y)
 	}
@@ -427,10 +545,23 @@ func (d *Doc) layoutBlockBox(b *Box, x, y, cbW, cbH float64, cbHKnown bool, fl *
 		b.Style = sideStyle(orig, d.lastLeft)
 		defer func() { b.Style = orig }()
 	}
+	if pg != nil && b.Style.DecorationClone {
+		pg.clones = append(pg.clones, &cloneEntry{b: b, top: topEdgeOf(b, cbW), bottom: bottomEdge(b, cbW), end: math.Inf(1)})
+		defer func() { pg.clones = pg.clones[:len(pg.clones)-1] }()
+	}
 	if pg != nil {
 		if pb := bottomEdge(b, cbW); pb > 0 {
 			pg.reserve += pb
-			defer func() { pg.reserve -= pb }()
+			clone := b.Style.DecorationClone
+			if clone {
+				pg.cloneReserve += pb
+			}
+			defer func() {
+				pg.reserve -= pb
+				if clone {
+					pg.cloneReserve -= pb
+				}
+			}()
 		}
 		if te := topEdgeOf(b, cbW); te > 0 {
 			ent := &edgeEntry{top: te}
@@ -455,7 +586,6 @@ func (d *Doc) layoutBlockBox(b *Box, x, y, cbW, cbH float64, cbHKnown bool, fl *
 			}()
 		}
 	}
-	var frag *Fragment
 	switch {
 	case orthogonal(b):
 		frag = d.layoutOrthogonal(b, x, y, cbW, cbH, cbHKnown, P, o)
@@ -649,7 +779,7 @@ func (d *Doc) usedWidth(b *Box, e *edges, cbW float64, o layoutOpts) float64 {
 func isBFCRoot(b *Box, o layoutOpts) bool {
 	st := b.Style
 	return b.Kind != BlockBox || st.Overflow != css.OverflowVisible && st.Overflow != css.OverflowClip || st.Contain&(css.ContainLayout|css.ContainPaint) != 0 || st.Float != css.FloatNone ||
-		st.Display == css.DisplayInlineBlock || o.shrink || st.Position == css.PositionRunning || st.ColumnSpan
+		st.Display == css.DisplayInlineBlock || st.FlowRoot || st.ColumnCount == 1 || o.shrink || st.Position == css.PositionRunning || st.ColumnSpan
 }
 
 // needsAtomic reports boxes that must not be split across pages. Flex
@@ -732,6 +862,10 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 		bl.by = y + P.value()
 		P.reset()
 		bl.resolved = true
+		if bl.fh >= 0 && st.DecorationClone && st.BoxSizing != css.BorderBox && !monolithic(st) {
+			contentY := bl.by + e.border[css.Top] + e.padding[css.Top]
+			pg.endClone(b, pg.span(contentY, bl.fh))
+		}
 	}
 	bl.cfl = fl
 	if bl.bfc || fl == nil {
@@ -778,7 +912,15 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 	// (the reference keeps the top edge, padding and border with the
 	// content, and a box without one leaves nothing of itself behind).
 	if pg != nil && !o.noTopMargin && shows && len(frag.Children) > 0 {
-		if first := d.firstContent(frag); first >= 0 && pg.pageOf(first) == pg.pageOf(by)+1 {
+		first := d.firstContent(frag)
+		if pg.cols != nil {
+			// In columns a block with a height of its own keeps the box
+			// in the column it starts in, empty or not.
+			if fb := firstBlockY(frag); fb >= 0 && pg.pageOf(fb) == pg.pageOf(by) {
+				first = -1
+			}
+		}
+		if first >= 0 && pg.pageOf(first) == pg.pageOf(by)+1 {
 			ny := pg.nextTop(by)
 			if math.Abs(first-d.forcedTo) < 0.01 {
 				// Moved by a forced break: the ancestors' top edges repeat
@@ -817,7 +959,9 @@ func (d *Doc) layoutBlockContainer(b *Box, x, y, cbW, cbH float64, cbHKnown bool
 		}
 		frag.Children = append(frag.Children, cfl.frags...)
 	}
+	auto := h
 	h = clampHeight(st, &e, h, cbH, cbHKnown)
+	h = pg.spanHeight(st, contentY, h, fh >= 0 || h != auto)
 	frag.Y = by
 	frag.H = h + e.bpVertical()
 	if bl.collapsibleBottom {
@@ -1078,6 +1222,31 @@ func firstContentY(f *Fragment) float64 {
 		// or not.
 		sized := fr.Box != nil && fr.Box.Style != nil && fr.Box.Style.Contain&css.ContainSize != 0 && fr.H > 0
 		if fr.IsLine || fr.Text != nil || fr.Image != nil || sized {
+			if best < 0 || fr.Y < best {
+				best = fr.Y
+			}
+			return
+		}
+		for _, c := range fr.Children {
+			walk(c)
+		}
+	}
+	for _, c := range f.Children {
+		walk(c)
+	}
+	return best
+}
+
+// firstBlockY is the top of the first childless block with a height
+// under f, or -1.
+func firstBlockY(f *Fragment) float64 {
+	best := -1.0
+	var walk func(fr *Fragment)
+	walk = func(fr *Fragment) {
+		if fr.IsLine || fr.Text != nil || fr.OutOfFlow {
+			return
+		}
+		if len(fr.Children) == 0 && fr.H > 0 && fr.Box != nil && fr.Box.Kind == BlockBox {
 			if best < 0 || fr.Y < best {
 				best = fr.Y
 			}
@@ -2212,17 +2381,37 @@ func (cs *colSeq) remap(f *Fragment) {
 			// on their own) and is cut at the column's foot, so it neither
 			// paints over the next column nor counts towards the page
 			// count; its box goes on in the columns it reaches.
-			f.H = maxf(cs.tops[i+1]-sy, 0)
+			// The pieces leave out the gaps at the breaks: the box ends
+			// above the first and goes on below the second.
+			end := func(j int) float64 {
+				for _, g := range f.gaps {
+					if g[0] >= cs.tops[j]-0.01 && g[0] <= cs.tops[j+1]+0.01 {
+						return minf(g[0], cs.tops[j+1])
+					}
+				}
+				return cs.tops[j+1]
+			}
+			start := func(j int) float64 {
+				t := cs.tops[j]
+				for _, g := range f.gaps {
+					if g[1] > t && g[1] < cs.tops[j+1] {
+						t = g[1]
+					}
+				}
+				return t
+			}
+			f.H = maxf(end(i)-sy, 0)
 			if f.Text == nil && !f.IsLine && f.Image == nil && f.Box != nil && (f.Box.Kind == BlockBox || f.Box.Kind == FlexBox || f.Box.Kind == GridBox) {
 				f.CutBottom = true
 				last := cs.colOf(sy + sh - 0.01)
 				for j := i + 1; j <= last; j++ {
-					h := minf(sy+sh, cs.tops[j+1]) - cs.tops[j]
+					top := start(j)
+					h := minf(sy+sh, end(j)) - top
 					if h <= 0 {
 						continue
 					}
 					pieces = append(pieces, piece{&Fragment{Box: f.Box, X: f.X - (cs.colX(i) - cs.x0) + (cs.colX(j) - cs.x0),
-						Y: cs.pageTopAt(j/cs.n, &c), W: f.W, H: h, CutTop: true, CutBottom: j < last, OutOfFlow: f.OutOfFlow}, j})
+						Y: cs.pageTopAt(j/cs.n, &c) + top - cs.tops[j], W: f.W, H: h, CutTop: true, CutBottom: j < last, OutOfFlow: f.OutOfFlow}, j})
 				}
 			}
 		}

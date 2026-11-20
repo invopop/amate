@@ -100,7 +100,9 @@ func (d *Doc) layoutFlex(b *Box, x, y, cbW, cbH float64, cbHKnown bool, _ *float
 	if st.Contain&css.ContainSize != 0 && fh < 0 {
 		h = 0
 	}
+	auto := h
 	h = clampHeight(st, &e, h, cbH, cbHKnown)
+	h = pg.spanHeight(st, fc.contentY, h, fh >= 0 || h != auto)
 	frag := &Fragment{Box: b, X: bx, Y: by, W: cw + e.bpHorizontal(), H: h + e.bpVertical(), Children: children}
 	// Same rule as block containers: if every item's content starts on a
 	// later page than the container's top edge, start the container there.
@@ -679,8 +681,11 @@ func (fc *flexContainer) placeRowItem(it *flexItem, mainPos, crossPos, lc float6
 		// container.
 		itemY := crossPos + it.e.margin[css.Top]
 		f = fc.d.layoutItemPaged(it, mainStart-it.e.margin[css.Left], itemY, fc.cw, fc.crossSize, fc.crossKnown, it.main, true, false, pg)
-		if stretch && f.H < crossContent+it.crossBP {
-			f.H = crossContent + it.crossBP
+		if stretch {
+			// Stretched to the line, which runs across the breaks too.
+			top := it.e.border[css.Top] + it.e.padding[css.Top]
+			h := pg.span(f.Y+top, crossContent) - f.Y + it.crossBP - top
+			f.H = maxf(f.H, h)
 		}
 		shiftFragment(f, mainStart-f.X, 0)
 		return f, true

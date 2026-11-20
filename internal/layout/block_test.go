@@ -371,3 +371,83 @@ div{border-top:4pt solid;padding-top:10pt;box-decoration-break:`+tc.deco+`}</sty
 		}
 	}
 }
+
+// TestPagerSpan checks how far content of a fixed height reaches on the
+// strip: past the cloned edges reserved at each break, over a sliced
+// box's reserve, and past a cloned box's edges only until that box ends.
+func TestPagerSpan(t *testing.T) {
+	ended := &pager{ch: 100, reserve: 15, cloneReserve: 15, cloneEdge: 15,
+		clones: []*cloneEntry{{top: 15, bottom: 15, end: 85}}}
+	for name, tc := range map[string]struct {
+		pg      *pager
+		y, h    float64
+		want    float64
+		wantGap [][2]float64 // gaps of a fragment from y to want
+	}{
+		"fits":        {&pager{ch: 100}, 10, 50, 60, nil},
+		"clone":       {&pager{ch: 100, reserve: 15, cloneReserve: 15, cloneEdge: 15}, 15, 140, 185, [][2]float64{{85, 115}}},
+		"slice":       {&pager{ch: 100, reserve: 15}, 15, 140, 155, nil},
+		"clone ended": {ended, 15, 185, 200, nil},
+		"two breaks":  {&pager{ch: 100, reserve: 10, cloneReserve: 10, cloneEdge: 10}, 10, 240, 290, [][2]float64{{90, 110}, {190, 210}}},
+	} {
+		if got := tc.pg.span(tc.y, tc.h); !near(got, tc.want) {
+			t.Errorf("%s: span ends at %.2f, want %.2f", name, got, tc.want)
+		}
+		gaps := tc.pg.gapsOf(&Fragment{Y: tc.y, H: tc.want - tc.y})
+		if fmt.Sprint(gaps) != fmt.Sprint(tc.wantGap) {
+			t.Errorf("%s: gaps %v, want %v", name, gaps, tc.wantGap)
+		}
+	}
+}
+
+// piecesOf lists the fragments of the element with the given id, one
+// per column it runs through.
+func piecesOf(r *Result, id string) []*Fragment {
+	var out []*Fragment
+	findFrag(r, func(f *Fragment) bool {
+		if f.Box != nil && f.Box.Node != nil && attr(f.Box.Node, "id") == id {
+			out = append(out, f)
+		}
+		return false
+	})
+	return out
+}
+
+// TestFixedHeightAcrossColumns checks a block of a fixed height inside a
+// box cloning its decorations across two columns: the block stops above
+// the cloned bottom edge in the first column and goes on below the
+// cloned top edge in the second, and the box's own height spans the
+// columns the same way.
+func TestFixedHeightAcrossColumns(t *testing.T) {
+	r := layoutHTML(t, `<style>body{margin:0}
+#m{columns:2;column-gap:0;column-fill:auto;width:100pt;height:100pt}
+.c{border-block:10pt solid;padding:5pt 0;box-decoration-break:clone}</style>
+<div id="m"><div class="c" id="c"><div id="k" style="height:140pt"></div></div><div class="c" id="h" style="height:20pt"></div></div>`)
+	type rect struct{ x, y, h float64 }
+	for id, want := range map[string][]rect{
+		// 70pt of content per column between the cloned edges.
+		"k": {{0, 15, 70}, {50, 15, 70}},
+		"c": {{0, 0, 100}, {50, 0, 100}},
+	} {
+		ps := piecesOf(r, id)
+		var got []rect
+		for _, p := range ps {
+			got = append(got, rect{p.X, p.Y, p.H})
+		}
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("#%s pieces %v, want %v", id, got, want)
+		}
+	}
+}
+
+// TestFlowRootKeepsMargins checks that display: flow-root and a
+// one-column box start a formatting context: their first child's top
+// margin stays inside them, also at the top of the page.
+func TestFlowRootKeepsMargins(t *testing.T) {
+	for _, st := range []string{"display:flow-root", "columns:1"} {
+		r := layoutHTML(t, `<style>body{margin:0} p{margin:10pt 0}</style><div style="`+st+`"><p id="p">x</p></div>`)
+		if p := byID(t, r, "p"); !near(p.Y, 10) {
+			t.Errorf("%s: paragraph at %.2f, want 10 (its margin inside the box)", st, p.Y)
+		}
+	}
+}

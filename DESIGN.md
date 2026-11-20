@@ -618,6 +618,22 @@ These came from the reftests under `testdata/examples/wpt`.
   it in every column it reaches (`colSeq.remap`), whose cut edges are not
   drawn (`Fragment.CutTop`, `CutBottom`) unless `box-decoration-break:
   clone` asks for them on every piece.
+- **Heights across breaks.** A box whose height is its own (a height,
+  a min-height raising it, a flex or grid container's) runs across a
+  break as its content would: what does not fit above the column's or
+  page's limit goes on below the next one's start, so the box takes
+  more of the strip than its height (`pager.span`). Only cloned bottom
+  edges are kept clear here, not the sliced ones lines keep clear of
+  (`hardLimit`). A cloning box with a height of its own stops repeating
+  its edges once that height runs out, and what overflows it goes on
+  without them (`pager.clones`). A cloning border-box height is the sum
+  of the pieces, edges included, so it is not spanned. A box crossing
+  bands it does not fill (the edges of the boxes around it, the space
+  kept at a column's top) records them as gaps (`Fragment.gaps`), and
+  its column pieces end above a gap and start below it.
+- **Formatting contexts.** `display: flow-root` and a one-column box
+  keep their first child's top margin inside them, like other
+  formatting context roots.
 - **Flow-relative properties** (`css/logical.go`): `inline-size`,
   `block-size` and their min and max, the block and inline margins,
   paddings, borders and insets (start, end, and the two-value

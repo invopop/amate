@@ -222,6 +222,12 @@ func (c *ctx) applyDisplay(st *Style, name string, v []Token, t Token, word stri
 	switch name {
 	case "display":
 		st.Display = parseDisplay(v)
+		st.FlowRoot = false
+		for _, tk := range v {
+			if tk.Type == TokIdent && strings.EqualFold(tk.Text, "flow-root") {
+				st.FlowRoot = true
+			}
+		}
 	case "position":
 		if word == "footnote" {
 			// The older footnote syntax.
@@ -2125,7 +2131,7 @@ func copyProp(dst, src *Style, name string) {
 	case "font-variant-numeric", "font-variant-ligatures", "font-feature-settings", "font-kerning":
 		dst.FontFeatures = src.FontFeatures
 	case "display":
-		dst.Display = src.Display
+		dst.Display, dst.FlowRoot = src.Display, src.FlowRoot
 	case "color":
 		dst.Color = src.Color
 	case "background", "background-color":

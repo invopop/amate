@@ -50,6 +50,11 @@ type Fragment struct {
 	Page   int
 	// selfCollapsing marks empty blocks whose margins passed through.
 	selfCollapsing bool
+	// gaps are the bands of the strip, at the breaks the box runs across,
+	// that are not part of it: the reserved edges of the boxes around it
+	// and the space kept at the top of the next column or page. A column
+	// cuts the box's piece off at a gap and starts the next piece below.
+	gaps [][2]float64
 	// FullH is the painted height of a replaced box taller than its
 	// page: the fragment is clipped to the page (H) and the rest of the
 	// image is dropped, the flow resuming on the next page (measured).

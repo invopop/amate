@@ -72,10 +72,13 @@ func (d *Doc) layoutGrid(b *Box, x, y, cbW, cbH float64, cbHKnown bool, pg *page
 	if st.Contain&css.ContainSize != 0 {
 		h = 0
 	}
+	own := false
 	if fh := contentHeight(st, &e, cbH, cbHKnown); fh > h {
-		h = fh
+		h, own = fh, true
 	}
+	auto := h
 	h = clampHeight(st, &e, h, cbH, cbHKnown)
+	h = pg.spanHeight(st, contentY, h, own || h != auto)
 	frag.H = h + e.bpVertical()
 	P.add(e.margin[css.Bottom])
 	return frag
