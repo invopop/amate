@@ -639,9 +639,10 @@ func (d *Doc) layoutBlockBox(b *Box, x, y, cbW, cbH float64, cbHKnown bool, fl *
 }
 
 // layoutAbs lays out the absolutely positioned boxes whose containing
-// block is cb, against its padding box (the first page area for the
-// root), and paints them with it. Fixed boxes are placed per page. In
-// columns (cols), their content breaks across them as flow content does.
+// block is cb, against its padding box, and paints them with it. Those
+// of the root, fixed ones included, are placed once, against the page
+// area of the page their static position falls on. In columns (cols),
+// their content breaks across them as flow content does.
 func (d *Doc) layoutAbs(cb *Box, cbFrag *Fragment, cols *pager) {
 	e := resolveEdges(cb.Style, cbFrag.W)
 	x, y := cbFrag.X+e.border[css.Left], cbFrag.Y+e.border[css.Top]
@@ -653,9 +654,6 @@ func (d *Doc) layoutAbs(cb *Box, cbFrag *Fragment, cols *pager) {
 	}
 	var at map[*Box][]placed
 	for _, ab := range cb.Abs {
-		if ab.Fixed {
-			continue
-		}
 		var static *[2]float64
 		st := ab.Style
 		if st.Top.IsAuto() && st.Bottom.IsAuto() || st.Left.IsAuto() && st.Right.IsAuto() {
@@ -668,12 +666,30 @@ func (d *Doc) layoutAbs(cb *Box, cbFrag *Fragment, cols *pager) {
 		}
 		if cb == d.root && d.seq != nil {
 			// The initial containing block is the page area of the page
-			// the box would have appeared on (measured: a cover page with
-			// margin 0 places `left: 2cm; bottom: 1.5cm` boxes against the
-			// whole page while the other pages keep their margins).
-			if n, ok := d.pageOfAnchor(ab, tops); ok {
+			// the box would have appeared on, where its static position
+			// falls (measured: a box after a three-page block is on the
+			// third page; a cover page with margin 0 places `left: 2cm;
+			// bottom: 1.5cm` boxes against the whole page while the other
+			// pages keep their margins). A fixed box is not repeated.
+			if at == nil {
+				at = placements(cbFrag)
+			}
+			n, ok := d.pageOfAnchor(ab, tops)
+			if _, sy, sok := staticPosition(ab, at); sok {
+				n, ok = d.seq.pageOf(sy), true
+			}
+			if ok {
 				st := d.seq.styles[n]
 				x, y, w, h = 0, d.seq.tops[n], st.AreaWidth(), st.AreaHeight()
+				f := d.placeAbs(ab, x, y, w, h, static, cols)
+				if !ab.Style.ZIndexSet || ab.Style.ZIndex >= 0 {
+					// It is drawn on that page only, whole down to the
+					// page's edge, and does not continue on the next
+					// (measured).
+					f.Pinned, f.Page = true, n
+				}
+				cbFrag.Children = append(cbFrag.Children, f)
+				continue
 			}
 		}
 		cbFrag.Children = append(cbFrag.Children, d.placeAbs(ab, x, y, w, h, static, cols))

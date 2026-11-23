@@ -297,11 +297,9 @@ func streamable(root *Box) bool {
 			ok = false
 			return
 		}
-		for _, ab := range b.Abs {
-			if !ab.Fixed {
-				ok = false
-				return
-			}
+		if len(b.Abs) > 0 {
+			ok = false
+			return
 		}
 		inner := contained || b.Kind == TableCellBox || b.Kind == FlexBox || b.Kind == GridBox || b.Kind == AtomicInlineBox
 		for _, c := range b.Children {

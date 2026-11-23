@@ -338,6 +338,32 @@ func TestAbsoluteBoxPageArea(t *testing.T) {
 	}
 }
 
+// TestPositionedBoxPage checks that boxes positioned against the
+// initial containing block, fixed ones included, go once on the page
+// their static position falls on, pinned there, not on their parent's
+// first page and not on every page (measured).
+func TestPositionedBoxPage(t *testing.T) {
+	r := layoutHTML(t, `<style>@page { size: 225pt 150pt; margin: 15pt } body { margin: 0 }</style>
+<div id="r" style="position: fixed; top: 0; width: 15pt; height: 15pt"></div>
+<div style="height: 300pt"></div>
+<div id="a" style="position: absolute; bottom: 0; width: 15pt; height: 15pt"></div>
+<div id="f" style="position: fixed; bottom: 0; width: 15pt; height: 15pt"></div>`)
+	if len(r.Pages) != 3 {
+		t.Fatalf("%d pages, want 3", len(r.Pages))
+	}
+	for id, page := range map[string]int{"r": 0, "a": 2, "f": 2} {
+		f := byID(t, r, id)
+		if !f.Pinned || f.Page != page {
+			t.Errorf("#%s pinned %v to page %d, want pinned to page %d", id, f.Pinned, f.Page+1, page+1)
+		}
+	}
+	for _, p := range r.Pages {
+		if len(p.MarginBox) > 0 {
+			t.Errorf("page %d repeats %d fixed boxes, want none", p.Index+1, len(p.MarginBox))
+		}
+	}
+}
+
 // TestPageContextCounters checks the page counter's increment from @page
 // and the counters the page context keeps apart from the document's: a
 // counter incremented in @page counts pages from 0 whatever the document

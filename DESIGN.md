@@ -92,9 +92,9 @@ page.
 
 `streamable` turns streaming off for the whole document when anything
 could change a page the flow has left: top and bottom page floats,
-footnotes, columns, cross-references to page numbers, absolutely or
-relatively positioned boxes, and side floats outside table cells, flex
-and grid items and inline blocks. Such documents lay out as before.
+footnotes, columns, cross-references to page numbers, absolutely,
+fixed or relatively positioned boxes, and side floats outside table
+cells, flex and grid items and inline blocks. Such documents lay out as before.
 
 The PDF writer streams too (`pdf.Document.StreamTo`): every object is
 written to the output the moment it is final. The painter ends each
@@ -525,9 +525,13 @@ reference PDF:
   (the next one when it does not fit) and the page keeps that space;
   `float: top` starts the page it is on or the next one.
 - **Absolute and fixed positioning**: the containing block is the nearest
-  positioned ancestor, else the first page area; `left`/`right` pin the
-  width when both are set, otherwise shrink-to-fit; fixed boxes repeat on
-  every page. Stray table cells of a positioned row get an anonymous
+  positioned ancestor, else a page area; `left`/`right` pin the
+  width when both are set, otherwise shrink-to-fit. A box positioned
+  against the initial containing block, fixed ones included, is placed
+  once, against the page area of the page its static position falls on,
+  and drawn on that page only, down to the page's edge, never continued
+  on the next (measured: a box after a three-page block is on the third
+  page; a fixed box does not repeat). Stray table cells of a positioned row get an anonymous
   full-width table.
 - **Background images** on boxes and on `@page` (`background-image`,
   `-repeat`, `-position`, `-size`, the shorthand; an SVG without
