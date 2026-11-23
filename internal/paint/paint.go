@@ -167,8 +167,15 @@ func (pt *Painter) Body(pg *layout.Page, pinned []*layout.Fragment) *pdf.Page {
 		pt.offX, pt.offY = 0, 0
 		pt.visTop, pt.visBot = -1e9, 1e9
 		pt.clipToVisible = false
-		aw := pg.W - ml - pg.Margins[css.Right]
-		pt.background(&layout.Fragment{X: ml, Y: mt, W: aw, H: ch, Box: &layout.Box{Style: cb.Style, BgImage: cb.BgImage}})
+		// It covers the page box inside its border, padding included
+		// (measured).
+		in := pg.Margins
+		if ps := pg.PageStyle; ps != nil {
+			for i := range in {
+				in[i] = ps.Margin[i] + ps.BorderWidth[i]
+			}
+		}
+		pt.background(&layout.Fragment{X: in[css.Left], Y: in[css.Top], W: pg.W - in[css.Left] - in[css.Right], H: pg.H - in[css.Top] - in[css.Bottom], Box: &layout.Box{Style: cb.Style, BgImage: cb.BgImage}})
 	}
 	if ps := pg.PageStyle; ps != nil {
 		// The page box's border sits inside its margins.

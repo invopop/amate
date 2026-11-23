@@ -469,6 +469,9 @@ func (d *Doc) layoutInline(b *Box, x, y, width, cbH float64, cbHKnown bool, fl *
 			if lb.lineWidth()+it.w > lb.room()+0.01 && len(lb.ln.pieces) > 0 && hasContent(lb.ln) {
 				lb.flushLine(false)
 			}
+			if !hasContent(lb.ln) {
+				lb.clearFloatsFor(it.w)
+			}
 			lb.addPiece(piece{it: it, w: it.w})
 		case itemText:
 			lb.text(it)
@@ -664,6 +667,22 @@ func (lb *lineBuilder) placeFloat(it *item) {
 	ln.left, ln.width = l, r-l
 }
 
+// clearFloatsFor moves an empty line down past float edges until w fits
+// beside the floats or none narrows it (CSS 2.1 §9.5: a line box with no
+// room next to a float is shifted down).
+func (lb *lineBuilder) clearFloatsFor(w float64) {
+	for lb.ln.width < lb.lineWidth()+w-0.01 && lb.ln.width < lb.width-0.01 {
+		y, ok := lb.fl.nextEdge(lb.curY, maxf(lb.strutA+lb.strutD, 1), lb.x, lb.width)
+		if !ok {
+			return
+		}
+		pieces, below := lb.ln.pieces, lb.ln.below
+		lb.curY = y
+		lb.newLine()
+		lb.ln.pieces, lb.ln.below = pieces, below
+	}
+}
+
 // lineBreak ends the line at a <br>: with content after it even when
 // the line is empty; a trailing one adds nothing.
 func (lb *lineBuilder) lineBreak(idx int) {
@@ -760,6 +779,9 @@ func (lb *lineBuilder) text(it *item) {
 			// A segment ending at a hyphenation point must leave room
 			// for the hyphen it may end the line with.
 			need += d.hyphen(it.style).w
+		}
+		if measEnd > pos && !hasContent(lb.ln) {
+			lb.clearFloatsFor(segW)
 		}
 		if lb.lineWidth()+need > lb.room()+0.01 && hasContent(lb.ln) && (absPos == 0 || lb.p.breakAt(absPos)) {
 			// Only at a break opportunity: an inline boundary with no

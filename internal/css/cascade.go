@@ -82,6 +82,7 @@ type Resolver struct {
 	order     int
 	vp        [2]float64 // viewport (width, height): the first page area
 	vpSet     bool
+	vpFinal   bool // vp was computed with the root element's own style
 	quirks    map[string]bool
 }
 
@@ -266,18 +267,27 @@ func (r *Resolver) Pseudo(n *html.Node, pseudo string) *Style {
 }
 
 func (r *Resolver) rootFontSize() float64 {
-	if r.root == nil {
-		return 12
-	}
-	for c := r.root; c != nil; c = c.NextSibling {
-		if c.Type == html.ElementNode {
-			if st, ok := r.cache[c]; ok {
-				return st.FontSize
-			}
-			return 12
+	if el := r.rootElement(); el != nil {
+		if st, ok := r.cache[el]; ok {
+			return st.FontSize
 		}
 	}
 	return 12
+}
+
+// rootElement is the document's root element: the resolver's root when
+// that is an element, else the first element child of the document.
+func (r *Resolver) rootElement() *html.Node {
+	n := r.root
+	if n != nil && n.Type == html.DocumentNode {
+		n = n.FirstChild
+	}
+	for ; n != nil; n = n.NextSibling {
+		if n.Type == html.ElementNode {
+			return n
+		}
+	}
+	return nil
 }
 
 // compute runs the cascade for one element.
@@ -496,11 +506,8 @@ func (r *Resolver) PageFor(sel PageSelector) *PageStyle {
 		return ps
 	}
 	var rootStyle *Style
-	for c := r.root; c != nil; c = c.NextSibling {
-		if c.Type == html.ElementNode {
-			rootStyle = r.Style(c)
-			break
-		}
+	if el := r.rootElement(); el != nil {
+		rootStyle = r.Style(el)
 	}
 	if rootStyle == nil {
 		rootStyle = initial()
@@ -511,18 +518,33 @@ func (r *Resolver) PageFor(sel PageSelector) *PageStyle {
 }
 
 // viewport is the size the viewport units refer to: the page area of
-// the first page (CSS Paged Media 3 §3.3), from the @page rules with
-// the initial root style, since the root's own style may use them.
+// the first page (CSS Paged Media 3 §3.3). Until the root element's style
+// is known (its own viewport units use this) the @page rules are read
+// with the initial root style; once it is, they are read again with it,
+// so page margins in em, rem or var() see the root's values.
 func (r *Resolver) viewport() [2]float64 {
-	if !r.vpSet {
-		// Letter less 54pt margins while the first page is computed, in
-		// case its own rules use viewport units.
-		r.vpSet, r.vp = true, [2]float64{504, 684}
-		ps := r.pageStyle(PageSelector{First: true, Right: true}, initial())
-		r.vp = [2]float64{
-			max(ps.Width-ps.Margin[Left]-ps.Margin[Right], 0),
-			max(ps.Height-ps.Margin[Top]-ps.Margin[Bottom], 0),
-		}
+	if r.vpFinal {
+		return r.vp
+	}
+	var rootStyle *Style
+	if el := r.rootElement(); el != nil {
+		rootStyle = r.cache[el]
+	}
+	if rootStyle == nil && r.vpSet {
+		return r.vp
+	}
+	if rootStyle == nil {
+		rootStyle = initial()
+	} else {
+		r.vpFinal = true
+	}
+	// Letter less 54pt margins while the first page is computed, in
+	// case its own rules use viewport units.
+	r.vpSet, r.vp = true, [2]float64{504, 684}
+	ps := r.pageStyle(PageSelector{First: true, Right: true}, rootStyle)
+	r.vp = [2]float64{
+		max(ps.AreaWidth(), 0),
+		max(ps.AreaHeight(), 0),
 	}
 	return r.vp
 }
@@ -593,9 +615,13 @@ func (r *Resolver) pageStyle(sel PageSelector, rootStyle *Style) *PageStyle {
 	c := &ctx{parent: rootStyle, fontSize: st.FontSize, rootFontSize: rootStyle.FontSize, parentFont: rootStyle.FontSize, cur: st, metrics: r.Metrics, vp: r.viewport()}
 	// Page margins default to 1in-ish in browsers; the reference renderer uses 54pt. The
 	// templates always set them.
-	ps.Margin = [4]float64{54, 54, 54, 54}
+	margin := [4]Value{Pt(54), Pt(54), Pt(54), Pt(54)}
+	padding := [4]Value{Pt(0), Pt(0), Pt(0), Pt(0)}
 	ps.Bleed = -1
 	for _, d := range decls {
+		sub := *d.d
+		sub.Value = substitute(sub.Value, st.Custom, 0)
+		d.d = &sub
 		switch stripVendor(d.d.Name) {
 		case "marks":
 			ps.MarksCrop, ps.MarksCross = false, false
@@ -638,21 +664,30 @@ func (r *Resolver) pageStyle(sel PageSelector, rootStyle *Style) *PageStyle {
 				}
 			}
 			if len(vals) > 0 && len(vals) <= 4 {
-				s := sides(vals)
-				for i := range ps.Margin {
-					ps.Margin[i] = s[i].Resolve(ps.Width, 0)
-				}
+				margin = sides(vals)
 			}
 		case "margin-top", "margin-right", "margin-bottom", "margin-left":
 			if len(d.d.Value) > 0 {
 				if val, ok := c.length(d.d.Value[0], true, "auto"); ok {
-					ps.Margin[sideIndex(d.d.Name[7:])] = val.Resolve(ps.Width, 0)
+					margin[sideIndex(d.d.Name[7:])] = val
 				}
 			}
-		case "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
-			"border", "border-top", "border-right", "border-bottom", "border-left":
-			pageEdgeDecl(ps, d.d, c)
+		case "padding", "padding-top", "padding-right", "padding-bottom", "padding-left":
+			pagePadding(&padding, d.d, c)
+		case "border", "border-top", "border-right", "border-bottom", "border-left":
+			pageBorderDecl(ps, d.d, c)
 		}
+	}
+	// Percentages resolve against the page box once its size is known:
+	// its height for the top and bottom, its width for the sides
+	// (measured).
+	for i := range margin {
+		base := ps.Width
+		if i == Top || i == Bottom {
+			base = ps.Height
+		}
+		ps.Margin[i] = margin[i].Resolve(base, 0)
+		ps.Padding[i] = padding[i].Resolve(base, 0)
 	}
 	ps.Counters = st.CounterIncrement
 	for name, ds := range boxes {
@@ -677,17 +712,21 @@ func (r *Resolver) pageStyle(sel PageSelector, rootStyle *Style) *PageStyle {
 	return ps
 }
 
+// parsePageSize reads `size`: lengths, a named size and an orientation.
+// `auto` or an orientation alone is US Letter, the default page, in that
+// orientation (measured: `size: landscape` replaces an earlier size).
 func parsePageSize(v []Token, c *ctx) (float64, float64) {
 	w, h := 0.0, 0.0
-	landscape := false
+	orient, keyword := "", false
 	var lens []float64
 	for _, t := range v {
 		if t.Type == TokIdent {
 			name := strings.ToLower(t.Text)
 			switch name {
-			case "landscape":
-				landscape = true
-			case "portrait", "auto":
+			case "landscape", "portrait":
+				orient, keyword = name, true
+			case "auto":
+				keyword = true
 			default:
 				if sz, ok := pageSizes[name]; ok {
 					w, h = sz[0], sz[1]
@@ -704,7 +743,10 @@ func parsePageSize(v []Token, c *ctx) (float64, float64) {
 	} else if len(lens) >= 2 {
 		w, h = lens[0], lens[1]
 	}
-	if landscape && h > w {
+	if w == 0 && h == 0 && keyword {
+		w, h = 612, 792
+	}
+	if orient == "landscape" && h > w || orient == "portrait" && w > h {
 		w, h = h, w
 	}
 	return w, h
@@ -746,36 +788,37 @@ func pageBorder(v []Token, c *ctx) (float64, Color) {
 	return w, col
 }
 
-// pageEdgeDecl applies a padding or border declaration to the page box.
-func pageEdgeDecl(ps *PageStyle, d *Declaration, c *ctx) {
-	switch d.Name {
-	case "padding":
-		var vals []Value
-		for _, tk := range d.Value {
-			if val, ok := c.length(tk, true); ok {
-				vals = append(vals, val)
-			}
-		}
-		if len(vals) > 0 && len(vals) <= 4 {
-			s := sides(vals)
-			for i := range ps.Padding {
-				ps.Padding[i] = s[i].Resolve(ps.Width, 0)
-			}
-		}
-	case "padding-top", "padding-right", "padding-bottom", "padding-left":
+// pagePadding applies a padding declaration of the page box to its four
+// sides, unresolved.
+func pagePadding(padding *[4]Value, d *Declaration, c *ctx) {
+	if d.Name != "padding" {
 		if len(d.Value) > 0 {
 			if val, ok := c.length(d.Value[0], true); ok {
-				ps.Padding[sideIndex(d.Name[8:])] = val.Resolve(ps.Width, 0)
+				padding[sideIndex(d.Name[8:])] = val
 			}
 		}
-	case "border":
-		w, col := pageBorder(d.Value, c)
+		return
+	}
+	var vals []Value
+	for _, tk := range d.Value {
+		if val, ok := c.length(tk, true); ok {
+			vals = append(vals, val)
+		}
+	}
+	if len(vals) > 0 && len(vals) <= 4 {
+		*padding = sides(vals)
+	}
+}
+
+// pageBorderDecl applies a border declaration to the page box.
+func pageBorderDecl(ps *PageStyle, d *Declaration, c *ctx) {
+	w, col := pageBorder(d.Value, c)
+	if d.Name == "border" {
 		for i := range ps.BorderWidth {
 			ps.BorderWidth[i], ps.BorderColor[i] = w, col
 		}
-	default: // border-<side>
-		w, col := pageBorder(d.Value, c)
-		i := sideIndex(d.Name[7:])
-		ps.BorderWidth[i], ps.BorderColor[i] = w, col
+		return
 	}
+	i := sideIndex(d.Name[7:])
+	ps.BorderWidth[i], ps.BorderColor[i] = w, col
 }

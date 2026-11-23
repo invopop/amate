@@ -221,3 +221,87 @@ func TestUserAgentPageRules(t *testing.T) {
 		}
 	}
 }
+
+// pageOf computes the first page's context of a document.
+func pageOf(t *testing.T, src string) (*PageStyle, *Resolver, *html.Node) {
+	t.Helper()
+	doc, err := html.Parse(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sheets []*Stylesheet
+	var walk func(n *html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode && n.Data == "style" && n.FirstChild != nil {
+			sh, err := Parse([]byte(n.FirstChild.Data), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sheets = append(sheets, sh)
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	r := NewResolver(doc, sheets...)
+	return r.PageFor(PageSelector{First: true, Right: true}), r, doc
+}
+
+// TestRemUsesRootFontSize checks that rem lengths, in elements and in
+// @page rules, are relative to the root element's font size, and em
+// and var() in @page to the root's font size and custom properties.
+func TestRemUsesRootFontSize(t *testing.T) {
+	ps, r, doc := pageOf(t, `<html style="font-size:20pt; --m: 7pt"><style>@page { margin: 1rem 2em 3pt var(--m) } div { width: 10rem }</style><div>x</div>`)
+	if want := [4]float64{20, 40, 3, 7}; ps.Margin != want {
+		t.Errorf("page margins %v, want %v", ps.Margin, want)
+	}
+	var div *html.Node
+	var find func(n *html.Node)
+	find = func(n *html.Node) {
+		if n.Type == html.ElementNode && n.Data == "div" {
+			div = n
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			find(c)
+		}
+	}
+	find(doc)
+	if w := r.Style(div).Width.V; w != 200 {
+		t.Errorf("div width %g, want 200 (10rem at a 20pt root)", w)
+	}
+}
+
+// TestPageBoxPercentages checks that page margin and padding percentages
+// resolve against the page height for the top and bottom and its width
+// for the sides, whatever the order of size and margin.
+func TestPageBoxPercentages(t *testing.T) {
+	ps, _, _ := pageOf(t, `<style>@page { margin: 10% 20% 5% 15%; padding: 10%; size: 300pt 600pt }</style><p>x</p>`)
+	if want := [4]float64{60, 60, 30, 45}; ps.Margin != want {
+		t.Errorf("margins %v, want %v", ps.Margin, want)
+	}
+	if want := [4]float64{60, 30, 60, 30}; ps.Padding != want {
+		t.Errorf("padding %v, want %v", ps.Padding, want)
+	}
+}
+
+// TestPageSizeOrientation checks that an orientation keyword on its own
+// gives US Letter in that orientation, replacing an earlier size.
+func TestPageSizeOrientation(t *testing.T) {
+	for _, tc := range []struct {
+		size string
+		w, h float64
+	}{
+		{"landscape", 792, 612},
+		{"300pt 600pt; size: landscape", 792, 612},
+		{"300pt 600pt; size: portrait", 612, 792},
+		{"A4 landscape", 841.89, 595.28},
+		{"600pt 300pt portrait", 300, 600},
+		{"300pt 600pt; size: auto", 612, 792},
+	} {
+		ps, _, _ := pageOf(t, `<style>@page { size: `+tc.size+` }</style><p>x</p>`)
+		if !near(ps.Width, tc.w) || !near(ps.Height, tc.h) {
+			t.Errorf("size: %s gives %gx%g, want %gx%g", tc.size, ps.Width, ps.Height, tc.w, tc.h)
+		}
+	}
+}

@@ -391,6 +391,12 @@ reference PDF:
   border: 4pt solid; padding: 10pt` starts content at 68pt on a
   400×300pt page and fits twelve 13pt lines). The W3C print stylesheet
   depends on it (`PageStyle.Padding`, `BorderWidth`, `Inset`).
+  Percentages in the page's margin and padding resolve against the page
+  height for the top and bottom and its width for the sides, once the
+  rule's `size` is known wherever it comes; `em`, `rem` and `var()` in
+  @page rules take the root element's values. A `size` of `auto` or an
+  orientation alone is US Letter in that orientation, replacing an
+  earlier size (all measured).
 - **Margin boxes share their edge by their content** (CSS Paged Media 3
   §6.3.2, measured in eight configurations; `edgeShares`). A lone box
   takes the whole edge. Otherwise the boxes share it as the items of a
@@ -406,9 +412,10 @@ reference PDF:
   and a lone top or bottom box keeps its `width` at its end of the edge
   (`sizedMarginBox`). Every margin box fills its area, border and
   background included, with vertical-align placing its content inside.
-- **The root's background paints the page area** of every page, over the
-  page context's background and under the content, in place of the root
-  box's own; the body's does when the root has none (`canvasBox`).
+- **The root's background paints the page box inside its border**,
+  padding included, on every page, over the page context's background
+  and under the content, in place of the root box's own; the body's does
+  when the root has none (`canvasBox`).
 - **A border with a style and no width is `medium`**, 1.6875pt, whether
   `border`, `border-style` or a side's longhand sets it.
 - **3D borders shade the border colour**: the dark shade is the colour
@@ -683,8 +690,14 @@ These came from the reftests under `testdata/examples/wpt`.
   take the next pair and the deepest pair serves any deeper level;
   `no-open-quote` and `no-close-quote` move the depth without a mark; `q`
   has its marks in the default stylesheet.
-- **Viewport units** refer to the page area of the first page, computed
-  from the @page rules under the initial root style (`Resolver.viewport`).
+- **Viewport units** refer to the page area of the first page (inside
+  its margins, border and padding), computed from the @page rules under
+  the root element's style once it is known; the root's own viewport
+  units see the page computed under the initial style
+  (`Resolver.viewport`).
+- **A line with no room beside floats moves down** past their bottom
+  edges until its first word or atomic inline fits, or no float narrows
+  it (CSS 2.1 §9.5; `clearFloatsFor`).
 - **Vertical writing modes** (`layout/orthogonal.go`). A box whose
   writing mode is vertical inside a horizontal flow is laid out by the
   horizontal layout in rotated coordinates: its subtree's styles are

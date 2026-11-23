@@ -112,3 +112,19 @@ func closeColor(a, b pdf.Color) bool {
 	d := func(x, y float64) bool { return x-y < 1e-9 && y-x < 1e-9 }
 	return d(a.R, b.R) && d(a.G, b.G) && d(a.B, b.B) && d(a.A, b.A)
 }
+
+// TestCanvasCoversPagePadding checks that the root's background covers
+// the page box inside its border, the page padding included.
+func TestCanvasCoversPagePadding(t *testing.T) {
+	root := box(0.1, nil)
+	ps := &css.PageStyle{Margin: [4]float64{10, 10, 10, 10}, Padding: [4]float64{5, 5, 5, 5}, BorderWidth: [4]float64{2, 2, 2, 2}}
+	doc := pdf.New(pdf.Options{})
+	New(doc).Body(&layout.Page{W: 100, H: 100, Margins: ps.Insets(), PageStyle: ps, Content: []*layout.Fragment{root}}, nil)
+	var buf bytes.Buffer
+	if err := doc.Write(&buf); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.Fields(filledRects(buf.String()))[0], "1@12,12,76x76"; got != want {
+		t.Errorf("canvas filled %q, want %q", got, want)
+	}
+}

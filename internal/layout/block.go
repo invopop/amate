@@ -428,6 +428,24 @@ func (f *floatCtx) available(y, h, x, w float64) (float64, float64) {
 	return l, r
 }
 
+// nextEdge returns the nearest bottom edge below y of the floats that
+// intrude on [y, y+h) within [x, x+w].
+func (f *floatCtx) nextEdge(y, h, x, w float64) (float64, bool) {
+	if f == nil {
+		return 0, false
+	}
+	next, ok := 0.0, false
+	for _, rc := range f.rects {
+		if rc.y >= y+h || rc.y+rc.h <= y || rc.x >= x+w || rc.x+rc.w <= x {
+			continue
+		}
+		if b := rc.y + rc.h; !ok || b < next {
+			next, ok = b, true
+		}
+	}
+	return next, ok
+}
+
 func (f *floatCtx) clearY(y float64, c css.Clear) float64 {
 	if f == nil {
 		return y

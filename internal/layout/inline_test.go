@@ -280,3 +280,23 @@ func TestWidowsOrphans(t *testing.T) {
 		}
 	}
 }
+
+// TestLineBelowFloats checks that a line with no room beside the floats
+// moves down past their edges until its first word or inline-block fits
+// (CSS 2.1 §9.5), keeping an open inline's edge with it.
+func TestLineBelowFloats(t *testing.T) {
+	r := layoutHTML(t, `<style>body{margin:0;width:150pt;font-family:"Liberation Sans";font-size:10pt}
+.f{float:left;width:37.5pt;height:60pt}</style>`+
+		`<div><div class="f"></div><div class="f"></div><div class="f"></div><div class="f"></div><div class="f"></div> <span style="padding-left:2pt">second</span></div>`+
+		`<div style="clear:both"><div class="f" style="width:75pt"></div><div class="f" style="width:75pt"></div><div class="f" style="width:75pt"></div><span id="ib" style="display:inline-block;width:45pt;height:15pt"></span></div>`)
+	w := findFrag(r, func(f *Fragment) bool { return f.Text != nil && strings.TrimSpace(string(f.Text.Runes)) == "second" })
+	if w == nil {
+		t.Fatal("no text for second")
+	}
+	if !near(w.X, 39.5) || !near(w.Y, 60) {
+		t.Errorf("second at %.2f,%.2f, want beside the fifth float at 39.5,60 (its span's 2pt padding kept)", w.X, w.Y)
+	}
+	if ib := byID(t, r, "ib"); !near(ib.X, 75) || ib.Y < 179.9 {
+		t.Errorf("inline-block at %.2f,%.2f, want beside the third float at 75,180", ib.X, ib.Y)
+	}
+}
