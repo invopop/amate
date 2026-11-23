@@ -327,7 +327,7 @@ production renderer image and is mirrored in the code noted.
   inside` starts the text with it), the call is superscript at 83% with
   no line height, an element's own `counter-increment: footnote` does
   not count twice, and the area's `@footnotes` edges apply per page.
-- **Page margin boxes**: the boxes along the top or bottom edge are
+- **Page margin boxes**: the boxes along each edge are
   sized by their content (see below); left, center and right boxes align their text that way,
   side boxes centre and sit at their top, middle or bottom, corner boxes
   align towards the content; a box's margins move its edges, so
@@ -391,12 +391,26 @@ reference PDF:
   border: 4pt solid; padding: 10pt` starts content at 68pt on a
   400×300pt page and fits twelve 13pt lines). The W3C print stylesheet
   depends on it (`PageStyle.Padding`, `BorderWidth`, `Inset`).
-- **Top and bottom margin boxes are sized by their content** (CSS Paged
-  Media 3 §7.3): a centre box takes its max-content width in the middle
-  and the side boxes the halves left over; without a centre box the
-  side boxes share the edge in proportion to their max-content widths; a
-  lone box takes the whole edge (measured in five configurations;
-  `edgeWidths`).
+- **Margin boxes share their edge by their content** (CSS Paged Media 3
+  §6.3.2, measured in eight configurations; `edgeShares`). A lone box
+  takes the whole edge. Otherwise the boxes share it as the items of a
+  flex line do: each starts at its max-content size and grows or shrinks
+  in proportion to it, never below its min-content size. A centre (or
+  middle) box shares the edge with a box twice as large as the larger of
+  its two neighbours, and those take equal halves of what it leaves.
+  Along the top and bottom the sizes are outer widths, padding and
+  margins included, and a box's `width` fixes its share: the centre
+  box's, or else a side box's, the centre box then taking what twice the
+  larger side leaves. Along the left and right the sizes are content
+  heights alone. Margin boxes take no `height`, side boxes no `width`,
+  and a lone top or bottom box keeps its `width` at its end of the edge
+  (`sizedMarginBox`). Every margin box fills its area, border and
+  background included, with vertical-align placing its content inside.
+- **The root's background paints the page area** of every page, over the
+  page context's background and under the content, in place of the root
+  box's own; the body's does when the root has none (`canvasBox`).
+- **A border with a style and no width is `medium`**, 1.6875pt, whether
+  `border`, `border-style` or a side's longhand sets it.
 - **`@page` selector lists** (`@page chapter1, chapter2:left { … }`) give
   one rule per selector sharing the declarations; `:recto` and `:verso`
   read as `:right` and `:left`.
@@ -653,12 +667,6 @@ These came from the reftests under `testdata/examples/wpt`.
   take the next pair and the deepest pair serves any deeper level;
   `no-open-quote` and `no-close-quote` move the depth without a mark; `q`
   has its marks in the default stylesheet.
-- **Margin box sizes.** A margin box's own width and height count:
-  percentages refer to the page area along its edge and to the margin
-  across it, and a sized box sits against the page area, keeping its
-  place along the edge (`sizedMarginBox`). Every margin box fills its
-  area, border and background included, with vertical-align placing its
-  content inside; a side box alone on its edge takes the whole edge.
 - **Viewport units** refer to the page area of the first page, computed
   from the @page rules under the initial root style (`Resolver.viewport`).
 - **Vertical writing modes** (`layout/orthogonal.go`). A box whose

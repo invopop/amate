@@ -348,3 +348,14 @@ func TestOverflowAxes(t *testing.T) {
 		}
 	}
 }
+
+// TestBorderStyleWithoutWidth checks that a border given a style but no
+// width is as wide as `medium`, whichever property sets the style.
+func TestBorderStyleWithoutWidth(t *testing.T) {
+	for _, decl := range []string{"border: solid", "border-top: solid red", "border-style: solid", "border-top-style: solid", "border: medium solid"} {
+		st := styleOf(t, "p { "+decl+" }", "<p>x</p>")
+		if w := st.BorderWidth(Top); w != 1.6875 {
+			t.Errorf("%s: top border %.4f, want 1.6875", decl, w)
+		}
+	}
+}

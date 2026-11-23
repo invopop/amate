@@ -12,6 +12,7 @@ import (
 	"github.com/invopop/amate/internal/pdf"
 	"github.com/invopop/amate/internal/svg"
 	"github.com/invopop/amate/internal/text"
+	"golang.org/x/net/html"
 )
 
 // Painter renders pages.
@@ -45,6 +46,9 @@ type Painter struct {
 	pending  map[*layout.Box][]layer
 	// root is the fragment of the root element, the root stacking context.
 	root *layout.Fragment
+	// canvas is the box whose background paints the page area instead of
+	// its own (canvasBox).
+	canvas *layout.Box
 	// bounds is the clip in force in flow coordinates, nil when there is
 	// none (or a transform makes flow coordinates meaningless).
 	bounds *[4]float64
@@ -154,6 +158,17 @@ func (pt *Painter) Body(pg *layout.Page, pinned []*layout.Fragment) *pdf.Page {
 		pt.visTop, pt.visBot = -1e9, 1e9
 		pt.clipToVisible = false
 		pt.background(&layout.Fragment{X: -bleed, Y: -bleed, W: pg.W + 2*bleed, H: pg.H + 2*bleed, Box: &layout.Box{Style: pg.Style, BgImage: pg.BgImage}})
+	}
+	pt.canvas = nil
+	if len(pg.Content) > 0 {
+		pt.canvas = canvasBox(pg.Content[0])
+	}
+	if cb := pt.canvas; cb != nil {
+		pt.offX, pt.offY = 0, 0
+		pt.visTop, pt.visBot = -1e9, 1e9
+		pt.clipToVisible = false
+		aw := pg.W - ml - pg.Margins[css.Right]
+		pt.background(&layout.Fragment{X: ml, Y: mt, W: aw, H: ch, Box: &layout.Box{Style: cb.Style, BgImage: cb.BgImage}})
 	}
 	if ps := pg.PageStyle; ps != nil {
 		// The page box's border sits inside its margins.
@@ -439,9 +454,41 @@ func (pt *Painter) fragment(f *layout.Fragment) {
 	}
 }
 
+// canvasBox is the box whose background paints the page area of every
+// page, under the content and over the page context's background, in
+// place of its own (CSS Backgrounds 3 §2.11.2, measured): the root
+// element's, or the body's when the root has none. Nil when neither has
+// one.
+func canvasBox(root *layout.Fragment) *layout.Box {
+	if root == nil || root.Box == nil {
+		return nil
+	}
+	if hasBackground(root.Box) {
+		return root.Box
+	}
+	for _, c := range root.Box.Children {
+		if c.Node != nil && c.Node.Type == html.ElementNode && c.Node.Data == "body" {
+			if hasBackground(c) {
+				return c
+			}
+			break
+		}
+	}
+	return nil
+}
+
+// hasBackground reports whether a box paints a background.
+func hasBackground(b *layout.Box) bool {
+	st := b.Style
+	return st != nil && (st.Background.Visible() || st.BackgroundImage != "" || st.BackgroundGradient != nil)
+}
+
 // decoration paints the background (bg) or the borders of a box, as an
 // artifact of a tagged document.
 func (pt *Painter) decoration(f *layout.Fragment, bg bool) {
+	if bg && f.Box != nil && f.Box == pt.canvas {
+		return
+	}
 	pt.page.BeginArtifact("")
 	if bg {
 		pt.background(f)

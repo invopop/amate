@@ -612,7 +612,12 @@ var marginBoxOrder = []string{
 // counters, in page coordinates and painting order.
 func (d *Doc) layoutMarginBoxes(ps *css.PageStyle) []*Fragment {
 	var out []*Fragment
-	widths := map[string]map[string][2]float64{"top": d.edgeWidths(ps, "top"), "bottom": d.edgeWidths(ps, "bottom")}
+	shares := map[string][2]float64{}
+	for _, edge := range []string{"top", "right", "bottom", "left"} {
+		for name, s := range d.edgeShares(ps, edge) {
+			shares[name] = s
+		}
+	}
 	for _, name := range marginBoxOrder {
 		mst, ok := ps.MarginBoxes[name]
 		if !ok {
@@ -624,20 +629,21 @@ func (d *Doc) layoutMarginBoxes(ps *css.PageStyle) []*Fragment {
 			// with `margin: 0` draws no running header).
 			continue
 		}
-		if xw, ok := widths[edgeOf(name)][name]; ok {
-			x, w = xw[0], xw[1]
-		}
-		if edge := edgeOf(name); (edge == "left" || edge == "right") && loneSideBox(ps, edge) {
-			// A side box alone on its edge takes the whole edge, as a
-			// top or bottom one does.
-			y, h = ps.Margin[css.Top], ps.Height-ps.Margin[css.Top]-ps.Margin[css.Bottom]
+		if s, ok := shares[name]; ok {
+			if edge := edgeOf(name); edge == "top" || edge == "bottom" {
+				x, w = s[0], s[1]
+			} else {
+				y, h = s[0], s[1]
+			}
 		}
 		box := d.marginBoxContent(mst)
 		if box == nil {
 			continue
 		}
-		var forceW float64
-		x, y, w, h, forceW = sizedMarginBox(ps, name, mst, box, x, y, w, h)
+		forceW := -1.0
+		if edge := edgeOf(name); (edge == "top" || edge == "bottom") && edgeCount(ps, edge) == 1 {
+			x, w, forceW = sizedMarginBox(ps, name, mst, x, w)
+		}
 		// A box's own text-align and vertical-align (CSS Paged Media
 		// §7.2): left, center and right boxes align that way, side boxes
 		// centre and sit at their top, middle or bottom, corner boxes
@@ -682,129 +688,195 @@ func (d *Doc) layoutMarginBoxes(ps *css.PageStyle) []*Fragment {
 	return out
 }
 
-// loneSideBox reports whether a left or right edge has a single margin
-// box with content.
-func loneSideBox(ps *css.PageStyle, edge string) bool {
+// edgeNames are the margin boxes along an edge, from its start: the
+// start box, the centre (or middle) box and the end box.
+func edgeNames(edge string) [3]string {
+	if edge == "left" || edge == "right" {
+		return [3]string{edge + "-top", edge + "-middle", edge + "-bottom"}
+	}
+	return [3]string{edge + "-left", edge + "-center", edge + "-right"}
+}
+
+// generates reports whether a margin box style generates a box.
+func generates(mst *css.Style) bool {
+	return mst != nil && mst.ContentSet && len(mst.Content) > 0
+}
+
+// edgeCount is the number of an edge's margin boxes with content.
+func edgeCount(ps *css.PageStyle, edge string) int {
 	n := 0
-	for _, pos := range []string{"-top", "-middle", "-bottom"} {
-		if mst := ps.MarginBoxes[edge+pos]; mst != nil && mst.ContentSet && len(mst.Content) > 0 {
+	for _, name := range edgeNames(edge) {
+		if generates(ps.MarginBoxes[name]) {
 			n++
 		}
 	}
-	return n == 1
+	return n
 }
 
-// sizedMarginBox applies a margin box's own width and height (CSS Paged
-// Media 3 §6.3.2). Percentages refer to the page area along the edge
-// and to the margin across it. A sized box sits against the page area
-// across its edge and keeps its place along it: a left or top box at
-// the start, a right or bottom one at the end, a middle one centred.
-// It returns the box's area and its content width, or -1 when the width
-// is the area's.
-func sizedMarginBox(ps *css.PageStyle, name string, mst *css.Style, box *Box, x, y, w, h float64) (float64, float64, float64, float64, float64) {
-	edge := edgeOf(name)
-	if edge == "corner" || edge == name {
-		return x, y, w, h, -1
+// sizedMarginBox applies the width of the only box along a top or
+// bottom edge: a percentage refers to the page area's width, and the
+// box keeps its place along the edge, a left box at the start, a right
+// one at the end, a centre one in the middle. It returns the box's area
+// and its content width, or -1 when the width is the area's. Margin
+// boxes take no height of their own, and side boxes no width (measured).
+func sizedMarginBox(ps *css.PageStyle, name string, mst *css.Style, x, w float64) (float64, float64, float64) {
+	areaW := ps.Width - ps.Margin[css.Left] - ps.Margin[css.Right]
+	if !fixedWidth(mst) {
+		return x, w, -1
 	}
-	ml, mt := ps.Margin[css.Left], ps.Margin[css.Top]
-	areaW := ps.Width - ml - ps.Margin[css.Right]
-	areaH := ps.Height - mt - ps.Margin[css.Bottom]
-	wBase, hBase := areaW, ps.Margin[css.Top]
-	if edge == "bottom" {
-		hBase = ps.Margin[css.Bottom]
+	e := resolveEdges(mst, areaW)
+	cw := mst.Width.Resolve(areaW, 0)
+	if mst.BoxSizing == css.BorderBox {
+		cw -= e.bpHorizontal()
 	}
-	if edge == "left" || edge == "right" {
-		wBase, hBase = ps.Margin[css.Left], areaH
-		if edge == "right" {
-			wBase = ps.Margin[css.Right]
+	cw = maxf(cw, 0)
+	outer := cw + e.horizontal()
+	switch {
+	case strings.HasSuffix(name, "-right"):
+		x += w - outer
+	case strings.HasSuffix(name, "-center"):
+		x += (w - outer) / 2
+	}
+	return x, outer, cw
+}
+
+// fixedWidth reports whether a margin box sets its width.
+func fixedWidth(mst *css.Style) bool {
+	switch mst.Width.K {
+	case css.Auto, css.MaxContent, css.MinContent, css.FitContent:
+		return false
+	}
+	return true
+}
+
+// edgeBox is a margin box as its edge shares out its length: its outer
+// size along the edge at min-content and at max-content, and the size
+// its width fixes (-1 when it has none).
+type edgeBox struct {
+	present        bool
+	min, max, size float64
+}
+
+// edgeShares shares the length of a page edge among its margin boxes
+// (CSS Paged Media 3 §6.3.2, measured), returning each box's start and
+// length along the edge. A lone box takes the whole edge. Otherwise the
+// boxes share it as the items of a flex line do: each starts at its
+// max-content size and grows or shrinks in proportion to it, down to its
+// min-content size at most. A centre box shares the edge with a box
+// twice as large as the larger of the two beside it, and those two take
+// equal halves of what it leaves. A box's width fixes its share along the
+// top and bottom edges: the centre box's, or else the side box's, the
+// centre box then taking what twice the larger leaves. Along the left and
+// right edges a box counts its content height alone.
+func (d *Doc) edgeShares(ps *css.PageStyle, edge string) map[string][2]float64 {
+	names := edgeNames(edge)
+	start, length := ps.Margin[css.Left], ps.Width-ps.Margin[css.Left]-ps.Margin[css.Right]
+	vertical := edge == "left" || edge == "right"
+	if vertical {
+		start, length = ps.Margin[css.Top], ps.Height-ps.Margin[css.Top]-ps.Margin[css.Bottom]
+	}
+	bs := [3]edgeBox{{size: -1}, {size: -1}, {size: -1}}
+	n := 0
+	for i, name := range names {
+		mst := ps.MarginBoxes[name]
+		if !generates(mst) {
+			continue
 		}
+		box := d.marginBoxContent(mst)
+		if box == nil {
+			continue
+		}
+		bs[i] = d.measureEdgeBox(ps, edge, mst, box, length)
+		n++
 	}
-	e := resolveEdges(mst, wBase)
-	forceW := -1.0
-	if !mst.Width.IsAuto() && mst.Width.K != css.MaxContent && mst.Width.K != css.MinContent && mst.Width.K != css.FitContent {
-		cw := mst.Width.Resolve(wBase, 0)
+	out := map[string][2]float64{}
+	if n <= 1 {
+		for _, name := range names {
+			out[name] = [2]float64{start, length}
+		}
+		return out
+	}
+	a, b, c := bs[0], bs[1], bs[2]
+	if b.present {
+		var mid float64
+		switch {
+		case b.size >= 0:
+			mid = b.size
+		case a.size >= 0 || c.size >= 0:
+			mid = length - 2*maxf(a.fixedOrMax(), c.fixedOrMax())
+		default:
+			ac := edgeBox{min: 2 * maxf(a.min, c.min), max: 2 * maxf(a.max, c.max)}
+			mid, _ = flexShares(length, b, ac)
+		}
+		side := (length - mid) / 2
+		out[names[0]] = [2]float64{start, side}
+		out[names[1]] = [2]float64{start + side, mid}
+		out[names[2]] = [2]float64{start + side + mid, side}
+		return out
+	}
+	var first, last float64
+	switch {
+	case a.size >= 0 && c.size >= 0:
+		first, last = a.size, c.size
+	case a.size >= 0:
+		first, last = a.size, length-a.size
+	case c.size >= 0:
+		first, last = length-c.size, c.size
+	default:
+		first, last = flexShares(length, a, c)
+	}
+	out[names[0]] = [2]float64{start, first}
+	out[names[2]] = [2]float64{start + length - last, last}
+	return out
+}
+
+// fixedOrMax is the size a box's width fixes, or else its max-content
+// size.
+func (b edgeBox) fixedOrMax() float64 {
+	if b.size >= 0 {
+		return b.size
+	}
+	return b.max
+}
+
+// flexShares divides length between two boxes in proportion to their
+// max-content sizes, neither going below its min-content size.
+func flexShares(length float64, x, y edgeBox) (float64, float64) {
+	if x.min+y.min >= length {
+		return x.min, y.min
+	}
+	sx := length / 2
+	if t := x.max + y.max; t > 0 {
+		sx = length * x.max / t
+	}
+	sx = minf(maxf(sx, x.min), length-y.min)
+	return sx, length - sx
+}
+
+// measureEdgeBox measures a margin box with content for edgeShares.
+func (d *Doc) measureEdgeBox(ps *css.PageStyle, edge string, mst *css.Style, box *Box, length float64) edgeBox {
+	if edge == "left" || edge == "right" {
+		mw := ps.Margin[css.Left]
+		if edge == "right" {
+			mw = ps.Margin[css.Right]
+		}
+		e := resolveEdges(box.Style, mw)
+		f := d.layoutBlockBox(box, 0, 0, mw, length, true, nil, nil, &margins{}, layoutOpts{forceW: maxf(mw-e.horizontal(), 0), forceH: -1})
+		h := maxf(f.H-e.bpVertical(), 0)
+		return edgeBox{present: true, min: h, max: h, size: -1}
+	}
+	e := resolveEdges(mst, length)
+	m := e.margin[css.Left] + e.margin[css.Right]
+	if fixedWidth(mst) {
+		cw := mst.Width.Resolve(length, 0)
 		if mst.BoxSizing == css.BorderBox {
 			cw -= e.bpHorizontal()
 		}
-		cw = maxf(cw, 0)
-		outer := cw + e.horizontal()
-		switch {
-		case edge == "left":
-			x += w - outer // against the page area
-		case edge == "right":
-		case strings.HasSuffix(name, "-right"):
-			x += w - outer
-		case strings.HasSuffix(name, "-center"):
-			x += (w - outer) / 2
-		}
-		w, forceW = outer, cw
+		s := maxf(cw, 0) + e.horizontal()
+		return edgeBox{present: true, min: s, max: s, size: s}
 	}
-	if !mst.Height.IsAuto() && mst.Height.K != css.MaxContent && mst.Height.K != css.MinContent && mst.Height.K != css.FitContent {
-		ch := mst.Height.Resolve(hBase, 0)
-		if mst.BoxSizing == css.BorderBox {
-			ch -= e.bpVertical()
-		}
-		ch = maxf(ch, 0)
-		box.Style.Height = css.Pt(ch)
-		outer := ch + e.bpVertical() + e.margin[css.Top] + e.margin[css.Bottom]
-		switch {
-		case edge == "top":
-			y += h - outer // against the page area
-		case edge == "bottom":
-		case strings.HasSuffix(name, "-bottom"):
-			y += h - outer
-		case strings.HasSuffix(name, "-middle"):
-			y += (h - outer) / 2
-		}
-		h = outer
-	}
-	return x, y, w, h, forceW
-}
-
-// edgeWidths sizes the left, centre and right boxes of a top or bottom
-// edge (CSS Paged Media 3 §7.3, measured): a centre box takes its
-// max-content width in the middle and the side boxes the halves left
-// over; without a centre box the side boxes share the edge in
-// proportion to their max-content widths; a lone box takes the whole
-// edge (a single @top-right with text-align: left starts at the
-// content's left).
-func (d *Doc) edgeWidths(ps *css.PageStyle, edge string) map[string][2]float64 {
-	ml := ps.Margin[css.Left]
-	cw := ps.Width - ml - ps.Margin[css.Right]
-	names := [3]string{edge + "-left", edge + "-center", edge + "-right"}
-	var mx [3]float64
-	n := 0
-	for i, name := range names {
-		if mst := ps.MarginBoxes[name]; mst != nil && mst.ContentSet && len(mst.Content) > 0 {
-			if box := d.marginBoxContent(mst); box != nil {
-				_, mx[i] = d.intrinsic(box)
-				n++
-			}
-		}
-	}
-	out := map[string][2]float64{}
-	switch {
-	case n <= 1:
-		for _, name := range names {
-			out[name] = [2]float64{ml, cw}
-		}
-	case mx[1] > 0:
-		b := minf(mx[1], cw)
-		side := (cw - b) / 2
-		out[names[0]] = [2]float64{ml, side}
-		out[names[1]] = [2]float64{ml + side, b}
-		out[names[2]] = [2]float64{ml + side + b, side}
-	default:
-		a, c := mx[0], mx[2]
-		if a+c <= 0 {
-			a, c = 1, 1
-		}
-		wa := cw * a / (a + c)
-		out[names[0]] = [2]float64{ml, wa}
-		out[names[1]] = [2]float64{ml, cw}
-		out[names[2]] = [2]float64{ml + wa, cw - wa}
-	}
-	return out
+	mn, mx := d.intrinsic(box)
+	return edgeBox{present: true, min: mn + m, max: mx + m, size: -1}
 }
 
 // marginBoxContent builds the box for a margin box style: generated
@@ -961,7 +1033,7 @@ func itoa(i int64) string {
 // @top-right box with generated content.
 func hasTopMarginBox(ps *css.PageStyle) bool {
 	for _, name := range []string{"top-left", "top-center", "top-right"} {
-		if mst := ps.MarginBoxes[name]; mst != nil && mst.ContentSet && len(mst.Content) > 0 {
+		if generates(ps.MarginBoxes[name]) {
 			return true
 		}
 	}

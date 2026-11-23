@@ -714,7 +714,7 @@ func parsePageSize(v []Token, c *ctx) (float64, float64) {
 // thick or a length), style and colour in any order; a style of none or
 // hidden, or no style, draws nothing (width 0).
 func pageBorder(v []Token, c *ctx) (float64, Color) {
-	w, col, style := 1.6875, Color{A: 1}, false
+	w, col, style := medium, Color{A: 1}, false
 	for _, tk := range v {
 		switch strings.ToLower(tk.Text) {
 		case "none", "hidden":
@@ -726,7 +726,7 @@ func pageBorder(v []Token, c *ctx) (float64, Color) {
 			w = 0.5625
 			continue
 		case "medium":
-			w = 1.6875
+			w = medium
 			continue
 		case "thick":
 			w = 2.8125

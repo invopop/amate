@@ -240,6 +240,56 @@ body { margin: 0; font-family: "Liberation Sans"; font-size: 11pt }</style><p>bo
 	}
 }
 
+// TestMarginBoxShares pins how an edge shares its length among its
+// margin boxes, as measured on the reference: in proportion to
+// max-content sizes, a centre box against twice the larger of its
+// neighbours; a side box's width fixing its share along the top; the
+// left and right edges sharing by content height, heights and padding
+// aside. Each box is found by its background's red component and given
+// as start and length along its edge.
+func TestMarginBoxShares(t *testing.T) {
+	const page = `@page { size: 400pt 400pt; margin: 50pt 60pt 40pt 70pt; font: 10pt/10pt "Liberation Mono"; `
+	for _, tc := range []struct {
+		name, rules string
+		want        map[float64][2]float64
+	}{
+		{"top with centre", `@top-left { content: "aaa"; background: rgb(10,0,0) }
+			@top-center { content: "b"; background: rgb(20,0,0) }
+			@top-right { content: "cc"; background: rgb(30,0,0) }`,
+			map[float64][2]float64{10: {70, 115.714}, 20: {185.714, 38.571}, 30: {224.286, 115.714}}},
+		{"top with a fixed side", `@top-left { content: "aaa"; width: 100pt; background: rgb(10,0,0) }
+			@top-center { content: "b"; background: rgb(20,0,0) }
+			@top-right { content: "cc"; background: rgb(30,0,0) }`,
+			map[float64][2]float64{10: {70, 100}, 20: {170, 70}, 30: {240, 100}}},
+		{"top with padding", `@top-left { content: "a"; padding-left: 40pt; background: rgb(10,0,0) }
+			@top-right { content: "a"; background: rgb(30,0,0) }`,
+			map[float64][2]float64{10: {70, 238.846}, 30: {308.846, 31.154}}},
+		{"right with middle", `@right-top { content: "1\A 2\A 3"; white-space: pre; background: rgb(10,0,0) }
+			@right-middle { content: "1"; background: rgb(20,0,0) }
+			@right-bottom { content: "1\A 2"; white-space: pre; background: rgb(30,0,0) }`,
+			map[float64][2]float64{10: {50, 132.857}, 20: {182.857, 44.286}, 30: {227.143, 132.857}}},
+		{"left ignores height and padding", `@left-top { content: "1"; height: 60pt; padding-top: 40pt; background: rgb(10,0,0) }
+			@left-bottom { content: "1"; background: rgb(30,0,0) }`,
+			map[float64][2]float64{10: {50, 155}, 30: {205, 155}}},
+	} {
+		r := layoutHTML(t, `<style>`+page+tc.rules+` } body { margin: 0 }</style><p>x</p>`)
+		got := map[float64][2]float64{}
+		for _, mb := range r.Pages[0].MarginBox {
+			red := float64(int(mb.Box.Style.Background.R*255 + 0.5))
+			if mb.X < 70 || mb.X >= 340 {
+				got[red] = [2]float64{mb.Y, mb.H}
+			} else {
+				got[red] = [2]float64{mb.X, mb.W}
+			}
+		}
+		for red, want := range tc.want {
+			if g, ok := got[red]; !ok || !near(g[0], want[0]) || !near(g[1], want[1]) {
+				t.Errorf("%s: box %v at %v, want %v", tc.name, red, g, want)
+			}
+		}
+	}
+}
+
 // TestMarginBoxOrder checks that the margin boxes come out in their
 // painting order, clockwise from the top left corner, whatever order the
 // style sheet gives them in, so overlapping boxes paint the same way on

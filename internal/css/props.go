@@ -154,6 +154,10 @@ func borderStyleWord(t Token) (BorderStyle, bool) {
 	return 0, false
 }
 
+// medium is the width of a border whose style is set without a width
+// (measured: `border: solid` draws as wide as `border: medium solid`).
+const medium = 1.6875
+
 func (c *ctx) borderWidth(t Token) (float64, bool) {
 	if t.Type == TokIdent {
 		switch strings.ToLower(t.Text) {
@@ -162,7 +166,7 @@ func (c *ctx) borderWidth(t Token) (float64, bool) {
 		case "thin":
 			return 0.5625, true
 		case "medium":
-			return 1.6875, true
+			return medium, true
 		case "thick":
 			return 2.8125, true
 		}
@@ -534,7 +538,7 @@ func (c *ctx) applyBorder(st *Style, name string, v []Token, t Token, _ string) 
 		for i := range st.Border {
 			st.Border[i].Style = BorderStyle(s[i].V)
 			if st.Border[i].Width == 0 && st.Border[i].Style != BorderNone {
-				st.Border[i].Width = 2.25
+				st.Border[i].Width = medium
 			}
 		}
 	case "border-color":
@@ -562,7 +566,7 @@ func (c *ctx) applyBorder(st *Style, name string, v []Token, t Token, _ string) 
 			b := &st.Border[sideIndex(strings.TrimSuffix(name[7:], "-style"))]
 			b.Style = s
 			if b.Width == 0 && s != BorderNone {
-				b.Width = 2.25
+				b.Width = medium
 			}
 		}
 	case "border-top-color", "border-right-color", "border-bottom-color", "border-left-color":
@@ -1497,7 +1501,7 @@ func (c *ctx) parentWeight() int {
 }
 
 func (c *ctx) borderShorthand(st *Style, v []Token, which []int) {
-	width, style, color := 2.25, BorderNone, st.Color
+	width, style, color := medium, BorderNone, st.Color
 	hasStyle := false
 	for _, tk := range v {
 		if s, ok := borderStyleWord(tk); ok {
