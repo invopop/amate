@@ -105,8 +105,12 @@ func layoutDocStream(ctx context.Context, doc *html.Node, res *css.Resolver, fon
 		rootFrag.Children = append(rootFrag.Children, fl.frags...)
 		rootFrag.Children = append(rootFrag.Children, d.pinned...)
 		bottom = maxf(maxf(bottom, deepestBottom(rootFrag)), d.prunedBottom)
-		// A point of overhang does not make a page.
+		// A point of overhang does not make a page, but a box placed on
+		// a page does, even an empty one after a forced break (measured).
 		pages = seq.pageOf(maxf(bottom-1, 0)) + 1
+		if d.boxMax >= 0 {
+			pages = max(pages, seq.pageOf(d.boxMax)+1)
+		}
 		d.pages = pages
 		tops := d.allTops(rootFrag)
 		d.pageNumbers = pageNumbers(root, tops, seq, pages)

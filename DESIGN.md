@@ -365,7 +365,11 @@ reference PDF:
   on the page before it, an empty block, a zero-height one or an
   absolutely positioned sibling, counts as content and the break is
   honoured (measured; `Doc.boxMax`, `Box.AfterOutOfFlow`, tracked in the
-  page flow only since column strips have their own coordinates). Margins
+  page flow only since column strips have their own coordinates). Floats
+  count as boxes; an empty anonymous block (around an empty inline) does
+  not. Likewise a box placed after a forced break makes its page even
+  when it is empty, where nothing, whitespace or an empty inline makes
+  none. Margins
   before a forced break are truncated while those after it are kept
   (CSS Fragmentation §5.2); measured since: margins after a forced break
   collapse with the page's top margin, see above, and a break taken in

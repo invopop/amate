@@ -403,3 +403,27 @@ body { margin: 0; font-family: "Liberation Sans"; font-size: 10pt }</style>
 		t.Errorf("flow %gpt wide, want 180 (page a's area)", w)
 	}
 }
+
+// TestBoxAfterForcedBreakMakesPage checks which content after a forced
+// break earns a page of its own (measured): any block, even empty or
+// zero-height, does; nothing, whitespace or an empty inline does not. A
+// float before a change of named page holds its page too.
+func TestBoxAfterForcedBreakMakesPage(t *testing.T) {
+	for _, tc := range []struct {
+		body  string
+		pages int
+	}{
+		{`<div style="break-after: page">A</div><div></div>`, 2},
+		{`<div style="break-after: page">A</div><div style="height: 0"></div>`, 2},
+		{`<div>A</div><div style="break-before: page"></div>`, 2},
+		{`<div style="break-after: page">A</div>`, 1},
+		{`<div style="break-after: page">A</div> `, 1},
+		{`<div style="break-after: page">A</div><span></span>`, 1},
+		{`<div style="page: a; float: left">a</div> <div style="page: b">b</div>`, 2},
+	} {
+		r := layoutHTML(t, `<style>@page { size: 150pt 150pt; margin: 10pt } body { margin: 0; font-family: "Liberation Sans"; font-size: 10pt }</style>`+tc.body)
+		if len(r.Pages) != tc.pages {
+			t.Errorf("%s: %d pages, want %d", tc.body, len(r.Pages), tc.pages)
+		}
+	}
+}

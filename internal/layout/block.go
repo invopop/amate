@@ -481,6 +481,9 @@ type readyFloat struct {
 	e              edges
 	outerW, outerH float64
 	right          bool
+	// d and pg record the float on its page once it is placed.
+	d  *Doc
+	pg *pager
 }
 
 // prepare lays a float out for a containing block, measuring its margin
@@ -493,7 +496,7 @@ func (f *floatCtx) prepare(d *Doc, b *Box, y, cbX, cbW float64, pg *pager) *read
 	right := floatsRight(b.Style, d.lastLeft)
 	frag := d.layoutBlockBox(b, cbX, y, cbW, 0, false, nil, nil, P, layoutOpts{forceW: -1, forceH: -1, shrink: true, avail: cbW})
 	e := resolveEdges(sideStyle(b.Style, d.lastLeft), cbW)
-	return &readyFloat{frag: frag, e: e, right: right,
+	return &readyFloat{frag: frag, e: e, right: right, d: d, pg: pg,
 		outerW: frag.W + e.margin[css.Left] + e.margin[css.Right],
 		outerH: frag.H + e.margin[css.Top] + e.margin[css.Bottom]}
 }
@@ -529,6 +532,14 @@ func (f *floatCtx) put(rf *readyFloat, y, cbX, cbW float64) {
 	}
 	shiftFragment(frag, fx+e.margin[css.Left]-frag.X, fy+e.margin[css.Top]-frag.Y)
 	frag.OutOfFlow = true
+	// A float holds its page as a box does (measured: a float before a
+	// change of named page keeps the page it is on).
+	switch pg := rf.pg; {
+	case pg != nil && pg.cols == nil:
+		rf.d.boxMax = maxf(rf.d.boxMax, fy)
+	case pg != nil:
+		pg.boxMax = maxf(pg.boxMax, fy)
+	}
 	f.rects = append(f.rects, floatRect{x: fx, y: fy, w: outerW, h: outerH, left: !rf.right})
 	f.frags = append(f.frags, frag)
 }
@@ -688,6 +699,8 @@ func (d *Doc) layoutAbs(cb *Box, cbFrag *Fragment, cols *pager) {
 					// (measured).
 					f.Pinned, f.Page = true, n
 				}
+				// Its page exists even when nothing else is on it.
+				d.boxMax = maxf(d.boxMax, d.seq.tops[n])
 				cbFrag.Children = append(cbFrag.Children, f)
 				continue
 			}
@@ -1075,8 +1088,10 @@ func (bl *blockLayout) layoutBlockChildren() {
 		cf := bl.layoutChild(i, c, curY, childP)
 		bl.frag.Children = append(bl.frag.Children, cf)
 		// A box reaching onto a page (or column) holds it as one
-		// starting there.
+		// starting there; an empty anonymous block (around an empty
+		// inline) does not (measured).
 		switch {
+		case c.Anonymous && cf.H == 0:
 		case pg != nil && pg.cols == nil:
 			d.boxMax = maxf(d.boxMax, maxf(cf.Y, cf.Y+cf.H-0.05))
 		case pg != nil:

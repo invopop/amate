@@ -1293,7 +1293,7 @@ css/css-break/truncated-margin-at-fragmentainer-end-001.html	reftest	fail	4000 p
 css/css-break/truncated-margin-at-fragmentainer-end-002.html	reftest	fail	4000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/uncontained-oof-in-inline-after-break-000-crash.html	crashtest	pass	
 css/css-break/uncontained-oof-in-inline-after-break-001-crash.html	crashtest	pass	
-css/css-break/underflow-from-next-page-print.html	reftest	pass	
+css/css-break/underflow-from-next-page-print.html	reftest	fail	1 pages, reference 2 (css/css-break/underflow-from-next-page-print-ref.html)
 css/css-break/wide-line-after-floats-crash.html	crashtest	pass	
 css/css-break/widows-001.html	reftest	pass	
 css/css-break/widows-block-in-inline-001.html	reftest	pass	
@@ -1320,7 +1320,7 @@ css/css-break/widows-orphans-021.html	reftest	fail	5000 pixels differ, by up to 
 css/css-break/widows-orphans-022.html	reftest	fail	2500 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square-only.html)
 css/css-break/widows-orphans-023.html	reftest	fail	3750 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square-only.html)
 css/css-break/will-change-filter.html	reftest	pass	
-css/css-break/zero-height-page-break-001-print.html	reftest	fail	1 pages, reference 2 (css/css-break/zero-height-page-break-001-print-ref.html)
+css/css-break/zero-height-page-break-001-print.html	reftest	pass	
 css/css-content/attr-case-sensitivity-001.html	reftest	fail	390 pixels differ, by up to 255 (css/css-content/attr-case-sensitivity-ref-001.html)
 css/css-content/attr-case-sensitivity-002.html	reftest	fail	371 pixels differ, by up to 255 (css/css-content/attr-case-sensitivity-ref-002.html)
 css/css-content/attr-case-sensitivity-003.html	reftest	pass	
@@ -2067,9 +2067,9 @@ css/css-page/crashtests/tall-inline-block-in-float-in-table-cell-print.html	cras
 css/css-page/cssom/dynamic-001-print.html	reftest	fail	page 1 is (480,288), reference (700,150) (css/css-page/cssom/dynamic-001-print-ref.html)
 css/css-page/fixedpos-001-print.html	reftest	pass	
 css/css-page/fixedpos-002-print.html	reftest	pass	
-css/css-page/fixedpos-003-print.html	reftest	fail	3 pages, reference 1 (css/css-page/fixedpos-003-print-ref.html)
+css/css-page/fixedpos-003-print.html	reftest	fail	4 pages, reference 1 (css/css-page/fixedpos-003-print-ref.html)
 css/css-page/fixedpos-004-print.html	reftest	pass	
-css/css-page/fixedpos-005-print.html	reftest	fail	3 pages, reference 5 (css/css-page/fixedpos-005-print-ref.html)
+css/css-page/fixedpos-005-print.html	reftest	fail	4 pages, reference 5 (css/css-page/fixedpos-005-print-ref.html)
 css/css-page/fixedpos-006-print.html	reftest	fail	1 pages, reference 3 (css/css-page/fixedpos-006-print-ref.html)
 css/css-page/fixedpos-007-print.html	reftest	fail	2975 pixels differ, by up to 255 (css/css-page/fixedpos-007-print-ref.html)
 css/css-page/fixedpos-008-print.html	reftest	fail	1429 pixels differ, by up to 255 (css/css-page/fixedpos-008-print-ref.html)
@@ -2192,7 +2192,7 @@ css/css-page/page-margin-003.xht	visual	rendered	1 pages
 css/css-page/page-margin-004-print.html	reftest	fail	1 pages, reference 2 (css/css-page/page-margin-004-print-ref.html)
 css/css-page/page-margin-005-print.html	reftest	pass	
 css/css-page/page-margin-006-print.html	reftest	fail	191149 pixels differ, by up to 255 (css/css-page/page-margin-006-print-ref.html)
-css/css-page/page-margin-007-print.html	reftest	fail	4 pages, reference 7 (css/css-page/page-margin-007-print-ref.html)
+css/css-page/page-margin-007-print.html	reftest	fail	5 pages, reference 7 (css/css-page/page-margin-007-print-ref.html)
 css/css-page/page-margin-auto-and-non-zero-print.html	reftest	fail	6 pages, reference 7 (css/css-page/page-margin-auto-and-non-zero-print-ref.html)
 css/css-page/page-margin-auto-negative-print.tentative.html	reftest	fail	2 pages, reference 1 (css/css-page/page-margin-auto-negative-print-ref.tentative.html)
 css/css-page/page-margin-auto-print.html	reftest	fail	162298 pixels differ, by up to 255 (css/css-page/page-margin-auto-print-ref.html)
@@ -2273,7 +2273,7 @@ css/css-page/page-size-005-print.html	reftest	fail	36000 pixels differ, by up to
 css/css-page/page-size-005.xht	visual	rendered	1 pages
 css/css-page/page-size-006-print.html	reftest	fail	740 pixels differ, by up to 255 (css/css-page/page-size-006-print-ref.html)
 css/css-page/page-size-006.xht	visual	rendered	1 pages
-css/css-page/page-size-007-print.html	reftest	fail	4 pages, reference 6 (css/css-page/page-size-007-print-ref.html)
+css/css-page/page-size-007-print.html	reftest	fail	8 pages, reference 6 (css/css-page/page-size-007-print-ref.html)
 css/css-page/page-size-007.xht	visual	rendered	1 pages
 css/css-page/page-size-008-print.html	reftest	fail	4 pages, reference 6 (css/css-page/page-size-008-print-ref.html)
 css/css-page/page-size-008.xht	visual	rendered	1 pages
