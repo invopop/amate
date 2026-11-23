@@ -295,11 +295,16 @@ func (p *pager) fit(y, h float64) float64 {
 }
 
 // hardLimit is how low a box's own height may reach on the page holding
-// y: the limit, but for the bottom edges of the boxes that slice their
-// decorations, which only lines and boxes moving whole keep clear of
-// (the reserve less its hard part).
+// y: the limit. In columns, the bottom edges of the boxes that slice
+// their decorations are kept clear only by lines and boxes moving whole
+// (the reserve less its hard part); on pages a box's height keeps clear
+// of them too (measured: a 190px block in a box with 20px of bottom
+// padding breaks 20px above the page bottom).
 func (p *pager) hardLimit(y float64) float64 {
 	_, ended := p.ended(p.bottom(y))
+	if p.cols == nil {
+		return p.limit(y) + ended
+	}
 	return p.limit(y) + p.reserve - p.hardReserve + ended
 }
 

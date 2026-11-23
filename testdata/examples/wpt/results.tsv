@@ -348,7 +348,7 @@ css/css-break/flexbox/multi-line-row-flex-fragmentation-059.html	reftest	fail	50
 css/css-break/flexbox/multi-line-row-flex-fragmentation-060.html	reftest	fail	2250 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-061.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-062.html	reftest	fail	1000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-063-print.html	reftest	fail	25247 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-row-flex-fragmentation-063-print-ref.html)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-063-print.html	reftest	fail	36525 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-row-flex-fragmentation-063-print-ref.html)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-064-print.html	reftest	fail	5 pages, reference 4 (css/css-break/flexbox/multi-line-row-flex-fragmentation-064-print-ref.html)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-065.html	reftest	fail	30500 pixels differ, by up to 128 (css/css-break/flexbox/multi-line-row-flex-fragmentation-065-ref.html)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-066.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
@@ -360,8 +360,8 @@ css/css-break/flexbox/multi-line-row-flex-fragmentation-071.html	reftest	fail	37
 css/css-break/flexbox/multi-line-row-flex-fragmentation-072.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-073.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-074.html	reftest	pass	
-css/css-break/flexbox/multi-line-row-flex-fragmentation-075-print.html	reftest	fail	3 pages, reference 2 (css/css-break/flexbox/multi-line-row-flex-fragmentation-075-print-ref.html)
-css/css-break/flexbox/multi-line-row-flex-fragmentation-076-print.html	reftest	fail	3 pages, reference 2 (css/css-break/flexbox/multi-line-row-flex-fragmentation-076-print-ref.html)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-075-print.html	reftest	fail	48918 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-row-flex-fragmentation-075-print-ref.html)
+css/css-break/flexbox/multi-line-row-flex-fragmentation-076-print.html	reftest	fail	55873 pixels differ, by up to 255 (css/css-break/flexbox/multi-line-row-flex-fragmentation-076-print-ref.html)
 css/css-break/flexbox/multi-line-row-flex-fragmentation-077.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-078.html	reftest	pass	
 css/css-break/flexbox/multi-line-row-flex-fragmentation-079.html	reftest	pass	
@@ -452,7 +452,7 @@ css/css-break/flexbox/single-line-column-flex-fragmentation-056.html	reftest	pas
 css/css-break/flexbox/single-line-column-flex-fragmentation-057.html	reftest	pass	
 css/css-break/flexbox/single-line-column-flex-fragmentation-058.html	reftest	pass	
 css/css-break/flexbox/single-line-column-flex-fragmentation-059.html	reftest	pass	
-css/css-break/flexbox/single-line-column-flex-fragmentation-060-print.html	reftest	pass	
+css/css-break/flexbox/single-line-column-flex-fragmentation-060-print.html	reftest	fail	42351 pixels differ, by up to 255 (css/css-break/flexbox/single-line-column-flex-fragmentation-060-print-ref.html)
 css/css-break/flexbox/single-line-column-flex-fragmentation-061.html	reftest	pass	
 css/css-break/flexbox/single-line-column-flex-fragmentation-062.html	reftest	fail	1800 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/flexbox/single-line-column-flex-fragmentation-063.html	reftest	pass	
@@ -1210,16 +1210,16 @@ css/css-break/table/table-collapsed-borders-paint-at-boundary.tentative.html	ref
 css/css-break/table/table-collapsed-borders-paint-htb-ltr.html	reftest	fail	21905 pixels differ, by up to 255 (css/css-break/table/table-collapsed-borders-paint-htb-ltr-ref.html)
 css/css-break/table/table-collapsed-borders-paint-vlr-rtl.html	reftest	fail	21685 pixels differ, by up to 255 (css/css-break/table/table-collapsed-borders-paint-vlr-rtl-ref.html)
 css/css-break/table/table-collapsed-borders-paint-vrl-ltr.html	reftest	fail	21685 pixels differ, by up to 255 (css/css-break/table/table-collapsed-borders-paint-vrl-ltr-ref.html)
-css/css-break/table/table-fragmentation-001a-print.html	reftest	pass	
-css/css-break/table/table-fragmentation-001b-print.html	reftest	pass	
-css/css-break/table/table-fragmentation-001c-print.html	reftest	pass	
-css/css-break/table/table-fragmentation-001d-print.html	reftest	pass	
-css/css-break/table/table-fragmentation-002a-print.html	reftest	pass	
-css/css-break/table/table-fragmentation-002b-print.html	reftest	pass	
-css/css-break/table/table-fragmentation-002c-print.html	reftest	pass	
-css/css-break/table/table-fragmentation-002d-print.html	reftest	pass	
-css/css-break/table/table-fragmentation-003a-print.html	reftest	fail	4 pages, reference 3 (css/css-break/table/table-fragmentation-003a-print-ref.html)
-css/css-break/table/table-fragmentation-003b-print.html	reftest	fail	4 pages, reference 3 (css/css-break/table/table-fragmentation-003a-print-ref.html)
+css/css-break/table/table-fragmentation-001a-print.html	reftest	fail	2 pages, reference 3 (css/css-break/table/table-fragmentation-001a-print-ref.html)
+css/css-break/table/table-fragmentation-001b-print.html	reftest	fail	2 pages, reference 3 (css/css-break/table/table-fragmentation-001a-print-ref.html)
+css/css-break/table/table-fragmentation-001c-print.html	reftest	fail	3 pages, reference 4 (css/css-break/table/table-fragmentation-001c-print-ref.html)
+css/css-break/table/table-fragmentation-001d-print.html	reftest	fail	3 pages, reference 4 (css/css-break/table/table-fragmentation-001c-print-ref.html)
+css/css-break/table/table-fragmentation-002a-print.html	reftest	fail	34278 pixels differ, by up to 255 (css/css-break/table/table-fragmentation-002a-print-ref.html)
+css/css-break/table/table-fragmentation-002b-print.html	reftest	fail	34278 pixels differ, by up to 255 (css/css-break/table/table-fragmentation-002a-print-ref.html)
+css/css-break/table/table-fragmentation-002c-print.html	reftest	fail	3 pages, reference 4 (css/css-break/table/table-fragmentation-002c-print-ref.html)
+css/css-break/table/table-fragmentation-002d-print.html	reftest	fail	3 pages, reference 4 (css/css-break/table/table-fragmentation-002c-print-ref.html)
+css/css-break/table/table-fragmentation-003a-print.html	reftest	fail	5 pages, reference 4 (css/css-break/table/table-fragmentation-003a-print-ref.html)
+css/css-break/table/table-fragmentation-003b-print.html	reftest	fail	5 pages, reference 4 (css/css-break/table/table-fragmentation-003a-print-ref.html)
 css/css-break/table/table-fragmentation-003c-print.html	reftest	fail	5 pages, reference 3 (css/css-break/table/table-fragmentation-003c-print-ref.html)
 css/css-break/table/table-fragmentation-003d-print.html	reftest	fail	5 pages, reference 3 (css/css-break/table/table-fragmentation-003c-print-ref.html)
 css/css-break/table/table-grid-paint-htb-ltr.html	reftest	fail	20700 pixels differ, by up to 255 (css/css-break/table/table-grid-paint-htb-ltr-ref.html)
@@ -1764,7 +1764,7 @@ css/css-multicol/multicol-gap-large-001.xht	reftest	fail	381 pixels differ, by u
 css/css-multicol/multicol-gap-large-002.xht	reftest	fail	381 pixels differ, by up to 127 (css/css-multicol/multicol-gap-large-002-ref.xht)
 css/css-multicol/multicol-gap-negative-001.xht	reftest	fail	4604 pixels differ, by up to 255 (css/css-multicol/multicol-gap-002-ref.xht)
 css/css-multicol/multicol-height-001.xht	reftest	fail	1942 pixels differ, by up to 255 (css/css-multicol/multicol-height-001-ref.xht)
-css/css-multicol/multicol-height-002-print.xht	reftest	fail	6912 pixels differ, by up to 255 (css/css-multicol/multicol-height-002-print-ref.xht)
+css/css-multicol/multicol-height-002-print.xht	reftest	fail	22176 pixels differ, by up to 255 (css/css-multicol/multicol-height-002-print-ref.xht)
 css/css-multicol/multicol-height-block-child-001.xht	reftest	pass	
 css/css-multicol/multicol-inherit-001.xht	reftest	fail	13249 pixels differ, by up to 255 (css/css-multicol/multicol-inherit-001-ref.xht)
 css/css-multicol/multicol-inherit-002.xht	reftest	fail	15383 pixels differ, by up to 255 (css/css-multicol/multicol-inherit-002-ref.xht)
@@ -2140,10 +2140,10 @@ css/css-page/monolithic-overflow-012-print.html	reftest	fail	1 pages, reference 
 css/css-page/monolithic-overflow-013-print.html	reftest	fail	1 pages, reference 4 (css/css-page/monolithic-overflow-013-print-ref.html)
 css/css-page/monolithic-overflow-014-print.html	reftest	fail	4 pages, reference 1 (css/css-page/monolithic-overflow-014-print-ref.html)
 css/css-page/monolithic-overflow-015-print.html	reftest	pass	
-css/css-page/monolithic-overflow-016-print.html	reftest	fail	501 pixels differ, by up to 255 (css/css-page/monolithic-overflow-016-print-ref.html)
+css/css-page/monolithic-overflow-016-print.html	reftest	fail	21112 pixels differ, by up to 255 (css/css-page/monolithic-overflow-016-print-ref.html)
 css/css-page/monolithic-overflow-017-print.html	reftest	fail	15337 pixels differ, by up to 255 (css/css-page/monolithic-overflow-017-print-ref.html)
 css/css-page/monolithic-overflow-018-print.html	reftest	pass	
-css/css-page/monolithic-overflow-019-print.html	reftest	pass	
+css/css-page/monolithic-overflow-019-print.html	reftest	fail	4305 pixels differ, by up to 255 (css/css-page/monolithic-overflow-019-print-ref.html)
 css/css-page/monolithic-overflow-020-print.html	reftest	pass	
 css/css-page/monolithic-overflow-021-print.html	reftest	pass	
 css/css-page/monolithic-overflow-022-print.html	reftest	pass	
@@ -2156,7 +2156,7 @@ css/css-page/monolithic-overflow-028-print.html	reftest	fail	1 pages, reference 
 css/css-page/monolithic-overflow-029-print.html	reftest	fail	1 pages, reference 4 (css/css-page/monolithic-overflow-029-print-ref.html)
 css/css-page/monolithic-overflow-030-print.html	reftest	fail	1 pages, reference 4 (css/css-page/monolithic-overflow-030-print-ref.html)
 css/css-page/monolithic-overflow-031-print.html	reftest	fail	26469 pixels differ, by up to 255 (css/css-page/monolithic-overflow-031-print-ref.html)
-css/css-page/monolithic-overflow-032-print.tentative.html	reftest	fail	50000 pixels differ, by up to 255 (css/css-page/monolithic-overflow-032-print-ref.html)
+css/css-page/monolithic-overflow-032-print.tentative.html	reftest	fail	58892 pixels differ, by up to 255 (css/css-page/monolithic-overflow-032-print-ref.html)
 css/css-page/page-background-000.xht	visual	rendered	1 pages
 css/css-page/page-background-001-print.html	reftest	fail	3226 pixels differ, by up to 255 (css/css-page/page-background-001-print-ref.html)
 css/css-page/page-background-002-print.html	reftest	fail	4367 pixels differ, by up to 255 (css/css-page/page-background-002-print-ref.html)

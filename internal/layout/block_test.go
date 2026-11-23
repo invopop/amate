@@ -373,8 +373,8 @@ div{border-top:4pt solid;padding-top:10pt;box-decoration-break:`+tc.deco+`}</sty
 }
 
 // TestPagerSpan checks how far content of a fixed height reaches on the
-// strip: past the cloned edges reserved at each break, over a sliced
-// box's reserve, and past a cloned box's edges only until that box ends.
+// pages: past the edges reserved at each break, sliced or cloned, and
+// past a cloned box's edges only until that box ends.
 func TestPagerSpan(t *testing.T) {
 	ended := &pager{ch: 100, reserve: 15, hardReserve: 15, cloneEdge: 15,
 		clones: []*cloneEntry{{top: 15, bottom: 15, end: 85}}}
@@ -386,7 +386,7 @@ func TestPagerSpan(t *testing.T) {
 	}{
 		"fits":        {&pager{ch: 100}, 10, 50, 60, nil},
 		"clone":       {&pager{ch: 100, reserve: 15, hardReserve: 15, cloneEdge: 15}, 15, 140, 185, [][2]float64{{85, 115}}},
-		"slice":       {&pager{ch: 100, reserve: 15}, 15, 140, 155, nil},
+		"slice":       {&pager{ch: 100, reserve: 15}, 15, 140, 170, [][2]float64{{85, 100}}},
 		"clone ended": {ended, 15, 185, 200, nil},
 		"two breaks":  {&pager{ch: 100, reserve: 10, hardReserve: 10, cloneEdge: 10}, 10, 240, 290, [][2]float64{{90, 110}, {190, 210}}},
 	} {

@@ -676,9 +676,12 @@ These came from the reftests under `testdata/examples/wpt`.
   a min-height raising it, a flex or grid container's) runs across a
   break as its content would: what does not fit above the column's or
   page's limit goes on below the next one's start, so the box takes
-  more of the strip than its height (`pager.span`). Only cloned bottom
-  edges and repeated table footers are kept clear here, not the sliced
-  edges lines keep clear of (`hardLimit`). A cloning box with a height of its own stops repeating
+  more of the strip than its height (`pager.span`). In columns only
+  cloned bottom edges and repeated table footers are kept clear here,
+  not the sliced edges lines keep clear of (`hardLimit`); on pages the
+  box keeps clear of them all, as lines do (measured against the
+  reference: a 190px block in a box with 20px of bottom padding breaks
+  20px above the page bottom). A cloning box with a height of its own stops repeating
   its edges once that height runs out, and what overflows it goes on
   without them (`pager.clones`). A cloning border-box height is the sum
   of the pieces, edges included, so it is not spanned. A box crossing
