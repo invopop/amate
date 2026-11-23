@@ -27,8 +27,8 @@ hr { border: 1pt inset black; }
 img, svg, embed, object, video { display: inline-block; }
 dt { font-weight: bold; break-after: avoid; }
 dd { margin-left: 22.5pt; margin-bottom: 1em; }
-ol { margin-top: 1.12em; margin-bottom: 1.12em; padding-left: 40pt; list-style-type: decimal; counter-reset: list-item; }
-ul { margin-top: 1.12em; margin-bottom: 1.12em; padding-left: 40pt; list-style-type: disc; counter-reset: list-item; }
+ol { margin-top: 1.12em; margin-bottom: 1.12em; padding-left: 40pt; list-style-type: decimal; }
+ul { margin-top: 1.12em; margin-bottom: 1.12em; padding-left: 40pt; list-style-type: disc; }
 li { display: list-item; }
 ol ul, ul ul, dl ul, ol ol, ul ol, dl ol { margin-top: 0; margin-bottom: 0; }
 ul ul, ol ul { list-style-type: circle; }
@@ -57,7 +57,7 @@ sub, sup { font-size: 0.83em; }
 ::footnote-call { content: counter(footnote); font-size: 83%; vertical-align: super; line-height: none; }
 ::footnote-marker { content: counter(footnote) ". "; white-space: pre; }
 br { display: inline; }
-a[href] { text-decoration: underline; }
+a[href] { color: blue; text-decoration: underline; }
 center { text-align: center; }
 form, fieldset { display: block; }
 input, select, textarea { background: white; }

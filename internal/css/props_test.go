@@ -359,3 +359,28 @@ func TestBorderStyleWithoutWidth(t *testing.T) {
 		}
 	}
 }
+
+// TestListStylePosition checks that the marker position is read from
+// list-style-position and from the list-style shorthand in any order,
+// and that it is inherited.
+func TestListStylePosition(t *testing.T) {
+	for _, c := range []struct {
+		decl     string
+		inside   bool
+		typeWant string
+	}{
+		{"list-style-position: inside", true, "disc"},
+		{"list-style: disc inside", true, "disc"},
+		{"list-style: inside square", true, "square"},
+		{"list-style: square", false, "square"},
+		{"list-style: none outside", false, "none"},
+	} {
+		st := styleOfTag(t, "li { "+c.decl+" }", "<ul><li>x</li></ul>", "li")
+		if st.ListStyleInside != c.inside || st.ListStyleType != c.typeWant {
+			t.Errorf("%s: inside %v type %q, want %v %q", c.decl, st.ListStyleInside, st.ListStyleType, c.inside, c.typeWant)
+		}
+	}
+	if st := styleOfTag(t, "ul { list-style-position: inside }", "<ul><li>x</li></ul>", "li"); !st.ListStyleInside {
+		t.Error("list-style-position not inherited by the item")
+	}
+}

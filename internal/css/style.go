@@ -159,6 +159,9 @@ type Style struct {
 	CaptionSide    string
 
 	ListStyleType string
+	// ListStyleInside is `list-style-position: inside`: the marker is the
+	// first inline content of the item instead of hanging left of it.
+	ListStyleInside bool
 
 	BreakInside Break
 	BreakBefore Break
@@ -273,6 +276,7 @@ func inheritFrom(parent *Style) *Style {
 	st.BorderSpacing = parent.BorderSpacing
 	st.CaptionSide = parent.CaptionSide
 	st.ListStyleType = parent.ListStyleType
+	st.ListStyleInside = parent.ListStyleInside
 	st.Orphans = parent.Orphans
 	st.Widows = parent.Widows
 	st.Quotes = parent.Quotes

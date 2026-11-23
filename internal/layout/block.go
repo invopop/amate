@@ -540,6 +540,12 @@ func (d *Doc) layoutBlockBox(b *Box, x, y, cbW, cbH float64, cbHKnown bool, fl *
 	if pg.active() {
 		d.lastLeft = leftPageAt(pg, y)
 	}
+	if b.Style.Display == css.DisplayListItem && !b.Style.ListStyleInside {
+		// An outside marker hangs left of the item's first line.
+		if holder, marker := leadingMarker(b, "marker"); marker != nil {
+			holder.Hang = d.markerWidth(marker)
+		}
+	}
 	if b.Style.MarginOutsideSet || b.Style.MarginInsideSet {
 		// margin-outside / margin-inside name a side by the page the box
 		// lands on; resolve them for this layout of the box.
@@ -1481,7 +1487,11 @@ func assignCounters(root *Box) map[string]*Box {
 			}
 			resets := st.CounterReset
 			if b.Tag() == "ol" || b.Tag() == "ul" {
-				resets = append([]css.CounterOp{{Name: "list-item", Value: 0}}, resets...)
+				start := 0
+				if n, err := strconv.Atoi(strings.TrimSpace(attr(b.Node, "start"))); err == nil && b.Tag() == "ol" {
+					start = n - 1
+				}
+				resets = append([]css.CounterOp{{Name: "list-item", Value: start}}, resets...)
 			}
 			for _, op := range resets {
 				if op.Name == "page" || op.Name == "pages" || op.Name == "footnote" {

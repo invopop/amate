@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/invopop/amate/internal/css"
 	"github.com/invopop/amate/internal/layout"
 	"github.com/invopop/amate/internal/pdf"
 	"golang.org/x/net/html"
@@ -76,4 +77,38 @@ func add(a, b string) string {
 	x, _ := strconv.ParseFloat(a, 64)
 	y, _ := strconv.ParseFloat(b, 64)
 	return strconv.FormatFloat(x+y, 'f', -1, 64)
+}
+
+// TestBorderShades checks the reference's 3D border colours: inset and
+// outset shade whole sides, the dark side at half the colour and the
+// light side halfway to white; groove and ridge shade each half.
+func TestBorderShades(t *testing.T) {
+	c := css.Color{R: 0.8, G: 0.4, B: 0.2, A: 1}
+	dark := pdf.Color{R: 0.4, G: 0.2, B: 0.1, A: 1}
+	light := pdf.Color{R: 0.9, G: 0.7, B: 0.6, A: 1}
+	for _, tc := range []struct {
+		style        css.BorderStyle
+		side         int
+		outer, inner pdf.Color
+	}{
+		{css.BorderInset, css.Top, dark, dark},
+		{css.BorderInset, css.Right, light, light},
+		{css.BorderOutset, css.Left, light, light},
+		{css.BorderOutset, css.Bottom, dark, dark},
+		{css.BorderGroove, css.Top, dark, light},
+		{css.BorderGroove, css.Bottom, light, dark},
+		{css.BorderRidge, css.Left, light, dark},
+		{css.BorderRidge, css.Right, dark, light},
+		{css.BorderSolid, css.Top, col(c), col(c)},
+	} {
+		o, i := shades(css.Border{Width: 4, Style: tc.style, Color: c}, tc.side)
+		if !closeColor(o, tc.outer) || !closeColor(i, tc.inner) {
+			t.Errorf("style %d side %d: %v/%v, want %v/%v", tc.style, tc.side, o, i, tc.outer, tc.inner)
+		}
+	}
+}
+
+func closeColor(a, b pdf.Color) bool {
+	d := func(x, y float64) bool { return x-y < 1e-9 && y-x < 1e-9 }
+	return d(a.R, b.R) && d(a.G, b.G) && d(a.B, b.B) && d(a.A, b.A)
 }

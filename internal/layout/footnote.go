@@ -54,7 +54,7 @@ func (d *Doc) placeFootnotes(pg *pager, lineY, lineH float64, fns []*Box) float6
 	var frags []*Fragment
 	total := 0.0
 	for _, fn := range fns {
-		if holder, marker := footnoteMarker(fn); marker != nil && !fn.Style.FootnoteInside {
+		if holder, marker := leadingMarker(fn, "footnote-marker"); marker != nil && !fn.Style.FootnoteInside {
 			holder.Hang = d.markerWidth(marker)
 		}
 		f := d.layoutBlockBox(fn, fnX, 0, fnW, 0, false, &floatCtx{}, nil, &margins{}, layoutOpts{forceW: -1, forceH: -1})
@@ -130,17 +130,17 @@ func (d *Doc) placeFootnotes(pg *pager, lineY, lineH float64, fns []*Box) float6
 	return lineY
 }
 
-// footnoteMarker finds a footnote body's marker box and the block whose
-// first line holds it (the body, or an anonymous block wrapping its
-// leading inline content).
-func footnoteMarker(fn *Box) (holder, marker *Box) {
-	holder = fn
+// leadingMarker finds the marker box with the given pseudo name that
+// starts b's content, and the block whose first line holds it (b, or the
+// first block, anonymous or not, that b's content starts with).
+func leadingMarker(b *Box, pseudo string) (holder, marker *Box) {
+	holder = b
 	for len(holder.Children) > 0 {
 		c := holder.Children[0]
-		if c.Pseudo == "footnote-marker" {
+		if c.Pseudo == pseudo {
 			return holder, c
 		}
-		if c.Kind != BlockBox || !c.Anonymous {
+		if c.Kind != BlockBox {
 			break
 		}
 		holder = c

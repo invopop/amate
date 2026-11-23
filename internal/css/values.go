@@ -234,6 +234,12 @@ const (
 	BorderDashed
 	BorderDotted
 	BorderDouble
+	// The 3D styles shade each side of the border colour: inset and
+	// outset whole sides, groove and ridge each half of a side.
+	BorderInset
+	BorderOutset
+	BorderGroove
+	BorderRidge
 )
 
 // Border is one computed side.

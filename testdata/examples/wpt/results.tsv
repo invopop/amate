@@ -22,7 +22,7 @@ css/css-break/background-image-002.html	reftest	fail	30261 pixels differ, by up 
 css/css-break/background-image-003.html	reftest	fail	1107 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/background-image-004.html	reftest	fail	741 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/background-image-005.html	reftest	fail	217 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-break/background-image-006.html	reftest	fail	361 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
+css/css-break/background-image-006.html	reftest	fail	217 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
 css/css-break/background-image-007.html	reftest	pass	
 css/css-break/become-unfragmented-001.html	reftest	pass	
 css/css-break/block-001-wm-vlr-print.html	reftest	pass	
@@ -1325,7 +1325,7 @@ css/css-content/attr-case-sensitivity-001.html	reftest	fail	390 pixels differ, b
 css/css-content/attr-case-sensitivity-002.html	reftest	fail	371 pixels differ, by up to 255 (css/css-content/attr-case-sensitivity-ref-002.html)
 css/css-content/attr-case-sensitivity-003.html	reftest	pass	
 css/css-content/attr-case-sensitivity-004.html	reftest	fail	10000 pixels differ, by up to 255 (css/reference/ref-filled-green-100px-square.xht)
-css/css-content/attr-chained-pseudo-001.html	reftest	fail	387 pixels differ, by up to 255 (css/css-content/attr-chained-pseudo-001-ref.html)
+css/css-content/attr-chained-pseudo-001.html	reftest	fail	18 pixels differ, by up to 255 (css/css-content/attr-chained-pseudo-001-ref.html)
 css/css-content/content-none-select-1.html	reftest	pass	
 css/css-content/crashtests/content-disallowed-url.html	crashtest	pass	
 css/css-content/crashtests/generated-counter.html	crashtest	pass	
@@ -1769,14 +1769,14 @@ css/css-multicol/multicol-height-block-child-001.xht	reftest	pass
 css/css-multicol/multicol-inherit-001.xht	reftest	fail	13249 pixels differ, by up to 255 (css/css-multicol/multicol-inherit-001-ref.xht)
 css/css-multicol/multicol-inherit-002.xht	reftest	fail	15383 pixels differ, by up to 255 (css/css-multicol/multicol-inherit-002-ref.xht)
 css/css-multicol/multicol-inherit-003.xht	reftest	fail	7168 pixels differ, by up to 255 (css/css-multicol/multicol-inherit-3-ref.xht)
-css/css-multicol/multicol-list-item-001.xht	reftest	fail	20000 pixels differ, by up to 255 (css/css-multicol/multicol-list-item-001-ref.xht)
-css/css-multicol/multicol-list-item-002.html	reftest	fail	4350 pixels differ, by up to 255 (css/css-multicol/multicol-list-item-002-ref.html)
-css/css-multicol/multicol-list-item-003.html	reftest	fail	965 pixels differ, by up to 255 (css/css-multicol/multicol-list-item-003-ref.html)
-css/css-multicol/multicol-list-item-004.html	reftest	fail	2272 pixels differ, by up to 255 (css/css-multicol/multicol-list-item-004-ref.html)
-css/css-multicol/multicol-list-item-005.html	reftest	fail	2150 pixels differ, by up to 255 (css/css-multicol/multicol-list-item-005-ref.html)
+css/css-multicol/multicol-list-item-001.xht	reftest	fail	2000 pixels differ, by up to 255 (css/css-multicol/multicol-list-item-001-ref.xht)
+css/css-multicol/multicol-list-item-002.html	reftest	fail	3100 pixels differ, by up to 255 (css/css-multicol/multicol-list-item-002-ref.html)
+css/css-multicol/multicol-list-item-003.html	reftest	fail	502 pixels differ, by up to 255 (css/css-multicol/multicol-list-item-003-ref.html)
+css/css-multicol/multicol-list-item-004.html	reftest	fail	1180 pixels differ, by up to 255 (css/css-multicol/multicol-list-item-004-ref.html)
+css/css-multicol/multicol-list-item-005.html	reftest	fail	1190 pixels differ, by up to 255 (css/css-multicol/multicol-list-item-005-ref.html)
 css/css-multicol/multicol-list-item-006.html	reftest	pass	
 css/css-multicol/multicol-list-item-007.html	reftest	pass	
-css/css-multicol/multicol-list-item-008.html	reftest	fail	904 pixels differ, by up to 255 (css/css-multicol/multicol-list-item-008-ref.html)
+css/css-multicol/multicol-list-item-008.html	reftest	pass	
 css/css-multicol/multicol-loads-indefinitely-001-crash.html	crashtest	pass	
 css/css-multicol/multicol-margin-001.xht	reftest	pass	
 css/css-multicol/multicol-margin-002.xht	reftest	pass	
@@ -1843,7 +1843,7 @@ css/css-multicol/multicol-rule-fraction-002.xht	reftest	fail	1401 pixels differ,
 css/css-multicol/multicol-rule-fraction-003.xht	reftest	fail	384 pixels differ, by up to 203 (css/css-multicol/multicol-rule-fraction-3-ref.xht)
 css/css-multicol/multicol-rule-groove-000.xht	reftest	fail	830 pixels differ, by up to 255 (css/css-multicol/multicol-rule-groove-000-ref.xht)
 css/css-multicol/multicol-rule-hidden-000.xht	reftest	fail	1180 pixels differ, by up to 255 (css/css-multicol/multicol-rule-hidden-000-ref.xht)
-css/css-multicol/multicol-rule-inset-000.xht	reftest	fail	830 pixels differ, by up to 255 (css/css-multicol/multicol-rule-ridge-000-ref.xht)
+css/css-multicol/multicol-rule-inset-000.xht	reftest	fail	1080 pixels differ, by up to 255 (css/css-multicol/multicol-rule-ridge-000-ref.xht)
 css/css-multicol/multicol-rule-large-001.xht	reftest	fail	9321 pixels differ, by up to 255 (css/css-multicol/multicol-rule-large-001-ref.xht)
 css/css-multicol/multicol-rule-large-002.xht	visual	rendered	1 pages
 css/css-multicol/multicol-rule-nested-balancing-001.html	reftest	fail	623 pixels differ, by up to 255 (css/css-multicol/multicol-rule-nested-balancing-001-ref.html)
@@ -1851,7 +1851,7 @@ css/css-multicol/multicol-rule-nested-balancing-002.html	reftest	fail	294 pixels
 css/css-multicol/multicol-rule-nested-balancing-003.html	reftest	fail	300 pixels differ, by up to 255 (css/css-multicol/multicol-rule-nested-balancing-003-ref.html)
 css/css-multicol/multicol-rule-nested-balancing-004.html	reftest	pass	
 css/css-multicol/multicol-rule-none-000.xht	reftest	fail	1180 pixels differ, by up to 255 (css/css-multicol/multicol-rule-hidden-000-ref.xht)
-css/css-multicol/multicol-rule-outset-000.xht	reftest	fail	830 pixels differ, by up to 255 (css/css-multicol/multicol-rule-groove-000-ref.xht)
+css/css-multicol/multicol-rule-outset-000.xht	reftest	fail	1080 pixels differ, by up to 255 (css/css-multicol/multicol-rule-groove-000-ref.xht)
 css/css-multicol/multicol-rule-percent-001.xht	reftest	fail	26000 pixels differ, by up to 255 (css/css-multicol/multicol-containing-002-ref.xht)
 css/css-multicol/multicol-rule-px-001.xht	reftest	fail	144 pixels differ, by up to 203 (css/css-multicol/multicol-rule-ref.xht)
 css/css-multicol/multicol-rule-ridge-000.xht	reftest	fail	830 pixels differ, by up to 255 (css/css-multicol/multicol-rule-ridge-000-ref.xht)
@@ -1924,8 +1924,8 @@ css/css-multicol/multicol-span-all-dynamic-remove-007.html	reftest	pass
 css/css-multicol/multicol-span-all-fieldset-001.html	reftest	fail	3988 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-fieldset-001-ref.html)
 css/css-multicol/multicol-span-all-fieldset-002.html	reftest	fail	5037 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-fieldset-002-ref.html)
 css/css-multicol/multicol-span-all-fieldset-003.html	reftest	fail	3988 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-fieldset-003-ref.html)
-css/css-multicol/multicol-span-all-list-item-001.html	reftest	fail	16273 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-list-item-001-ref.html)
-css/css-multicol/multicol-span-all-list-item-002.html	reftest	fail	16273 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-list-item-002-ref.html)
+css/css-multicol/multicol-span-all-list-item-001.html	reftest	pass	
+css/css-multicol/multicol-span-all-list-item-002.html	reftest	pass	
 css/css-multicol/multicol-span-all-margin-001.xht	reftest	fail	18821 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-margin-001-ref.xht)
 css/css-multicol/multicol-span-all-margin-002.xht	reftest	fail	9560 pixels differ, by up to 255 (css/css-multicol/multicol-span-all-margin-002-ref.xht)
 css/css-multicol/multicol-span-all-margin-003.html	reftest	pass	

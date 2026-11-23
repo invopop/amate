@@ -411,6 +411,22 @@ reference PDF:
   box's own; the body's does when the root has none (`canvasBox`).
 - **A border with a style and no width is `medium`**, 1.6875pt, whether
   `border`, `border-style` or a side's longhand sets it.
+- **3D borders shade the border colour**: the dark shade is the colour
+  halved, the light one halfway to white. `inset` draws the top and left
+  dark and the bottom and right light, `outset` the reverse; `groove`
+  shades the outer half of each side like `inset` and the inner half the
+  other way, `ridge` the reverse (`shades`). The default `hr` is a 1pt
+  inset border, black over grey.
+- **List markers hang outside the item** by default: the marker's right
+  edge, its trailing space included, meets the start of the item's first
+  line, like an outside footnote marker (`Box.Hang`). An item whose
+  content starts with a block carries its marker on that block's first
+  line (`sinkMarker`). Numbered markers are the `list-item` counter and
+  `. `, counting from an `ol`'s `start`; `list-style-position: inside`
+  makes the marker the line's first text. Links with an `href` are blue.
+- **Anonymous blocks and markers take none of their parent's
+  background or shadow**, so a gradient on a block mixing blocks and
+  text is painted once, by the block.
 - **`@page` selector lists** (`@page chapter1, chapter2:left { … }`) give
   one rule per selector sharing the declarations; `:recto` and `:verso`
   read as `:right` and `:left`.

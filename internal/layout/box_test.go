@@ -100,6 +100,22 @@ func TestClearfixPseudo(t *testing.T) {
 	}
 }
 
+// TestAnonymousBlockBackground checks that the anonymous block around
+// inline content after a block child takes none of its parent's
+// background or shadow, so a gradient is painted once, by the parent.
+func TestAnonymousBlockBackground(t *testing.T) {
+	r := layoutHTML(t, `<style>#h{background:linear-gradient(red,blue) url(x.png);box-shadow:2pt 2pt black}</style>`+
+		`<div id="h"><h1>Title</h1><button>Go</button></div>`)
+	h := byID(t, r, "h")
+	anon := h.Children[len(h.Children)-1]
+	if !anon.Box.Anonymous {
+		t.Fatalf("last child of #h is %s, want the anonymous block", anon.Box.Kind)
+	}
+	if st := anon.Box.Style; st.BackgroundGradient != nil || st.BackgroundImage != "" || st.BoxShadow != nil {
+		t.Errorf("anonymous block has gradient %v, image %q, shadow %v; want none", st.BackgroundGradient, st.BackgroundImage, st.BoxShadow)
+	}
+}
+
 // TestBuildTreeRunningFooter checks that the position: running(footer)
 // element of a gobl.html invoice is lifted out of the flow into the
 // running map, which the page margin boxes draw from.
@@ -226,5 +242,41 @@ func TestNoScript(t *testing.T) {
 		if shown == scripting {
 			t.Errorf("scripting=%v: noscript content shown=%v", scripting, shown)
 		}
+	}
+}
+
+// TestListMarkers checks list markers against the reference: an outside
+// marker ends where the item's text starts, numbered lists count from
+// `start`, an item starting with a paragraph carries its marker on the
+// paragraph's first line, and an inside marker is the line's first text.
+func TestListMarkers(t *testing.T) {
+	r := layoutHTML(t, `<style>body{margin:0;font-family:"Liberation Sans";font-size:10pt}</style>`+
+		`<ul><li id="u">ITEMU</li></ul>`+
+		`<ol start="9"><li>NINE</li><li id="ten">TEN</li></ol>`+
+		`<ol><li><p id="p">PARA</p></li></ol>`+
+		`<ul style="list-style:square inside"><li id="in">INSIDE</li></ul>`)
+	word := func(w string) *Fragment {
+		f := findFrag(r, func(f *Fragment) bool { return f.Text != nil && strings.TrimSpace(string(f.Text.Runes)) == w })
+		if f == nil {
+			t.Fatalf("no text fragment %q", w)
+		}
+		return f
+	}
+	for _, c := range []struct {
+		marker, text string
+		gap          float64 // text x minus marker x
+	}{
+		{"•", "ITEMU", 6.28},
+		{"10", "TEN", 16.68},
+		{"1", "PARA", 11.12},
+		{"▪", "INSIDE", 6.32},
+	} {
+		m, txt := word(c.marker), word(c.text)
+		if !near(txt.X-m.X, c.gap) || !near(txt.Y, m.Y) {
+			t.Errorf("%s: marker %q at %.2f,%.2f, text at %.2f,%.2f; want the text %.2f right of it on the same line", c.text, c.marker, m.X, m.Y, txt.X, txt.Y, c.gap)
+		}
+	}
+	if in, u := byID(t, r, "in"), byID(t, r, "u"); !near(word("▪").X-in.X, word("ITEMU").X-u.X) {
+		t.Errorf("inside marker at %.2f in its item, want at the item's content edge like the outside item's text", word("▪").X-in.X)
 	}
 }

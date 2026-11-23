@@ -652,16 +652,53 @@ func (pt *Painter) borders(f *layout.Fragment) {
 			}
 			continue
 		}
-		switch side {
-		case css.Top:
-			pt.page.FillRect(f.X, f.Y, f.W, bw, c)
-		case css.Bottom:
-			pt.page.FillRect(f.X, f.Y+f.H-bw, f.W, bw, c)
-		case css.Left:
-			pt.page.FillRect(f.X, f.Y, bw, f.H, c)
-		case css.Right:
-			pt.page.FillRect(f.X+f.W-bw, f.Y, bw, f.H, c)
+		outer, inner := shades(b[side], side)
+		if outer == inner {
+			pt.borderBand(f, side, 0, bw, outer)
+			continue
 		}
+		pt.borderBand(f, side, 0, bw/2, outer)
+		pt.borderBand(f, side, bw/2, bw, inner)
+	}
+}
+
+// shades returns the colours of the outer and inner halves of a border
+// side: the border colour for the flat styles, and for the 3D ones the
+// colour darkened to half (top and left of inset) or lightened halfway to
+// white (its bottom and right), as the reference shades them.
+func shades(b css.Border, side int) (outer, inner pdf.Color) {
+	c := col(b.Color)
+	dark := pdf.Color{R: c.R / 2, G: c.G / 2, B: c.B / 2, A: c.A}
+	light := pdf.Color{R: (c.R + 1) / 2, G: (c.G + 1) / 2, B: (c.B + 1) / 2, A: c.A}
+	topLeft := side == css.Top || side == css.Left
+	switch b.Style {
+	case css.BorderInset, css.BorderOutset:
+		if topLeft == (b.Style == css.BorderInset) {
+			return dark, dark
+		}
+		return light, light
+	case css.BorderGroove, css.BorderRidge:
+		if topLeft == (b.Style == css.BorderGroove) {
+			return dark, light
+		}
+		return light, dark
+	}
+	return c, c
+}
+
+// borderBand fills the part of a border side from depth from to depth to,
+// measured inwards from the border edge.
+func (pt *Painter) borderBand(f *layout.Fragment, side int, from, to float64, c pdf.Color) {
+	t := to - from
+	switch side {
+	case css.Top:
+		pt.page.FillRect(f.X, f.Y+from, f.W, t, c)
+	case css.Bottom:
+		pt.page.FillRect(f.X, f.Y+f.H-to, f.W, t, c)
+	case css.Left:
+		pt.page.FillRect(f.X+from, f.Y, t, f.H, c)
+	case css.Right:
+		pt.page.FillRect(f.X+f.W-to, f.Y, t, f.H, c)
 	}
 }
 

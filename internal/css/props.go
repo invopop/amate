@@ -148,8 +148,14 @@ func borderStyleWord(t Token) (BorderStyle, bool) {
 		return BorderDotted, true
 	case "double":
 		return BorderDouble, true
-	case "groove", "ridge", "inset", "outset":
-		return BorderSolid, true
+	case "inset":
+		return BorderInset, true
+	case "outset":
+		return BorderOutset, true
+	case "groove":
+		return BorderGroove, true
+	case "ridge":
+		return BorderRidge, true
 	}
 	return 0, false
 }
@@ -1342,20 +1348,22 @@ func (c *ctx) applyColumns(st *Style, name string, v []Token, t Token, word stri
 		st.TableLayout = word
 	case "caption-side":
 		st.CaptionSide = word
+	case "list-style-position":
+		if word == "inside" || word == "outside" {
+			st.ListStyleInside = word == "inside"
+		}
 	case "list-style", "list-style-type":
 		for _, tk := range v {
-			if tk.Type == TokIdent {
-				w := strings.ToLower(tk.Text)
-				switch w {
-				case "inside", "outside":
-					continue
-				}
-				st.ListStyleType = w
-				return true
-			}
-			if tk.Type == TokString {
+			switch {
+			case tk.Type == TokString:
 				st.ListStyleType = tk.Text
-				return true
+			case tk.Type != TokIdent:
+			case strings.EqualFold(tk.Text, "inside") || strings.EqualFold(tk.Text, "outside"):
+				if name == "list-style" {
+					st.ListStyleInside = strings.EqualFold(tk.Text, "inside")
+				}
+			default:
+				st.ListStyleType = strings.ToLower(tk.Text)
 			}
 		}
 	default:
@@ -2103,7 +2111,7 @@ func isInherited(name string) bool {
 	case "color", "font-family", "font-size", "font-weight", "font-style", "font", "line-height",
 		"text-align", "text-transform", "white-space", "word-break", "overflow-wrap", "word-wrap",
 		"text-wrap", "text-indent", "letter-spacing", "word-spacing", "direction", "writing-mode", "text-orientation", "visibility",
-		"border-collapse", "border-spacing", "caption-side", "list-style", "list-style-type",
+		"border-collapse", "border-spacing", "caption-side", "list-style", "list-style-type", "list-style-position",
 		"orphans", "widows", "quotes":
 		return true
 	}
@@ -2192,6 +2200,11 @@ func copyProp(dst, src *Style, name string) {
 		dst.BorderSpacing = src.BorderSpacing
 	case "list-style-type", "list-style":
 		dst.ListStyleType = src.ListStyleType
+		if name == "list-style" {
+			dst.ListStyleInside = src.ListStyleInside
+		}
+	case "list-style-position":
+		dst.ListStyleInside = src.ListStyleInside
 	case "content":
 		dst.Content, dst.ContentSet = src.Content, src.ContentSet
 	}

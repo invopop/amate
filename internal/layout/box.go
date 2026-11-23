@@ -3,6 +3,7 @@ package layout
 
 import (
 	"bytes"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -371,7 +372,11 @@ func (b *builder) children(n *html.Node, box *Box) {
 	b.pseudo(n, box, "before")
 	if box.Style.Display == css.DisplayListItem {
 		marker := &Box{Node: n, Style: markerStyle(box.Style), Kind: InlineBox, Marker: true, Pseudo: "marker"}
-		if txt := markerText(box.Style.ListStyleType); txt != "" {
+		if t := box.Style.ListStyleType; numbered(t) {
+			marker.add(&Box{Kind: TextBox, Text: []rune("0"), Style: marker.Style, Node: n, Pseudo: "counter:list-item:" + t})
+			marker.add(&Box{Kind: TextBox, Text: []rune(". "), Style: marker.Style, Node: n})
+			box.add(marker)
+		} else if txt := markerText(t); txt != "" {
 			marker.add(&Box{Kind: TextBox, Text: []rune(txt), Style: marker.Style, Node: n})
 			box.add(marker)
 		}
@@ -405,6 +410,48 @@ func (b *builder) children(n *html.Node, box *Box) {
 		}
 	}
 	b.pseudo(n, box, "after")
+	if box.Style.Display == css.DisplayListItem {
+		sinkMarker(box)
+	}
+}
+
+// sinkMarker moves a list item's marker into the block its content starts
+// with, so the marker sits on that block's first line rather than on a
+// line of its own.
+func sinkMarker(li *Box) {
+	i := slices.IndexFunc(li.Children, func(c *Box) bool { return c.Marker })
+	if i < 0 {
+		return
+	}
+	marker := li.Children[i]
+	target := li
+	for {
+		first := firstInFlow(target.Children, marker)
+		if first == nil || first.Kind != BlockBox {
+			break
+		}
+		target = first
+	}
+	if target == li {
+		return
+	}
+	li.Children = slices.Delete(li.Children, i, i+1)
+	marker.Parent = target
+	target.Children = slices.Insert(target.Children, 0, marker)
+}
+
+// firstInFlow returns the first child that is neither skip, collapsible
+// whitespace, a float nor positioned out of flow.
+func firstInFlow(children []*Box, skip *Box) *Box {
+	for _, c := range children {
+		switch {
+		case c == skip, isWhitespaceText(c):
+		case c.Kind != TextBox && (c.Style.Float != css.FloatNone || c.Style.Position == css.PositionAbsolute || c.Style.Position == css.PositionFixed):
+		default:
+			return c
+		}
+	}
+	return nil
 }
 
 // pseudo builds the ::before or ::after box of n, when it generates one.
@@ -546,9 +593,20 @@ func markerStyle(parent *css.Style) *css.Style {
 		st.Border[i] = css.Border{}
 	}
 	st.Background = css.Transparent
+	st.BackgroundImage, st.BackgroundGradient = "", nil
+	st.BoxShadow = nil
 	st.ContentSet = false
 	st.Content = nil
 	return st
+}
+
+// numbered reports a list-style-type whose marker is the item's number.
+func numbered(t string) bool {
+	switch t {
+	case "decimal", "decimal-leading-zero", "lower-alpha", "upper-alpha", "lower-roman", "upper-roman", "lower-latin", "upper-latin":
+		return true
+	}
+	return false
 }
 
 func markerText(t string) string {
@@ -561,8 +619,6 @@ func markerText(t string) string {
 		return "◦ "
 	case "square":
 		return "▪ "
-	case "decimal", "decimal-leading-zero", "lower-alpha", "upper-alpha", "lower-roman", "upper-roman", "lower-latin", "upper-latin":
-		return "" // numbered markers need counters; rendered via counter boxes later
 	}
 	if len(t) > 0 && !strings.ContainsAny(t, " ") && len([]rune(t)) <= 3 {
 		return t + " "
@@ -765,6 +821,8 @@ func anonymousStyle(parent *css.Style) *css.Style {
 	}
 	st.Radius = [4]float64{}
 	st.Background = css.Transparent
+	st.BackgroundImage, st.BackgroundGradient = "", nil
+	st.BoxShadow = nil
 	st.ContentSet, st.Content = false, nil
 	st.BreakInside, st.BreakBefore, st.BreakAfter = css.BreakAuto, css.BreakAuto, css.BreakAuto
 	st.PageGroupStart = false
