@@ -355,7 +355,11 @@ reference PDF:
   materialised in order as layout reaches them, each with its own size,
   margins and margin boxes, so the flow strip is cut at per-page content
   heights; the flow keeps the first page's content width (left and right
-  pages mirror their margins). `break-before: left | right` (`verso` | `recto`) inserts a
+  pages mirror their margins), the first page being the one the content
+  starts on. A box starts on the named page of its first child when both
+  are blocks (the start page value, `startPage`; a flex container's
+  first item does not name its page), so an outer name that gives way at
+  once to the current one breaks nothing. `break-before: left | right` (`verso` | `recto`) inserts a
   blank page when needed. A forced break on a page that holds no box
   yet (only ancestors' top edges) takes effect in place; any box placed
   on the page before it, an empty block, a zero-height one or an
@@ -507,9 +511,14 @@ reference PDF:
   margin boxes, resolved per page like page counters. `<title>` assigns
   from page one.
 - **Page counter resets** (`counter-reset: page n` restarts numbering on
-  the element's page) and **cross-references**: `target-counter(attr(href),
+  the element's page; `counter-increment: page n` in @page sets each
+  page's step) and **cross-references**: `target-counter(attr(href),
   page)` lays the document out a second time with the page numbers filled
-  in; other counters read a snapshot taken at the target element.
+  in; other counters read a snapshot taken at the target element. A
+  counter that @page rules increment belongs to the page context: it
+  counts pages from 0 whatever the document sets, a margin box's own
+  `counter-reset` nests an instance inside it and its increments add to
+  the innermost (`pageCounter`, measured).
   `content: leader(pattern)` takes the width left on its line and fills
   it with the pattern, the copies ending at the right edge.
 - **Page floats**: `float: bottom` sits at the bottom of the current page

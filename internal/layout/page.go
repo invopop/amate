@@ -142,6 +142,14 @@ func layoutDocStream(ctx context.Context, doc *html.Node, res *css.Resolver, fon
 		}
 		d.curPage = n
 		d.counters["page"] = d.pageNumbers[n]
+		for _, op := range st.Counters {
+			if op.Name != "page" {
+				if d.pageCtx == nil {
+					d.pageCtx = map[string]int{}
+				}
+				d.pageCtx[op.Name] += op.Value
+			}
+		}
 		p.MarginBox = d.layoutMarginBoxes(st)
 		// Fixed boxes repeat on every page, placed against its page area.
 		for _, ab := range d.root.Abs {
@@ -251,15 +259,11 @@ func fragmentTops(root *Fragment) map[*Box]float64 {
 	return tops
 }
 
-// pageNumbers gives each page its page counter: consecutive from 1,
-// restarted where an element carries counter-reset: page.
+// pageNumbers gives each page its page counter: each page adds the
+// increment its @page rules give the page counter (1 without one), and
+// an element's counter-reset: page sets the value on the page it starts.
 func pageNumbers(root *Box, tops map[*Box]float64, seq *pageSeq, pages int) []int {
-	nums := make([]int, pages)
-	for i := range nums {
-		nums[i] = i + 1
-	}
-	type reset struct{ page, value int }
-	var resets []reset
+	resets := map[int]int{}
 	var walk func(b *Box)
 	walk = func(b *Box) {
 		for _, op := range b.Style.CounterReset {
@@ -267,7 +271,7 @@ func pageNumbers(root *Box, tops map[*Box]float64, seq *pageSeq, pages int) []in
 				continue
 			}
 			if y, ok := tops[b]; ok {
-				resets = append(resets, reset{seq.pageOf(y), op.Value})
+				resets[seq.pageOf(y)] = op.Value
 			}
 		}
 		for _, c := range b.Children {
@@ -275,11 +279,21 @@ func pageNumbers(root *Box, tops map[*Box]float64, seq *pageSeq, pages int) []in
 		}
 	}
 	walk(root)
-	sort.SliceStable(resets, func(a, b int) bool { return resets[a].page < resets[b].page })
-	for _, r := range resets {
-		for i := r.page; i < pages; i++ {
-			nums[i] = r.value + i - r.page
+	seq.ensure(pages - 1)
+	nums := make([]int, pages)
+	cur := 0
+	for i := range nums {
+		inc := 1
+		for _, op := range seq.styles[i].Counters {
+			if op.Name == "page" {
+				inc = op.Value
+			}
 		}
+		cur += inc
+		if v, ok := resets[i]; ok {
+			cur = v
+		}
+		nums[i] = cur
 	}
 	return nums
 }
@@ -435,7 +449,9 @@ type pageSeq struct {
 }
 
 func newPageSeq(d *Doc) *pageSeq {
-	s := &pageSeq{d: d, tops: []float64{0}, nextFirst: true}
+	// The first page is the one the document's content starts on, so
+	// the flow takes its size.
+	s := &pageSeq{d: d, tops: []float64{0}, nextFirst: true, curName: startPage(d.root)}
 	s.materialise()
 	return s
 }

@@ -1687,6 +1687,19 @@ func (d *Doc) dynamicText(b *Box) (string, bool) {
 	switch {
 	case strings.HasPrefix(b.Pseudo, "counter:"):
 		return d.counterText(b), true
+	case strings.HasPrefix(b.Pseudo, "counters:") && d.pageCtx != nil:
+		parts := strings.SplitN(b.Pseudo, ":", 4)
+		if vals, ok := d.pageCounter(b, parts[1]); ok {
+			style, sep := styleOf(parts), ""
+			if len(parts) > 3 {
+				sep = parts[3]
+			}
+			out := make([]string, len(vals))
+			for i, v := range vals {
+				out[i] = formatCounter(v, style)
+			}
+			return strings.Join(out, sep), true
+		}
 	case strings.HasPrefix(b.Pseudo, "string:"):
 		return d.stringText(b), true
 	}
@@ -1756,6 +1769,9 @@ func (d *Doc) counterText(b *Box) string {
 	case "pages":
 		return formatCounter(d.counters["pages"], style)
 	}
+	if vals, ok := d.pageCounter(b, parts[1]); ok {
+		return formatCounter(vals[len(vals)-1], style)
+	}
 	if as, ok := d.counterPages[parts[1]]; ok {
 		// In a page margin box: the value from the first reset or
 		// increment on the page, else the one carried from before
@@ -1773,6 +1789,30 @@ func (d *Doc) counterText(b *Box) string {
 		return formatCounter(v, style)
 	}
 	return string(b.Text)
+}
+
+// pageCounter returns the instances of a counter the page context
+// increments, outermost first, as a margin box's content sees them: the
+// page's value, then one the box's own counter-reset nests inside it,
+// with the box's increments added to the innermost (measured). It
+// reports false for a counter the @page rules do not increment.
+func (d *Doc) pageCounter(b *Box, name string) ([]int, bool) {
+	v, ok := d.pageCtx[name]
+	if !ok {
+		return nil, false
+	}
+	vals := []int{v}
+	for _, op := range b.Style.CounterReset {
+		if op.Name == name {
+			vals = append(vals, op.Value)
+		}
+	}
+	for _, op := range b.Style.CounterIncrement {
+		if op.Name == name {
+			vals[len(vals)-1] += op.Value
+		}
+	}
+	return vals, true
 }
 
 func formatCounter(v int, style string) string {
@@ -1885,10 +1925,11 @@ func (d *Doc) pageBreakBefore(c *Box, pg *pager, y float64) (float64, bool) {
 	brk := breakBeforeOf(c)
 	forced := forcedBreak(brk, pg)
 	newName := false
+	name := startPage(c)
 	if pg.seq != nil {
 		// page is inherited, so an empty name is the default page: leaving
 		// a named page for it is a change too.
-		newName = st.PageName != pg.seq.nameAt(y)
+		newName = name != pg.seq.nameAt(y)
 	}
 	group := st.PageGroupStart && pg.seq != nil
 	if !forced && !newName && !group {
@@ -1917,7 +1958,7 @@ func (d *Doc) pageBreakBefore(c *Box, pg *pager, y float64) (float64, bool) {
 		if newName || group {
 			// A page group start does not make its first page match
 			// :first (measured: only the document's first page does).
-			pg.seq.restart(pg.seq.pageOf(y), st.PageName, false)
+			pg.seq.restart(pg.seq.pageOf(y), name, false)
 		}
 	}
 	if y > y0+0.01 {
@@ -1929,6 +1970,22 @@ func (d *Doc) pageBreakBefore(c *Box, pg *pager, y float64) (float64, bool) {
 		d.forcedTo = y
 	}
 	return y, true
+}
+
+// startPage is the named page a box starts on (CSS Paged Media 3 §4.1,
+// the start page value): that of its first in-flow child when both are
+// blocks, else its own (measured: a flex container's first item does
+// not name its page).
+func startPage(b *Box) string {
+	name := b.Style.PageName
+	for b.Kind == BlockBox {
+		first := firstInFlow(b.Children, nil)
+		if first == nil || first.Kind != BlockBox {
+			break
+		}
+		b, name = first, first.Style.PageName
+	}
+	return name
 }
 
 // pageTopMargins is the margin accumulator for content starting a page

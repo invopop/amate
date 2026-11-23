@@ -2096,12 +2096,12 @@ css/css-page/margin-boxes/content-004-print.html	reftest	fail	49 pixels differ, 
 css/css-page/margin-boxes/content-005-print.html	reftest	fail	49 pixels differ, by up to 64 (css/css-page/margin-boxes/content-005-print-ref.html)
 css/css-page/margin-boxes/content-006-print.html	reftest	fail	1 pages, reference 3 (css/css-page/margin-boxes/content-005-print-ref.html)
 css/css-page/margin-boxes/content-007-print.html	reftest	fail	49 pixels differ, by up to 64 (css/css-page/margin-boxes/content-005-print-ref.html)
-css/css-page/margin-boxes/content-008-print.html	reftest	fail	324 pixels differ, by up to 255 (css/css-page/margin-boxes/content-008-print-ref.html)
-css/css-page/margin-boxes/content-009-print.html	reftest	fail	267 pixels differ, by up to 255 (css/css-page/margin-boxes/content-009-print-ref.html)
-css/css-page/margin-boxes/content-010-print.html	reftest	fail	357 pixels differ, by up to 255 (css/css-page/margin-boxes/content-010-print-ref.html)
-css/css-page/margin-boxes/content-011-print.html	reftest	fail	850 pixels differ, by up to 255 (css/css-page/margin-boxes/content-011-print-ref.html)
-css/css-page/margin-boxes/content-012-print.html	reftest	fail	1125 pixels differ, by up to 255 (css/css-page/margin-boxes/content-012-print-ref.html)
-css/css-page/margin-boxes/content-013-print.html	reftest	fail	673 pixels differ, by up to 255 (css/css-page/margin-boxes/content-013-print-ref.html)
+css/css-page/margin-boxes/content-008-print.html	reftest	fail	49 pixels differ, by up to 64 (css/css-page/margin-boxes/content-008-print-ref.html)
+css/css-page/margin-boxes/content-009-print.html	reftest	fail	49 pixels differ, by up to 64 (css/css-page/margin-boxes/content-009-print-ref.html)
+css/css-page/margin-boxes/content-010-print.html	reftest	fail	424 pixels differ, by up to 255 (css/css-page/margin-boxes/content-010-print-ref.html)
+css/css-page/margin-boxes/content-011-print.html	reftest	fail	849 pixels differ, by up to 255 (css/css-page/margin-boxes/content-011-print-ref.html)
+css/css-page/margin-boxes/content-012-print.html	reftest	fail	1064 pixels differ, by up to 255 (css/css-page/margin-boxes/content-012-print-ref.html)
+css/css-page/margin-boxes/content-013-print.html	reftest	fail	798 pixels differ, by up to 255 (css/css-page/margin-boxes/content-013-print-ref.html)
 css/css-page/margin-boxes/dimensions-001-print.html	reftest	fail	3888 pixels differ, by up to 255 (css/css-page/margin-boxes/dimensions-001-print-ref.html)
 css/css-page/margin-boxes/dimensions-002-print.html	reftest	fail	5159 pixels differ, by up to 255 (css/css-page/margin-boxes/dimensions-002-print-ref.html)
 css/css-page/margin-boxes/dimensions-003-print.html	reftest	fail	6024 pixels differ, by up to 255 (css/css-page/margin-boxes/dimensions-003-print-ref.html)
@@ -2199,7 +2199,7 @@ css/css-page/page-margin-auto-print.html	reftest	fail	162298 pixels differ, by u
 css/css-page/page-margin-negative-print.tentative.html	reftest	fail	2 pages, reference 1 (css/css-page/page-margin-negative-print-ref.tentative.html)
 css/css-page/page-name-000-print.html	reftest	pass	
 css/css-page/page-name-000.xht	visual	rendered	1 pages
-css/css-page/page-name-001-print.html	reftest	fail	3390 pixels differ, by up to 255 (css/css-page/page-name-001-ref.html)
+css/css-page/page-name-001-print.html	reftest	pass	
 css/css-page/page-name-002-print.html	reftest	pass	
 css/css-page/page-name-003-print.html	reftest	fail	1 pages, reference 2 (css/css-page/page-name-003-print-ref.html)
 css/css-page/page-name-abspos-001-print.html	reftest	pass	
@@ -2214,7 +2214,7 @@ css/css-page/page-name-canvas-002-print.html	reftest	pass
 css/css-page/page-name-canvas-003-print.html	reftest	pass	
 css/css-page/page-name-canvas-004-print.html	reftest	pass	
 css/css-page/page-name-display-none-child-print.html	reftest	fail	3 pages, reference 2 (css/css-page/page-name-display-none-child-print-ref.html)
-css/css-page/page-name-fixed-pos-001-print.html	reftest	fail	3 pages, reference 2 (css/css-page/page-name-fixed-pos-001-print-ref.html)
+css/css-page/page-name-fixed-pos-001-print.html	reftest	pass	
 css/css-page/page-name-flex-001-print.html	reftest	pass	
 css/css-page/page-name-flex-002-print.html	reftest	pass	
 css/css-page/page-name-flex-003-print.html	reftest	pass	
@@ -2234,17 +2234,17 @@ css/css-page/page-name-orthogonal-writing-001-print.html	reftest	pass
 css/css-page/page-name-orthogonal-writing-002-print.html	reftest	fail	42 pixels differ, by up to 252 (css/css-page/page-name-orthogonal-writing-002-print-ref.html)
 css/css-page/page-name-orthogonal-writing-003-print.html	reftest	pass	
 css/css-page/page-name-orthogonal-writing-004-print.html	reftest	pass	
-css/css-page/page-name-propagated-001-print.html	reftest	fail	2 pages, reference 1 (css/css-page/page-name-propagated-001-print-ref.html)
-css/css-page/page-name-propagated-002-print.html	reftest	fail	4 pages, reference 3 (css/css-page/page-name-propagated-002-print-ref.html)
-css/css-page/page-name-propagated-003-print.html	reftest	fail	3 pages, reference 1 (css/css-page/page-name-propagated-003-print-ref.html)
-css/css-page/page-name-propagated-004-print.html	reftest	fail	3 pages, reference 2 (css/css-page/page-name-propagated-004-print-ref.html)
+css/css-page/page-name-propagated-001-print.html	reftest	pass	
+css/css-page/page-name-propagated-002-print.html	reftest	pass	
+css/css-page/page-name-propagated-003-print.html	reftest	pass	
+css/css-page/page-name-propagated-004-print.html	reftest	pass	
 css/css-page/page-name-propagated-005-print.html	reftest	pass	
 css/css-page/page-name-propagated-006-print.html	reftest	pass	
 css/css-page/page-name-propagated-007-print.html	reftest	pass	
 css/css-page/page-name-propagated-008-print.html	reftest	pass	
 css/css-page/page-name-propagated-009-print.html	reftest	pass	
 css/css-page/page-name-siblings-001-print.html	reftest	pass	
-css/css-page/page-name-siblings-002-print.html	reftest	fail	3 pages, reference 2 (css/css-page/page-name-siblings-print-ref.html)
+css/css-page/page-name-siblings-002-print.html	reftest	pass	
 css/css-page/page-name-siblings-003-print.html	reftest	pass	
 css/css-page/page-name-siblings-004-print.html	reftest	pass	
 css/css-page/page-name-siblings-005-print.html	reftest	fail	3 pages, reference 2 (css/css-page/page-name-siblings-print-ref.html)
@@ -2275,11 +2275,11 @@ css/css-page/page-size-006-print.html	reftest	fail	740 pixels differ, by up to 2
 css/css-page/page-size-006.xht	visual	rendered	1 pages
 css/css-page/page-size-007-print.html	reftest	fail	4 pages, reference 6 (css/css-page/page-size-007-print-ref.html)
 css/css-page/page-size-007.xht	visual	rendered	1 pages
-css/css-page/page-size-008-print.html	reftest	fail	8 pages, reference 6 (css/css-page/page-size-008-print-ref.html)
+css/css-page/page-size-008-print.html	reftest	fail	4 pages, reference 6 (css/css-page/page-size-008-print-ref.html)
 css/css-page/page-size-008.xht	visual	rendered	1 pages
-css/css-page/page-size-009-print.html	reftest	fail	81122 pixels differ, by up to 255 (css/css-page/page-size-009-print-ref.html)
+css/css-page/page-size-009-print.html	reftest	fail	80000 pixels differ, by up to 255 (css/css-page/page-size-009-print-ref.html)
 css/css-page/page-size-009.xht	visual	rendered	1 pages
-css/css-page/page-size-010-print.html	reftest	fail	191995 pixels differ, by up to 255 (css/css-page/page-size-010-print-ref.html)
+css/css-page/page-size-010-print.html	reftest	fail	105007 pixels differ, by up to 255 (css/css-page/page-size-010-print-ref.html)
 css/css-page/page-size-010.xht	visual	rendered	1 pages
 css/css-page/page-size-011-print.html	reftest	fail	page 7 is (480,288), reference (666,945) (css/css-page/page-size-011-print-ref.html)
 css/css-page/page-size-011.xht	visual	rendered	1 pages

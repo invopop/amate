@@ -214,6 +214,10 @@ type Doc struct {
 	// counterPages lists each element counter's assignments by page once
 	// layout is done, for page margin boxes (nil during layout).
 	counterPages map[string][]counterAssign
+	// pageCtx holds the counters the @page rules increment, other than
+	// page, with their values on the page whose margin boxes are being
+	// laid out; nil during the flow's layout.
+	pageCtx map[string]int
 	// ctx ends the layout early: checked once per page and per table row.
 	ctx context.Context
 	// seq is the page sequence of the current pass (nil while measuring).

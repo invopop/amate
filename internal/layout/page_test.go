@@ -337,3 +337,43 @@ func TestAbsoluteBoxPageArea(t *testing.T) {
 		t.Errorf("second page's box at y=%.1f, want %.1f (its page area is 192pt tall)", b.Y, want)
 	}
 }
+
+// TestPageContextCounters checks the page counter's increment from @page
+// and the counters the page context keeps apart from the document's: a
+// counter incremented in @page counts pages from 0 whatever the document
+// sets, and a margin box's own counter-reset nests inside it.
+func TestPageContextCounters(t *testing.T) {
+	r := layoutHTML(t, `<style>html { counter-reset: foo 10 }
+@page { size: 300pt 200pt; margin: 30pt; counter-increment: page 2 foo;
+  @top-left { content: counter(page) "/" counter(foo) }
+  @top-right { counter-reset: foo 2; counter-increment: foo; content: counters(foo, ".") } }
+body { margin: 0; font-family: "Liberation Sans"; font-size: 10pt } .b { break-before: page }</style>
+<p>one</p><p class="b">two</p><p class="b">three</p>`)
+	if len(r.Pages) != 3 {
+		t.Fatalf("%d pages, want 3", len(r.Pages))
+	}
+	for i, want := range []string{"2 / 1 1.3", "4 / 2 2.3", "6 / 3 3.3"} {
+		if got := marginText(r.Pages[i]); got != want {
+			t.Errorf("page %d margin text %q, want %q", i+1, got, want)
+		}
+	}
+}
+
+// TestNamedPageStart checks that a box starts on the named page of its
+// first child block (the start page value): no break where an outer
+// name gives way to the same name inside, and the document's first page
+// is the one its content starts on, sizing the flow.
+func TestNamedPageStart(t *testing.T) {
+	r := layoutHTML(t, `<style>@page a { size: 200pt 300pt; margin: 10pt } @page b { size: 400pt 300pt; margin: 10pt }
+body { margin: 0; font-family: "Liberation Sans"; font-size: 10pt }</style>
+<div style="page: a">a</div><div style="page: b"><div style="page: a">b</div><div>c</div></div>`)
+	if len(r.Pages) != 2 {
+		t.Fatalf("%d pages, want 2 (a and b together, then c)", len(r.Pages))
+	}
+	if w := r.Pages[0].W; w != 200 {
+		t.Errorf("first page %gpt wide, want 200 (named page a)", w)
+	}
+	if w := r.Root.W; w != 180 {
+		t.Errorf("flow %gpt wide, want 180 (page a's area)", w)
+	}
+}
