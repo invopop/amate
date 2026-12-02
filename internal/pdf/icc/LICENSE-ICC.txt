@@ -1,0 +1,17 @@
+sRGB_IEC61966-2-1_black_scaled.icc
+
+"sRGB IEC61966-2-1 black scaled", an ICC v2 display profile published by
+the International Color Consortium (https://www.color.org/srgbprofiles.xalter).
+Copyright tag: "Copyright International Color Consortium, 2009".
+sha256: c4c1153168e817be61a676e403c370ce2c485a6bd54fbb59c3850845cfefad00
+
+Licence, as stated at https://www.color.org/profiles2.xalter for profiles
+whose copyright owner is the ICC:
+
+  This profile is made available by the International Color Consortium,
+  and may be copied, distributed, embedded, made, used, and sold without
+  restriction. Altered versions of this profile shall have the original
+  identification and copyright information removed and shall not be
+  misrepresented as the original profile.
+
+The file is embedded unmodified as the PDF/A output intent.

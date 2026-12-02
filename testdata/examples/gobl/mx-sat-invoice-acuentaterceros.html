@@ -1,0 +1,852 @@
+<html data-theme="light"><head><title>Invoice LMC-002</title><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Geist+Mono:wght@100..900&display=swap" rel="stylesheet"><style type="text/css">@page {
+    font-family: "Inter", sans-serif;
+    size: A4 portrait;
+    margin: 10mm;
+    margin-bottom: 20mm;
+    counter-increment: page;
+    font-size: 9pt;
+    line-height: 1.5em;
+    color: #030712;
+    font-weight: 400;
+}
+body {
+    font-family: "Inter", sans-serif;
+    font-size: 9pt;
+    line-height: 1.5em;
+    margin: 0;
+    margin-bottom: 0mm;
+    color: #030712;
+}
+@media screen {
+    body {
+        margin: 10mm;
+    }
+    footer.screen {
+        display: block;
+    }
+    footer.print {
+        display: none;
+    }
+}
+article.envelope {
+    min-height: 100%;
+}
+article,
+section,
+header,
+div,
+h1,
+h2,
+h3,
+h4,
+table,
+th,
+td,
+p {
+    font-size: 1em;
+    margin: 0;
+}
+h1,
+h2,
+h3,
+h4 {
+    font-weight: 500;
+    color: #4b5563;
+}
+a {
+    color: #4b5563;
+}
+table {
+    border-spacing: 0;
+    border-collapse: collapse;
+    line-height: 1.5;
+}
+th,
+td {
+    text-align: left;
+    break-inside: avoid;
+}
+code {
+    font-family: "Geist Mono", monospace;
+}
+section.footer span.page-number:before {
+    content: counter(page);
+}
+@media print {
+    footer.screen {
+        display: none;
+    }
+    footer.print {
+        display: block;
+    }
+}
+@page {
+    @bottom-center {
+        content: element(footer);
+    }
+}
+footer {
+    height: 12mm;
+    text-align: right;
+    padding: 4mm 0mm;
+}
+footer.print {
+    position: running(footer);
+}
+footer.screen {
+    padding: 2mm 0mm;
+}
+footer .page-number {
+    content: counter(page);
+}
+footer .pages-number {
+    content: counter(pages);
+}
+footer .gobl-logo {
+    float: left;
+}
+footer.print .notes:after {
+    content: " · ";
+}
+footer .gobl-logo img {
+    width: 8mm;
+    height: 8mm;
+}
+footer.print .gobl-logo {
+    margin-top: -7mm;
+}
+@page {
+    @prince-overlay {
+        content: element(watermark);
+    }
+}
+div.watermark {
+    position: running(watermark);
+    font-size: 100pt;
+    font-weight: 700;
+    color: #6B727D26;
+    text-align: center;
+    width: 100%;
+    line-height: 1;
+    z-index: 0;
+    --wm-transform: rotate(-30deg) scale(1.1);
+    transform: var(--wm-transform);
+}
+@media screen {
+    div.watermark {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%) var(--wm-transform);
+    }
+}</style><style type="text/css">header {
+    width: 100%;
+    display: flex;
+    flex-flow: row wrap;
+    border-bottom: 0.5px solid #e5e7eb;
+}
+.invoice.din5008 section.title {
+    min-height: 30mm;
+    max-height: 30mm;
+}
+.invoice.din5008 section.summary {
+    padding-left: 6mm;
+}
+.invoice.din5008 > header {
+    flex-flow: row wrap;
+}
+.invoice.din5008 > header > div {
+    flex-basis: 50%;
+}
+
+.invoice.din5008 > header section.customer {
+    min-height: 45mm;
+    padding-top: 2mm !important;
+    padding-left: 0 !important;
+    max-width: 85mm;
+    border-top: 0 !important;
+}
+.invoice.din5008 > header section.customer > .party-border {
+    padding-left: 10mm;
+    border-left: 0.5px solid #e5e7eb;
+}
+.invoice.din5008 > header section.supplier {
+    padding: 6mm;
+    border-top: 0.5px solid #e5e7eb;
+}
+.invoice.din5008 > header > div:first-child {
+    box-sizing: border-box;
+    border-right: 0.5px solid #e5e7eb;
+}
+.invoice code {
+    background: #f3f4f6;
+    border-radius: 1mm;
+    padding: 0.5mm 1mm;
+    white-space: nowrap;
+}
+header.regular div.details {
+    flex: 1;
+    border-right: 0.5px solid #e5e7eb;
+}
+html[dir="rtl"] header.regular div.details {
+    border-right: none;
+    border-left: 0.5px solid #e5e7eb;
+}
+header.regular > div.contacts {
+    flex: 1;
+}
+header.regular > div.contacts > section:first-of-type {
+    padding: 6mm;
+    padding-top: 0mm;
+}
+header.regular > div.contacts > section:not(:first-of-type) {
+    padding: 6mm;
+    border-top: 0.5px solid #e5e7eb;
+}
+header.with-qr > section.qr {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-basis: 50%;
+    padding-bottom: 24px;
+}
+header.with-qr > div.details {
+    flex-basis: 50%;
+    box-sizing: border-box;
+    border-right: 0.5px solid #e5e7eb;
+}
+header.with-qr div.contacts {
+    flex-basis: 100%;
+    display: flex;
+    border-top: 0.5px solid #e5e7eb;
+    gap: 16pt;
+}
+header.with-qr div.contacts section {
+    padding-top: 6mm;
+    padding-bottom: 6mm;
+}
+
+section {
+    padding: 0mm;
+    /* width: 100%; */
+    flex: 100%;
+}
+section.title {
+    padding-top: 0mm;
+    padding-bottom: 6mm;
+}
+section.title .hero {
+    margin-bottom: 6mm;
+    display: flex;
+}
+section.title .alias {
+    font-size: 16pt;
+    font-weight: bold;
+    flex-grow: 1;
+    line-height: 1.2;
+}
+section.title .hero img {
+    max-width: 100%;
+    object-fit: contain;
+}
+section.title .arca-doc-type {
+    border: 1px solid #e5e7eb;
+    border-radius: 1mm;
+    text-transform: uppercase;
+    width: 1.2cm;
+    height: 1.2cm;
+    font-weight: 500;
+    margin: 0 6mm 0 3mm;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+}
+section.title .arca-doc-type .letter {
+    font-size: 18pt;
+    font-weight: 600;
+    line-height: 1;
+}
+section.title .arca-doc-type .code {
+    font-size: 7pt;
+    color: #4b5563;
+    margin-top: 0.5mm;
+    white-space: nowrap;
+    line-height: 1;
+}
+section.title span.paid,
+section.title span.void,
+section.title span.self-billed,
+section.title span.label {
+    font-size: 9pt;
+    font-weight: 400;
+    vertical-align: text-bottom;
+    padding: 0.5mm 1.5mm;
+    border-radius: 1mm;
+    margin-left: 2mm;
+    text-wrap: nowrap;
+    background-color: #5151511a;
+    border: 1px solid #51515133;
+    color: #494949;
+}
+section.title span.paid {
+    background-color: #0290621a;
+    border: 1px solid #02906233;
+    color: #008852;
+}
+section.title span.void {
+    background-color: #D32F2F1A;
+    border: 1px solid #D32F2F33;
+    color: #A32020;
+}
+section.title h2.code,
+section.title .title-group-inline h1 {
+    font-size: 12pt;
+    font-weight: 600;
+}
+section.title .title-group-inline h1,
+section.title .title-group-inline h2 {
+    display: inline-block;
+}
+section.title h2.code {
+    word-break: break-all;
+}
+section.summary {
+    padding-right: 6mm;
+    padding-top: 0mm;
+    padding-bottom: 0mm;
+}
+html[dir="rtl"] section.summary {
+    padding-right: 0mm;
+    padding-left: 6mm;
+}
+section.summary h2.title {
+    display: none;
+}
+section.summary ul {
+    list-style-type: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-flow: row wrap;
+}
+section.summary li {
+    margin-bottom: 6mm;
+    flex: 50%;
+}
+section.summary li:nth-child(even) {
+    padding-left: 3mm;
+    box-sizing: border-box;
+}
+section.summary span.label {
+    display: block;
+    font-weight: 500;
+    color: #4b5563;
+}
+section.summary span.value {
+    display: block;
+}
+section.summary span.date {
+    white-space: nowrap;
+}
+section.lines {
+    order: 5;
+    padding-top: 6mm;
+    padding-bottom: 0mm;
+}
+section.lines h2 {
+    display: none;
+}
+section.lines table,
+section.methods table {
+    width: 100%;
+}
+section.lines th,
+section.lines td,
+section.methods th,
+section.methods td {
+    text-align: left;
+    border-bottom: 0.5px solid #e5e7eb;
+    padding: 1.5mm 2mm;
+    margin: 0px;
+    vertical-align: top;
+}
+section.methods td,
+section.methods th {
+    line-height: 1.4;
+    padding: 2mm;
+}
+section.lines th,
+section.methods th {
+    font-weight: 600;
+    background-color: #f3f4f6;
+}
+section.lines .i,
+section.lines .ref {
+    width: fit-content;
+}
+section.lines .price,
+section.lines .percent,
+section.lines .quantity,
+section.lines .tax,
+section.lines .discount,
+section.lines .charge,
+section.lines .total {
+    text-align: right;
+    width: fit-content;
+    white-space: nowrap;
+}
+section.lines .description {
+    white-space: wrap;
+}
+section.lines .label {
+    font-weight: 500;
+}
+section.lines .subline {
+    display: block;
+    font-size: 0.85em;
+}
+section.lines .subline .label {
+    font-weight: 400;
+}
+section.lines .subline code {
+    padding: 0;
+    background-color: transparent;
+}
+section.lines .subline .label:after {
+    content: ": ";
+}
+section.lines .seller {
+    display: block;
+    padding: 1.5mm 0;
+}
+section.lines .discount-content {
+    display: block;
+}
+section.lines .charge-content {
+    display: block;
+}
+section.lines .charge-content .code:after {
+    content: ": ";
+}
+section.lines .alt-price {
+    display: block;
+    font-size: 0.85em;
+    font-weight: 450;
+    color: #4b5563;
+}
+section.lines tr.breakdown td {
+    color: #4b5563;
+    font-weight: 300;
+}
+section.lines tr.breakdown td.ref {
+    border-bottom-width: 0;
+}
+section.lines tr.breakdown:has(+ :not(.breakdown)) td.ref {
+    border-bottom-width: 0.5px;
+}
+div.totals {
+    order: 8;
+    display: flex;
+    flex-wrap: row;
+    width: 100%;
+    padding-top: 6mm;
+    border-bottom: 0.5px solid #e5e7eb;
+    padding-bottom: 4mm;
+}
+div.totals td,
+div.totals th {
+    padding: 1.5mm 2mm;
+}
+section.totals {
+    order: 2;
+    flex: 1;
+}
+section.totals h2 {
+    display: none;
+}
+section.totals table {
+    padding-right: 1cm;
+    padding-left: 1cm;
+    width: auto;
+    margin-right: 0;
+    margin-left: auto;
+}
+section.totals th {
+    text-align: right;
+    border-top: 0.5px solid #e5e7eb;
+    font-weight: normal;
+}
+section.totals td {
+    text-align: right;
+    border-top: 0.5px solid #e5e7eb;
+}
+section.totals td:last-child {
+    white-space: nowrap;
+    width: 1%;
+}
+section.totals tr:first-child th,
+section.totals tr:first-child td {
+    border-top: 0;
+}
+section.totals tr.strong th,
+section.totals tr.strong td {
+    font-weight: 600;
+}
+section.totals tr.exchange-rate th,
+section.totals tr.exchange-rate td {
+    color: #4b5563;
+}
+article.payment section.totals tr.strong th,
+article.payment section.totals tr.strong td {
+    font-weight: 400;
+}
+section.taxes {
+    order: 1;
+    flex: 1;
+}
+section.taxes h2 {
+    display: none;
+}
+section.taxes table {
+    padding-right: 1cm;
+    padding-left: 1cm;
+    margin-left: 0;
+    width: 90%;
+}
+section.taxes th,
+section.taxes td {
+    text-align: right;
+    padding: 1.5mm 2mm;
+    vertical-align: top;
+}
+section.taxes th {
+    background-color: #f3f4f6;
+    font-weight: 600;
+}
+section.taxes td {
+    border-top: 0.5px solid #e5e7eb;
+}
+section.taxes tr:first-child td {
+    border-top: 0;
+}
+section.taxes th.category,
+section.taxes td.category {
+    text-align: left;
+}
+section.arca-transparency {
+    padding-top: 6mm;
+    break-inside: avoid;
+}
+section.payment {
+    border-bottom: 0.5px solid #e5e7eb;
+    padding: 6mm 0mm;
+    order: 10;
+    display: flex;
+    flex-flow: row;
+    break-inside: avoid;
+}
+section.payment h2.title {
+    display: none;
+}
+section.payment ul {
+    list-style-type: none;
+    margin: 0;
+    padding: 0;
+}
+section.payment ul.terms,
+section.payment ul.instructions {
+    margin-right: 6mm;
+}
+section.payment ul.online-qrs {
+    margin-left: 4mm;
+    text-align: center;
+}
+section.payment ul.online-qrs span.value {
+    margin-top: 1mm;
+}
+section.payment ul.online-qrs span.value + span.value {
+    margin-top: 4mm;
+}
+section.payment ul.online-qrs a.online-qr {
+    display: block;
+    text-decoration: none;
+}
+section.payment ul.online-qrs a.online-qr img {
+    display: block;
+    margin: 0 auto;
+}
+section.payment ul.online-qrs span.button {
+    display: inline-block;
+    margin-top: 2mm;
+    padding: 0.5mm 2mm;
+    border-radius: 1mm;
+    background-color: #f3f4f6;
+    border: 0.5px solid #e5e7eb;
+    color: #030712;
+    font-size: 7pt;
+    line-height: 1.5;
+    max-width: 30mm;
+    overflow-wrap: anywhere;
+}
+section.payment li {
+    margin-bottom: 3mm;
+}
+section.payment li:last-child {
+    margin-bottom: 0;
+}
+section.payment span.label {
+    display: block;
+    font-weight: 500;
+}
+section.payment span.value {
+    display: block;
+}
+section.payment table td {
+    padding-right: 3mm;
+}
+section.payment .due-dates span.percent:before {
+    content: "(";
+}
+section.payment .due-dates span.percent:after {
+    content: ")";
+}
+section.payment .due-dates td.date,
+section.payment .due-dates td.amount {
+    width: fit-content;
+    white-space: nowrap;
+}
+section.payment {
+    border-bottom: 0.5px solid #e5e7eb;
+    padding: 6mm 0mm;
+    order: 10;
+    display: flex;
+    flex-flow: row;
+    break-inside: avoid;
+}
+section.payment h2.title {
+    display: none;
+}
+section.payment ul {
+    list-style-type: none;
+    margin: 0;
+    padding: 0;
+}
+section.methods {
+    display: block;
+}
+section.methods th.num,
+section.methods td.date,
+section.methods td.amount {
+    text-align: right;
+    white-space: nowrap;
+    width: 1%;
+}
+
+section.methods .card-detail,
+section.methods .description,
+section.methods .ref,
+section.methods .credit-transfer,
+section.methods .direct-debit-details,
+section.methods .online {
+    color: #4b5563;
+    font-size: smaller;
+}
+section.methods tfoot th,
+section.methods tfoot td {
+    font-weight: 600;
+    border-top: 0.5px solid #e5e7eb;
+    padding-bottom: 6mm;
+    white-space: nowrap;
+}
+section.methods tfoot th {
+    background-color: white;
+    text-align: right;
+}
+section.tracking {
+    border-bottom: 0.5px solid #e5e7eb;
+    padding: 6mm 0mm;
+    order: 10;
+    display: flex;
+    flex-flow: row;
+    break-inside: avoid;
+}
+section.tracking h2.title {
+    display: none;
+}
+section.tracking ul {
+    list-style-type: none;
+    margin: 0;
+    padding: 0;
+}
+section.tracking li {
+    margin-bottom: 3mm;
+}
+
+section.tracking li:last-child {
+    margin-bottom: 0;
+}
+
+section.tracking span.label {
+    display: block;
+    font-weight: 500;
+}
+
+section.tracking span.value {
+    display: block;
+}
+section.notes {
+    padding-top: 6mm;
+    padding-bottom: 6mm;
+    border-bottom: 0.5px solid #e5e7eb;
+    break-inside: avoid;
+}
+section.notes .note {
+    margin-bottom: 0mm;
+}
+.extensions section {
+    break-inside: avoid;
+    padding-top: 6mm;
+    padding-bottom: 6mm;
+    border-bottom: 0.5px solid #e5e7eb;
+}
+.extensions:empty {
+    display: none;
+}
+.org-party .name {
+    font-weight: 600;
+    font-size: 12pt;
+    line-height: 16pt;
+    padding-bottom: 2pt;
+}
+.arca-vat-legend {
+    text-transform: uppercase;
+}
+.mp-header {
+    float: top;
+    display: none;
+    margin: 0;
+    margin-bottom: 4mm;
+}
+.mp-footer {
+    float: bottom;
+    display: none;
+}
+.mp-header div,
+.mp-footer div,
+.mp-header section,
+.mp-footer section {
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.mp-header section.title {
+    order: 1;
+    flex: 1;
+}
+.mp-header .hero {
+    display: none;
+}
+
+/* used to ensure certain elements don't exceed the page height which is problematic in multipage.js calculations */
+.limited-height {
+    max-height: 80vh;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* used to ensure certain elements don't break to the next line */
+.nowrap {
+    white-space: nowrap;
+}
+</style></head><body><article class="envelope"><footer class="print"><span class="notes">Powered by <a href="https://invopop.com?utm_source=product&utm_medium=pdf&utm_campaign=task">Invopop</a></span><span class="page">Page <span class="page-number">1</span> of <span class="pages-number">1</span></span><div class="gobl-logo"><a href="https://gobl.org"><img src="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPCEtLSBHZW5lcmF0b3I6IEFkb2JlIElsbHVzdHJhdG9yIDI1LjQuMSwgU1ZHIEV4cG9ydCBQbHVnLUluIC4gU1ZHIFZlcnNpb246IDYuMDAgQnVpbGQgMCkgIC0tPgo8c3ZnIHZlcnNpb249IjEuMSIgaWQ9IkNhcGFfMSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB4bWxuczp4bGluaz0iaHR0cDovL3d3dy53My5vcmcvMTk5OS94bGluayIgeD0iMHB4IiB5PSIwcHgiCgkgdmlld0JveD0iMCAwIDE4MC42IDIxOC44IiBzdHlsZT0iZW5hYmxlLWJhY2tncm91bmQ6bmV3IDAgMCAxODAuNiAyMTguODsiIHhtbDpzcGFjZT0icHJlc2VydmUiPgo8Zz4KCTxwYXRoIGQ9Ik0xNzIsMTI3LjVWMzIuNmMwLTEuNC0wLjctMi44LTEuOS0zLjZjLTEuMi0wLjgtMi43LTAuOS00LTAuM2wtMzguOCwxNi44di0yN2MwLTEuNC0wLjctMi44LTEuOS0zLjYKCQljLTEuMi0wLjgtMi43LTAuOS00LTAuNEw4Mi42LDMxLjN2LTI3YzAtMS40LTAuNy0yLjgtMS45LTMuNmMtMS4yLTAuOC0yLjctMC45LTQtMC40TDExLDI4LjdjLTEuNiwwLjctMi42LDIuMi0yLjYsMy45djk0LjkKCQljMCwxLjQsMC43LDIuOCwxLjksMy42YzAuNywwLjUsMS41LDAuNywyLjMsMC43YzAuNiwwLDEuMS0wLjEsMS43LTAuM2wzOC44LTE2Ljh2MjdjMCwxLjQsMC43LDIuOCwxLjksMy42CgkJYzAuNywwLjUsMS41LDAuNywyLjMsMC43YzAuNiwwLDEuMS0wLjEsMS43LTAuM2wzOC44LTE2Ljh2MjdjMCwxLjQsMC43LDIuOCwxLjksMy42YzAuNywwLjUsMS41LDAuNywyLjMsMC43CgkJYzAuNiwwLDEuMS0wLjEsMS43LTAuM2w2NS42LTI4LjRDMTcxLDEzMC44LDE3MiwxMjkuMiwxNzIsMTI3LjV6IE0xNjMuNSwxMjQuN2wtNTcuMSwyNC43di0yNC4ybDE4LjMtNy45YzEuNi0wLjcsMi42LTIuMiwyLjYtMy45CgkJVjY0bC04LjUsMy43djQyLjhsLTEyLjQsNS40bC04LjUsMy43bC0zNi4yLDE1LjZWMTExbDE4LjMtNy45YzEuNi0wLjcsMi42LTIuMiwyLjYtMy45VjQ5LjhsLTguNSwzLjd2NDIuOGwtMTIuNCw1LjRsLTguNSwzLjcKCQlMMTcsMTIxVjM1LjRsNTcuMS0yNC43VjM1bC0xOC4zLDcuOWMtMS42LDAuNy0yLjYsMi4yLTIuNiwzLjl2NDkuM2w4LjUtMy43VjQ5LjZsMTIuNC01LjRsOC41LTMuN2wzNi4yLTE1LjZ2MjQuMmwtMTguMyw3LjkKCQljLTEuNiwwLjctMi42LDIuMi0yLjYsMy45djQ5LjNsOC41LTMuN1Y2My44bDEyLjQtNS40bDguNS0zLjdsMzYuMi0xNS42VjEyNC43eiIvPgoJPGc+CgkJPGc+CgkJCTxwYXRoIGQ9Ik00NC4yLDE4Ny40Yy0yLjMtNy4xLTkuNC0xMS40LTIwLjEtMTEuNEM5LjEsMTc2LDAsMTg0LjcsMCwxOTcuNGMwLDEzLDkuMSwyMS41LDIzLDIxLjVjMTYsMCwyMi45LTguNiwyMi45LTIwLjUKCQkJCWMwLTEuMiwwLTIuNS0wLjMtMy44SDIzLjJ2N2gxMi41YzAuMiw1LjYtNS4yLDkuNC0xMS45LDkuNGMtOC42LDAtMTMtNS4zLTEzLTEzLjZjMC04LjMsNC41LTEzLjgsMTIuMy0xMy44CgkJCQljNC42LDAsOC40LDEuOSw5LjksNi4yTDQ0LjIsMTg3LjR6Ii8+CgkJCTxwYXRoIGQ9Ik03NC42LDIxMC45Yy03LjYsMC0xMi40LTUuMy0xMi40LTEzLjVjMC04LjMsNC44LTEzLjUsMTIuNC0xMy41YzcuNiwwLDEyLjQsNS4yLDEyLjQsMTMuNQoJCQkJQzg3LDIwNS43LDgyLjIsMjEwLjksNzQuNiwyMTAuOXogTTc0LjYsMjE4LjhjMTQsMCwyMy4xLTguMywyMy4xLTIxLjRjMC0xMy4xLTkuMS0yMS40LTIzLjEtMjEuNHMtMjMuMSw4LjMtMjMuMSwyMS40CgkJCQlDNTEuNiwyMTAuNSw2MC43LDIxOC44LDc0LjYsMjE4Ljh6Ii8+CgkJCTxwYXRoIGQ9Ik0xMjUsMjEwLjdoLTExLjJ2LTEwLjNoMTEuM2M0LjIsMCw2LjMsMiw2LjMsNS4xQzEzMS40LDIwOC40LDEyOS40LDIxMC43LDEyNSwyMTAuN3ogTTExMy44LDE4NC4yaDEwLjYKCQkJCWM0LjMsMCw1LjksMi4xLDUuOSw0LjZjMCwyLjYtMS40LDQuOS01LjksNC45aC0xMC42VjE4NC4yeiBNMTMzLjQsMTk2LjVjNS0xLjIsNy42LTQuNyw3LjYtOWMwLTUuOS00LjMtMTAuMy0xMy44LTEwLjNoLTIzLjYKCQkJCXY0MC41aDI0LjFjOS45LDAsMTQuNC01LjEsMTQuNC0xMS41QzE0Mi4xLDIwMC45LDEzOS4xLDE5Ny40LDEzMy40LDE5Ni41eiIvPgoJCQk8cG9seWdvbiBwb2ludHM9IjE0OS4yLDE3Ny4yIDE0OS4yLDIxNy43IDE4MC42LDIxNy43IDE4MC42LDIwOS41IDE1OS40LDIwOS41IDE1OS40LDE3Ny4yIAkJCSIvPgoJCTwvZz4KCTwvZz4KPC9nPgo8L3N2Zz4K" alt="GOBL"></a></div></footer><article class="invoice"><header class="regular"><div class="details"><section class="title"><div class="hero"><div class="alias">ESCUELA KEMPER URGATE</div></div><div class="title-group"><h1 class="type">Invoice</h1> <h2 class="code">LMC-002</h2></div></section><section class="summary"><h2 class="title">Summary</h2><ul><li class="issue-date"><span class="label">Issue date</span> <span class="value date">2026-03-24 · 01:42</span></li><li class="currency"><span class="label">Currency</span> <span class="value">Mexican Peso (MXN)</span></li><li class="tax-ext"><span class="label">Place of issue</span> <span class="value">26015</span></li><li class="tax-ext"><span class="label">Payment Method</span> <span class="value">PPD</span></li></ul></section></div><div class="contacts"><section class="supplier"><div class="party-border"><h2>Supplier</h2><div class="org-party"><div class="name">ESCUELA KEMPER URGATE</div>       <div class="tax-id">RFC: (MX) EKU9003173C9</div> <div class="party-extension">Régimen fiscal: 601</div>  </div></div></section><section class="customer"><div class="party-border"><h2>Customer</h2><div class="org-party"><div class="name">UNIVERSIDAD ROBOTICA ESPAÑOLA</div>   <div class="org-address"><span>86991 </span></div>    <div class="tax-id">RFC: (MX) URE180429TM6</div> <div class="party-extension">Régimen fiscal: 601</div><div class="party-extension">Uso CFDI: G01</div>  </div></div></section></div></header><section class="lines"><h2>Lines</h2><table><thead><tr><th class="ref">#</th><th class="description">Description</th><th class="quantity">Qty.</th><th class="price">Price</th><th class="tax">VAT</th><th class="total">Total</th></tr></thead><tbody><tr data-subtotal="$200.00"><td class="ref">1</td><td class="description"><div class="limited-height"><span>Venta en consignación</span> <span class="subline"><span class="label">Clave SAT</span> <code>50211502</code></span><span class="seller"><span class="subline"><span class="label">A cuenta de terceros</span><br>RFC:  <code>XIA190128J61</code>  · Razón social:  <code>XENON INDUSTRIAL ARTICLES</code>  · Régimen:  <code>601</code>  · CP:  <code>76343</code></span></span></div></td><td class="quantity">2</td><td class="price">$100.00 </td><td class="tax">16.0% </td><td class="total">$200.00</td></tr></tbody></table></section><div class="tail"><div class="totals"><section class="totals"><h2>Totals</h2><table><tbody><tr class="sum strong"><th>Sum</th><td>$200.00</td></tr><tr class="tax"><th>Tax</th><td>$32.00</td></tr><tr class="payable strong"><th>Total to pay</th><td>$232.00</td></tr></tbody></table></section><section class="taxes"><h2>Taxes</h2><table><thead><tr><th class="category">Tax</th><th class="base">Base</th><th class="rate">Rate</th><th class="amount">Amount</th></tr></thead> <tbody><tr><td rowspan="1" class="category">VAT</td><td class="base">$200.00</td><td class="rate">16.0%</td><td class="amount">$32.00 </td></tr></tbody></table></section></div><div class="extensions"></div></div></article><div id="mp-header-templ" class="mp-header"><div class="totals"><section class="totals"><table><tbody><tr class="strong"><th>Brought forward</th><td class="amount">$0.00</td></tr></tbody></table></section><section class="title"><div class="hero"><div class="alias">ESCUELA KEMPER URGATE</div></div><div class="title-group"><h1 class="type">Invoice</h1> <h2 class="code">LMC-002</h2></div></section></div></div><div id="mp-footer-templ" class="mp-footer"><div class="totals"><section class="totals"><table><tbody><tr class="strong"><th>Carried forward</th><td class="amount">$0.00</td></tr></tbody></table></section></div></div><script type="text/javascript">Prince.trackBoxes = true;
+Prince.registerPostLayoutFunc(insertPageBreaks(1));
+
+const headerTemplate = document.getElementById("mp-header-templ");
+const footerTemplate = document.getElementById("mp-footer-templ");
+
+function insertPageBreaks(fromPage) {
+  return function () {
+    const tail = document.querySelector(".tail");
+    const boxes = tail.getPrinceBoxes();
+    const tailPage = boxes[0].pageNum;
+
+    var inserted = false;
+    for (let page = fromPage; page < tailPage; page++) {
+      insertTemplate(footerTemplate, page);
+      insertTemplate(headerTemplate, page + 1);
+      inserted = true;
+    }
+
+    if (fromPage == 1) {
+      // We've just inserted page breaks for the first time, we need to do
+      // another pass, after Prince has refreshed the layout, just in case the
+      // tail was pushed further, which would require more page breaks.
+      Prince.registerPostLayoutFunc(insertPageBreaks(tailPage));
+    } else {
+      // We've made two passes of inserting page breaks, we continue by updating
+      // the amounts in the page breaks.
+      if (inserted) {
+        // DOM has changed, we need to wait for Prince to refresh the layout
+        // before we can update the amounts
+        Prince.registerPostLayoutFunc(updatePageBreakAmounts);
+      } else {
+        // DOM has not changed, we must update the amounts immediately
+        updatePageBreakAmounts();
+      }
+    }
+  }
+}
+
+function updatePageBreakAmounts() {
+  const lines = document.querySelectorAll("tr[data-subtotal]");
+  if (lines.length == 0) return;
+
+  let prevSubtotal = "";
+  let prevPage = 1;
+
+  // Iterate over the lines and update page break amounts
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const boxes = line.getPrinceBoxes();
+    const page = boxes[0].pageNum
+
+    if (page > prevPage) {
+      updatePageBreakAmount("mp-footer-" + prevPage, prevSubtotal);
+      updatePageBreakAmount("mp-header-" + page, prevSubtotal);
+    }
+
+    prevSubtotal = line.getAttribute("data-subtotal");
+    prevPage = page;
+  }
+
+  // Iterate over the remaining pages until the tail and update the page breaks
+  const totals = document.querySelector(".tail");
+  const boxes = totals.getPrinceBoxes();
+  const tailPage = boxes[0].pageNum;
+
+  for (let page = prevPage; page < tailPage; page++) {
+    updatePageBreakAmount("mp-footer-" + page, prevSubtotal);
+    updatePageBreakAmount("mp-header-" + (page + 1), prevSubtotal);
+  }
+}
+
+function insertTemplate(template, page) {
+  const id = template.id.replace("-templ", "-" + page);
+  const el = template.cloneNode(true);
+  el.id = id;
+  el.setAttribute("style", "-prince-float-defer-page: " + (page - 1));
+  el.style.display = "block";
+
+  const body = document.getElementsByTagName('body')[0];
+  body.insertBefore(el, body.firstChild);
+}
+
+function updatePageBreakAmount(id, amount) {
+  const el = document.getElementById(id);
+  if (el) {
+    el.querySelector(".amount").textContent = amount;
+  }
+}
+</script><footer class="screen"><span class="notes">Powered by <a href="https://invopop.com?utm_source=product&utm_medium=pdf&utm_campaign=task">Invopop</a></span><div class="gobl-logo"><a href="https://gobl.org"><img src="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPCEtLSBHZW5lcmF0b3I6IEFkb2JlIElsbHVzdHJhdG9yIDI1LjQuMSwgU1ZHIEV4cG9ydCBQbHVnLUluIC4gU1ZHIFZlcnNpb246IDYuMDAgQnVpbGQgMCkgIC0tPgo8c3ZnIHZlcnNpb249IjEuMSIgaWQ9IkNhcGFfMSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB4bWxuczp4bGluaz0iaHR0cDovL3d3dy53My5vcmcvMTk5OS94bGluayIgeD0iMHB4IiB5PSIwcHgiCgkgdmlld0JveD0iMCAwIDE4MC42IDIxOC44IiBzdHlsZT0iZW5hYmxlLWJhY2tncm91bmQ6bmV3IDAgMCAxODAuNiAyMTguODsiIHhtbDpzcGFjZT0icHJlc2VydmUiPgo8Zz4KCTxwYXRoIGQ9Ik0xNzIsMTI3LjVWMzIuNmMwLTEuNC0wLjctMi44LTEuOS0zLjZjLTEuMi0wLjgtMi43LTAuOS00LTAuM2wtMzguOCwxNi44di0yN2MwLTEuNC0wLjctMi44LTEuOS0zLjYKCQljLTEuMi0wLjgtMi43LTAuOS00LTAuNEw4Mi42LDMxLjN2LTI3YzAtMS40LTAuNy0yLjgtMS45LTMuNmMtMS4yLTAuOC0yLjctMC45LTQtMC40TDExLDI4LjdjLTEuNiwwLjctMi42LDIuMi0yLjYsMy45djk0LjkKCQljMCwxLjQsMC43LDIuOCwxLjksMy42YzAuNywwLjUsMS41LDAuNywyLjMsMC43YzAuNiwwLDEuMS0wLjEsMS43LTAuM2wzOC44LTE2Ljh2MjdjMCwxLjQsMC43LDIuOCwxLjksMy42CgkJYzAuNywwLjUsMS41LDAuNywyLjMsMC43YzAuNiwwLDEuMS0wLjEsMS43LTAuM2wzOC44LTE2Ljh2MjdjMCwxLjQsMC43LDIuOCwxLjksMy42YzAuNywwLjUsMS41LDAuNywyLjMsMC43CgkJYzAuNiwwLDEuMS0wLjEsMS43LTAuM2w2NS42LTI4LjRDMTcxLDEzMC44LDE3MiwxMjkuMiwxNzIsMTI3LjV6IE0xNjMuNSwxMjQuN2wtNTcuMSwyNC43di0yNC4ybDE4LjMtNy45YzEuNi0wLjcsMi42LTIuMiwyLjYtMy45CgkJVjY0bC04LjUsMy43djQyLjhsLTEyLjQsNS40bC04LjUsMy43bC0zNi4yLDE1LjZWMTExbDE4LjMtNy45YzEuNi0wLjcsMi42LTIuMiwyLjYtMy45VjQ5LjhsLTguNSwzLjd2NDIuOGwtMTIuNCw1LjRsLTguNSwzLjcKCQlMMTcsMTIxVjM1LjRsNTcuMS0yNC43VjM1bC0xOC4zLDcuOWMtMS42LDAuNy0yLjYsMi4yLTIuNiwzLjl2NDkuM2w4LjUtMy43VjQ5LjZsMTIuNC01LjRsOC41LTMuN2wzNi4yLTE1LjZ2MjQuMmwtMTguMyw3LjkKCQljLTEuNiwwLjctMi42LDIuMi0yLjYsMy45djQ5LjNsOC41LTMuN1Y2My44bDEyLjQtNS40bDguNS0zLjdsMzYuMi0xNS42VjEyNC43eiIvPgoJPGc+CgkJPGc+CgkJCTxwYXRoIGQ9Ik00NC4yLDE4Ny40Yy0yLjMtNy4xLTkuNC0xMS40LTIwLjEtMTEuNEM5LjEsMTc2LDAsMTg0LjcsMCwxOTcuNGMwLDEzLDkuMSwyMS41LDIzLDIxLjVjMTYsMCwyMi45LTguNiwyMi45LTIwLjUKCQkJCWMwLTEuMiwwLTIuNS0wLjMtMy44SDIzLjJ2N2gxMi41YzAuMiw1LjYtNS4yLDkuNC0xMS45LDkuNGMtOC42LDAtMTMtNS4zLTEzLTEzLjZjMC04LjMsNC41LTEzLjgsMTIuMy0xMy44CgkJCQljNC42LDAsOC40LDEuOSw5LjksNi4yTDQ0LjIsMTg3LjR6Ii8+CgkJCTxwYXRoIGQ9Ik03NC42LDIxMC45Yy03LjYsMC0xMi40LTUuMy0xMi40LTEzLjVjMC04LjMsNC44LTEzLjUsMTIuNC0xMy41YzcuNiwwLDEyLjQsNS4yLDEyLjQsMTMuNQoJCQkJQzg3LDIwNS43LDgyLjIsMjEwLjksNzQuNiwyMTAuOXogTTc0LjYsMjE4LjhjMTQsMCwyMy4xLTguMywyMy4xLTIxLjRjMC0xMy4xLTkuMS0yMS40LTIzLjEtMjEuNHMtMjMuMSw4LjMtMjMuMSwyMS40CgkJCQlDNTEuNiwyMTAuNSw2MC43LDIxOC44LDc0LjYsMjE4Ljh6Ii8+CgkJCTxwYXRoIGQ9Ik0xMjUsMjEwLjdoLTExLjJ2LTEwLjNoMTEuM2M0LjIsMCw2LjMsMiw2LjMsNS4xQzEzMS40LDIwOC40LDEyOS40LDIxMC43LDEyNSwyMTAuN3ogTTExMy44LDE4NC4yaDEwLjYKCQkJCWM0LjMsMCw1LjksMi4xLDUuOSw0LjZjMCwyLjYtMS40LDQuOS01LjksNC45aC0xMC42VjE4NC4yeiBNMTMzLjQsMTk2LjVjNS0xLjIsNy42LTQuNyw3LjYtOWMwLTUuOS00LjMtMTAuMy0xMy44LTEwLjNoLTIzLjYKCQkJCXY0MC41aDI0LjFjOS45LDAsMTQuNC01LjEsMTQuNC0xMS41QzE0Mi4xLDIwMC45LDEzOS4xLDE5Ny40LDEzMy40LDE5Ni41eiIvPgoJCQk8cG9seWdvbiBwb2ludHM9IjE0OS4yLDE3Ny4yIDE0OS4yLDIxNy43IDE4MC42LDIxNy43IDE4MC42LDIwOS41IDE1OS40LDIwOS41IDE1OS40LDE3Ny4yIAkJCSIvPgoJCTwvZz4KCTwvZz4KPC9nPgo8L3N2Zz4K" alt="GOBL"></a></div></footer></article></body></html>

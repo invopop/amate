@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("<div style=\"display:flex;gap:1em;flex-wrap:wrap\"><span style=\"flex:1\">a</span><b style=\"opder:-1\">b</b></div><div style=\"display:grid;grid-temrlate-columns:1fr 2fr;grid-auto-flow:dense\">1<i style=\"grid-column:span 2\">2</i></div>")

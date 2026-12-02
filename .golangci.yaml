@@ -1,0 +1,39 @@
+version: "2"
+output:
+  formats:
+    text:
+      path: stdout
+linters:
+  enable:
+    - errname
+    # - goconst # Disabled due to "composite literal elements" check
+    - gocyclo
+    - misspell
+    - nakedret
+    - revive
+    - unconvert
+    - unparam
+    - zerologlint
+  settings:
+    gocyclo:
+      # Layout and parsing passes are switch-heavy; nothing is exempted.
+      min-complexity: 60
+    staticcheck:
+      checks:
+        - all
+  exclusions:
+    generated: lax
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  exclusions:
+    generated: lax
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
