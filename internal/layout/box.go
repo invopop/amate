@@ -59,9 +59,11 @@ type Box struct {
 	// breaks (measured).
 	AfterOutOfFlow bool
 	Href           string
-	ColSpan        int
-	RowSpan        int
-	Marker         bool // list-item marker box
+	// Field is the PDF form field an input that pdf-form enables becomes, nil for none.
+	Field   *Field
+	ColSpan int
+	RowSpan int
+	Marker  bool // list-item marker box
 	// Contents marks a display: contents element, whose children are
 	// hoisted into its parent at build time.
 	Contents bool

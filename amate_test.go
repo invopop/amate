@@ -387,6 +387,144 @@ func TestRenderLinksAndBookmarks(t *testing.T) {
 	}
 }
 
+// TestRenderSignatureFields checks a pdf-signature input that pdf-form enables becomes an empty signature field the size the stylesheet gives it.
+func TestRenderSignatureFields(t *testing.T) {
+	src := `<style>@page { size: 200pt 200pt; margin: 0 } body { margin: 0 } input { width: 100pt; height: 50pt; border: none; padding: 0; pdf-form: enable } .off { pdf-form: auto }</style>
+<input type="pdf-signature"><br><input type="pdf-signature"><br><input class="off" type="pdf-signature">`
+	out, err := amate.Render(context.Background(), []byte(src), amate.Options{Fetch: offline, CacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := regexp.MustCompile(`/Subtype /Widget /FT /Sig /T \((\w+)\) [^>]*/Rect \[([\d. ]+)\]`).FindAllSubmatch(out, -1)
+	if len(fields) != 2 {
+		t.Fatalf("%d signature fields, want 2", len(fields))
+	}
+	if string(fields[0][1]) != "Signature1" || string(fields[1][1]) != "Signature2" {
+		t.Errorf("names %s and %s, want Signature1 and Signature2", fields[0][1], fields[1][1])
+	}
+	if string(fields[0][2]) != "0 150 100 200" {
+		t.Errorf("first field at [%s], want [0 150 100 200]", fields[0][2])
+	}
+	if !regexp.MustCompile(`/AcroForm << /Fields \[\d+ 0 R \d+ 0 R\] >>`).Match(out) {
+		t.Error("catalog lacks the form with both fields")
+	}
+}
+
+// TestRenderSignatureFieldsLayered checks a signature field follows its input under a transform, and is kept under opacity.
+func TestRenderSignatureFieldsLayered(t *testing.T) {
+	src := `<style>@page { size: 200pt 200pt; margin: 0 } body { margin: 0 } input { width: 100pt; height: 50pt; border: none; padding: 0; pdf-form: enable }</style>
+<div style="transform: translate(20pt, 30pt)"><input type="pdf-signature"></div><div style="opacity: .5"><input type="pdf-signature"></div>`
+	out, err := amate.Render(context.Background(), []byte(src), amate.Options{Fetch: offline, CacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := regexp.MustCompile(`/Subtype /Widget /FT /Sig [^>]*/Rect \[([\d. ]+)\]`).FindAllSubmatch(out, -1)
+	if len(fields) != 2 {
+		t.Fatalf("%d signature fields, want 2", len(fields))
+	}
+	if string(fields[0][1]) != "20 120 120 170" {
+		t.Errorf("moved field at [%s], want [20 120 120 170]", fields[0][1])
+	}
+}
+
+// TestRenderAnnotationsWithMarks checks fields and links move with the page content into the room printer's marks add.
+func TestRenderAnnotationsWithMarks(t *testing.T) {
+	src := `<style>@page { size: 200pt 200pt; margin: 0; marks: crop } body { margin: 0 } input, a { display: block; width: 100pt; height: 50pt; border: none; padding: 0; pdf-form: enable }</style>
+<input type="pdf-signature"><input value="x"><a href="https://example.com"></a>`
+	out, err := amate.Render(context.Background(), []byte(src), amate.Options{Fetch: offline, CacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`/FT /Sig [^>]*/Rect \[54 213 154 263\]`, `/FT /Tx [^>]*/Rect \[54 163 154 213\]`, `/Subtype /Link [^>]*/Rect \[54 113 154 163\]`} {
+		if !regexp.MustCompile(want).Match(out) {
+			t.Errorf("no annotation matching %s", want)
+		}
+	}
+}
+
+// TestRenderTextFields checks a text input that pdf-form enables becomes a text field with its value, length, alignment, font and underline, drawn in its appearance only, and that a PDF/A document keeps it drawn on the page.
+func TestRenderTextFields(t *testing.T) {
+	src := `<style>@page { size: 200pt 200pt; margin: 0 } body { margin: 0; font-family: serif; font-size: 10pt }
+input { pdf-form: enable; width: 60pt; border: none; border-bottom: 1pt solid black; text-align: center }</style>
+<input value="04" maxlength="2"> <input name="city" value="Madrid" style="pdf-form: auto">`
+	out, err := amate.Render(context.Background(), []byte(src), amate.Options{Fetch: offline, CacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := regexp.MustCompile(`/FT /Tx [^\n]*`).FindAll(out, -1)
+	if len(fields) != 1 {
+		t.Fatalf("%d text fields, want 1", len(fields))
+	}
+	for _, want := range []string{"/T (Text1)", "/V (04)", "/DA (/TiRo 10 Tf 0 0 0 rg)", "/Q 1", "/MaxLen 2", "/S /U"} {
+		if !bytes.Contains(fields[0], []byte(want)) {
+			t.Errorf("field lacks %s: %s", want, fields[0])
+		}
+	}
+	if !regexp.MustCompile(`/DR << /Font << /TiRo \d+ 0 R >> >>`).Match(out) {
+		t.Error("form lacks the font the default appearance names")
+	}
+	tagged, err := amate.Render(context.Background(), []byte(src), amate.Options{Fetch: offline, CacheDir: t.TempDir(), PDFProfile: "PDF/A-3a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(tagged, []byte("/FT /Tx")) {
+		t.Error("a tagged document made a text field")
+	}
+	archived, err := amate.Render(context.Background(), []byte(src), amate.Options{Fetch: offline, CacheDir: t.TempDir(), PDFProfile: "PDF/A-3b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(archived, []byte("/FT /Tx")) {
+		t.Error("a PDF/A document made a text field with an unembedded font")
+	}
+}
+
+// TestRenderTextFieldBorders checks a field only names a border a viewer can redraw as drawn: four sides alike, or a solid bottom alone.
+func TestRenderTextFieldBorders(t *testing.T) {
+	src := `<style>@page { size: 200pt 200pt; margin: 0 } body { margin: 0; font-size: 10pt } input { pdf-form: enable; width: 60pt; border: none }</style>
+<input style="border: 1pt solid black"><br><input style="border: 2pt dashed black"><br><input style="border: 1pt dotted black"><br>
+<input style="border-bottom: 1pt dotted black"><br><input style="border: 1pt solid black; border-bottom: 3pt solid red"><br><input style="border: 1pt double black">`
+	out, err := amate.Render(context.Background(), []byte(src), amate.Options{Fetch: offline, CacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := regexp.MustCompile(`/FT /Tx [^\n]*`).FindAll(out, -1)
+	if len(fields) != 6 {
+		t.Fatalf("%d text fields, want 6", len(fields))
+	}
+	for i, want := range []string{"/W 1 /S /S >>", "/W 2 /S /D /D [6 6] >>", "/W 1 /S /D /D [1 1] >>", "", "", ""} {
+		if want == "" && bytes.Contains(fields[i], []byte("/BS")) {
+			t.Errorf("field %d names a border it cannot redraw: %s", i, fields[i])
+		}
+		if !bytes.Contains(fields[i], []byte(want)) {
+			t.Errorf("field %d lacks %s: %s", i, want, fields[i])
+		}
+	}
+}
+
+// TestRenderTextFieldsLayered checks an input under a transform or opacity stays drawn on the page, and that start and end alignment follow the direction.
+func TestRenderTextFieldsLayered(t *testing.T) {
+	src := `<style>@page { size: 200pt 200pt; margin: 0 } body { margin: 0; font-size: 10pt } input { pdf-form: enable; width: 60pt; border: none }</style>
+<div style="transform: rotate(10deg)"><input value="a"></div><div style="opacity: .5"><input value="b"></div>
+<input value="c" dir="rtl" style="text-align: start"><input value="d" dir="rtl" style="text-align: end">`
+	out, err := amate.Render(context.Background(), []byte(src), amate.Options{Fetch: offline, CacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := regexp.MustCompile(`/FT /Tx [^\n]*`).FindAll(out, -1)
+	if len(fields) != 2 {
+		t.Fatalf("%d text fields, want 2", len(fields))
+	}
+	for i, want := range []string{"/V (c)", "/V (d)"} {
+		if !bytes.Contains(fields[i], []byte(want)) {
+			t.Errorf("field %d lacks %s: %s", i, want, fields[i])
+		}
+	}
+	if !bytes.Contains(fields[0], []byte("/Q 2")) || !bytes.Contains(fields[1], []byte("/Q 0")) {
+		t.Errorf("rtl start and end align right and left: %s / %s", fields[0], fields[1])
+	}
+}
+
 // TestRenderInlineSVG checks that an svg element in the document is
 // drawn as vector graphics, inline and as a block, sized by its
 // attributes.

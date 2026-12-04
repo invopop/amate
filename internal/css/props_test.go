@@ -192,7 +192,7 @@ func TestVendorPrefix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sh, err := Parse([]byte(`p { -`+v+`float-defer-page: 2; `+v+`page-group: start; `+v+`text-replace: "a" "b" }
+	sh, err := Parse([]byte(`p { -`+v+`float-defer-page: 2; `+v+`page-group: start; `+v+`text-replace: "a" "b"; -`+v+`pdf-form: enable }
 @page { @`+v+`overlay { content: element(mark) } }
 @`+v+`quirks line-height-12;`), nil)
 	if err != nil {
@@ -214,8 +214,11 @@ func TestVendorPrefix(t *testing.T) {
 		return out
 	}
 	st := r.Style(find("p"))
-	if st.FloatDeferPage != 2 || !st.PageGroupStart || len(st.TextReplace) != 2 {
-		t.Errorf("prefixed properties: defer page %d, group start %v, text-replace %v", st.FloatDeferPage, st.PageGroupStart, st.TextReplace)
+	if st.FloatDeferPage != 2 || !st.PageGroupStart || len(st.TextReplace) != 2 || !st.PDFForm {
+		t.Errorf("prefixed properties: defer page %d, group start %v, text-replace %v, pdf form %v", st.FloatDeferPage, st.PageGroupStart, st.TextReplace, st.PDFForm)
+	}
+	if got := StripVendor(v + "pdf-signature"); got != "pdf-signature" {
+		t.Errorf("prefixed input type read as %q", got)
 	}
 	if ps := r.Page(); ps == nil || ps.Overlay == nil {
 		t.Error("prefixed overlay at-rule not read")
@@ -223,7 +226,7 @@ func TestVendorPrefix(t *testing.T) {
 	if !r.Quirk("line-height-12") {
 		t.Error("prefixed quirks at-rule not read")
 	}
-	if got := stripVendor("-moz-foo"); got != "-moz-foo" {
+	if got := StripVendor("-moz-foo"); got != "-moz-foo" {
 		t.Errorf("another vendor's prefix changed: %q", got)
 	}
 }

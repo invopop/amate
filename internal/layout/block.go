@@ -1526,6 +1526,31 @@ func assignCounters(root *Box) map[string]*Box {
 	ids := map[string]*Box{}
 	var targets []*Box
 	footnotes := 0
+	// Out-of-flow boxes sit in their containing block's Abs, not among their parent's children: first lists those that open their parent, next those after a box, and oof all of a parent's.
+	oof, first, next := map[*Box][]*Box{}, map[*Box][]*Box{}, map[*Box][]*Box{}
+	done := map[*Box]bool{}
+	var collect func(b *Box)
+	collect = func(b *Box) {
+		for _, a := range b.Abs {
+			p := a.Parent
+			if p == nil {
+				p = b
+			}
+			oof[p] = append(oof[p], a)
+			switch {
+			case a.Pseudo == "after":
+			case a.After == nil:
+				first[p] = append(first[p], a)
+			default:
+				next[a.After] = append(next[a.After], a)
+			}
+			collect(a)
+		}
+		for _, c := range b.Children {
+			collect(c)
+		}
+	}
+	collect(root)
 	// walk numbers b with the counter instances in scope at its start and
 	// returns the instances b's own resets created, which stay in scope
 	// for its following siblings (CSS Lists 3 §4.2).
@@ -1609,10 +1634,22 @@ func assignCounters(root *Box) map[string]*Box {
 			}
 		}
 		view := scope
+		// Out-of-flow boxes are numbered where they occur among their parent's children, the rest (an ::after, a box whose predecessor was wrapped) last.
+		visit := func(boxes []*Box) {
+			for _, a := range boxes {
+				if !done[a] {
+					done[a] = true
+					view = append(view, walk(a, view)...)
+				}
+			}
+		}
+		visit(first[b])
 		for _, c := range b.Children {
 			// A child's own counters stay in scope for its later siblings.
 			view = append(view, walk(c, view)...)
+			visit(next[c])
 		}
+		visit(oof[b])
 		return created
 	}
 	walk(root, nil)

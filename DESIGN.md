@@ -5,9 +5,9 @@ customers today. Scope is what gobl.html's templates use: flexbox,
 tables, floats, inline text with a few fonts, SVG images, `@page` with a
 running footer and page counters, PDF/A-3 with embedded files.
 
-The templates write some paged-media properties, values and at-rules
-with the vendor prefix of the renderer they were written for;
-`css.stripVendor` removes it once, so the names read unprefixed here and
+The templates write some paged-media properties, values, at-rules and
+input types with the vendor prefix of the renderer they were written for.
+`css.StripVendor` removes it once, so the names read unprefixed here and
 in the code, and the unprefixed forms are accepted too. The two
 scripting API names the multipage template calls live in
 `internal/script/api.go`.
@@ -463,8 +463,8 @@ reference PDF:
   with one, two and whitespace-only items and with an explicit margin;
   an item with text keeps it; the bottom margin stays). One production
   invoice depends on it (`emptyList`).
-- **Form controls are drawn, not fillable**: the reference's own output
-  for its form samples carries no PDF fields; its user agent stylesheet
+- **Form controls are drawn**: the reference's own output for its form
+  samples carries no PDF fields (they lack `pdf-form`), and its user agent stylesheet
   draws inputs, buttons, check boxes, radio buttons, text areas and
   selects as styled inline-blocks whose content comes from attributes.
   amate's stylesheet has the same rules, and `formControl` supplies what
@@ -473,6 +473,39 @@ reference PDF:
   the rows of a list box, which aligns on its first row as the inline
   table it is in the reference (measured: the probe's controls land on
   the reference's positions to the point).
+- **A control's stylesheet size wins**: a `width` or `height` the
+  stylesheet sets on an input or text area replaces the one `size`,
+  `cols` and `rows` decide (measured: the reference lays a 21px-wide
+  day field out 21px wide).
+- **Text and signature inputs become form fields with `pdf-form:
+  enable`**: as in the reference, `pdf-form` is not inherited and is off
+  by default (the reference's command-line switch for it has no
+  counterpart here). Fields are widgets over the input's box, listed in
+  the catalogue's `/AcroForm`, named by the input's `name` (numbered
+  when taken), else numbered as the reference numbers them.
+  - An `<input type="pdf-signature">`, sized like a text input, becomes
+    an empty `/FT /Sig` field (`Signature1`…) with an empty appearance
+    stream as PDF/A requires of widgets, so a signer can sign into it
+    with a certificate. Under a transform its rectangle is the box the
+    transform moves it to, as in the reference.
+  - A text input becomes a `/FT /Tx` field (`Text1`…) holding its
+    `value` (`/V`, `/DV`), `maxlength` (`/MaxLen`) and `text-align`
+    (`/Q`). Its drawing (borders, background, value) moves off the page
+    into the field's appearance, as the reference draws it, so a value
+    the reader edits does not show over the one drawn. The default
+    appearance names the standard font closest to the input's family
+    (Times-Roman, Helvetica or Courier, in `/DR`) and its colour, and
+    `/BS`/`/MK` carry an underline or solid border so a viewer redraws
+    it after an edit (measured: the reference's day and month fields).
+    `/BS` holds one width, colour and style, so it is only written for
+    four sides alike (solid, or dashed and dotted with the dash the page
+    draws) or a solid bottom alone. Any other border is left to the
+    appearance.
+  - Text inputs stay drawn on the page, without a field, in PDF/A,
+    whose fonts must be embedded (the reference embeds one in `/DR`
+    instead), and under a transform or opacity, which the appearance
+    would lose. Check boxes, radio buttons, selects and text areas are
+    drawn only.
 - **`ch` and `ex` are measured on the element's font**: 1ch is the
   advance of "0" (0.556em in Liberation Sans, 0.5em in Liberation Serif,
   0.6em in Liberation Mono) and 1ex the x-height (0.528em and 0.459em in
@@ -592,7 +625,11 @@ reference PDF:
   creates an instance shared with the element's following siblings and
   nested inside an ancestor's, so `counters(section, ".")` numbers nested
   sections "3.1"; `counter-reset: none` and `counter-increment: none`
-  clear.
+  clear. Absolutely positioned boxes, kept in their containing block's
+  `Abs` rather than among their parent's children, are numbered where
+  they occur in the document (after the box they follow, a `::before`
+  first and an `::after` last), so a section number in a positioned
+  `::before` reads its section's counter.
 - `@quirks line-height-12`: normal line height is 1.2 times the font
   size; `image-resolution` sizes a raster image at the given dpi;
   `text-replace` swaps characters in an element's text; `cmyk()` colours

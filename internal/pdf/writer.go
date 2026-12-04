@@ -94,6 +94,11 @@ type Document struct {
 	ptree      []string
 	nextKey    int
 
+	// The form's fields (field.go), the names they took and the standard fonts their default appearances name.
+	fields     []int
+	fieldNames map[string]bool
+	fieldFonts map[string]int
+
 	// Named destinations, the links to them and the bookmarks (see
 	// outline.go), resolved and written by Finish.
 	dests    map[string]dest
@@ -362,6 +367,7 @@ func (d *Document) Finish() error {
 		}
 		res.WriteString(">>")
 		p.writeForms(res.String())
+		p.writeAppearances(res.String())
 		var annots string
 		if len(p.annots) > 0 {
 			var refs []string
@@ -408,6 +414,9 @@ func (d *Document) Finish() error {
 		extra += " " + x
 	}
 	if x := d.writeOutlines(); x != "" {
+		extra += " " + x
+	}
+	if x := d.acroForm(); x != "" {
 		extra += " " + x
 	}
 	cat := fmt.Sprintf("<< /Type /Catalog /Pages %d 0 R", pagesObj)

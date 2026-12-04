@@ -49,6 +49,9 @@ type Page struct {
 	groups  []group
 	forms   map[string]form
 	opacity float64
+	// Form fields (field.go): where the drawing of the field being collected starts, and the text fields' appearances.
+	fieldStart  int
+	appearances []appearance
 }
 
 // PlacedGlyph is one glyph at an absolute baseline position.

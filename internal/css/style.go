@@ -21,7 +21,9 @@ type Style struct {
 	// (0: none); BookmarkLabel is its title when set, else its text.
 	BookmarkLevel int
 	BookmarkLabel string
-	Float         Float
+	// PDFForm (`pdf-form: enable`, not inherited) makes a form element a PDF form field.
+	PDFForm bool
+	Float   Float
 	// Inline says the display was inline-level before blockification (a
 	// floated or positioned span, inline-block or image): the reference
 	// places such a float on the line it is met on when it fits there.
