@@ -211,6 +211,18 @@ func TestFormControls(t *testing.T) {
 	}
 }
 
+// TestFormControlSize checks the stylesheet's width and height win over size, cols and rows.
+func TestFormControlSize(t *testing.T) {
+	r := layoutHTML(t, `<style>body{margin:0;font-family:"Liberation Sans";font-size:12pt} input, textarea{padding:0;border:0}</style>`+
+		`<p><input id="i" size="40" style="width:21pt;height:20pt"> <textarea id="ta" cols="40" rows="5" style="width:80pt;height:30pt"></textarea> <input id="a" size="10"></p>`)
+	for id, want := range map[string][2]float64{"i": {21, 20}, "ta": {80, 30}, "a": {10 * 0.556 * 12, 0}} {
+		f := byID(t, r, id)
+		if !near(f.W, want[0]) || (want[1] > 0 && !near(f.H, want[1])) {
+			t.Errorf("#%s %.1fx%.1f, want %.1f wide (and %.1f high when set)", id, f.W, f.H, want[0], want[1])
+		}
+	}
+}
+
 // TestNoScript checks that noscript content shows when the document is
 // laid out without scripting (parsed with scripting disabled and the
 // resolver told so), as the reference shows it, and stays hidden with

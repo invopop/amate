@@ -35,6 +35,25 @@ p:before { content: counter(section) "/" }
 	}
 }
 
+// TestCounterOutOfFlow checks an absolutely positioned box reads and increments counters where it occurs in the document.
+func TestCounterOutOfFlow(t *testing.T) {
+	r := layoutHTML(t, `<style>
+body { margin: 0; font-family: "Liberation Sans"; font-size: 10pt; line-height: 12pt }
+ol { counter-reset: s; list-style: none; padding: 0 }
+li { counter-increment: s }
+h2 { position: relative; padding-left: 20pt }
+h2::before { content: counter(s) "."; position: absolute; left: 0 }
+.abs { position: absolute; counter-increment: s 10 }
+</style>
+<ol><li><h2 id="a">One</h2></li><li><div class="abs">x</div><h2 id="b">Two</h2></li><li><h2 id="c">Three</h2></li></ol>`)
+	// The positioned number's fragment follows the heading's text.
+	for id, want := range map[string]string{"a": "One1.", "b": "Two12.", "c": "Three13."} {
+		if got := wordsOf(byID(t, r, id)); got != want {
+			t.Errorf("#%s: %q, want %q", id, got, want)
+		}
+	}
+}
+
 // wordsOf joins the text fragments under a fragment.
 func wordsOf(f *Fragment) string {
 	var parts []string

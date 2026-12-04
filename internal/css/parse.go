@@ -289,7 +289,7 @@ func (st *parser) run(p *tcss.Parser) error {
 			return nil
 		case tcss.CommentGrammar:
 		case tcss.AtRuleGrammar, tcss.BeginAtRuleGrammar:
-			name := stripVendor(strings.ToLower(strings.TrimPrefix(string(data), "@")))
+			name := StripVendor(strings.ToLower(strings.TrimPrefix(string(data), "@")))
 			prelude := strings.TrimSpace(joinRaw(p.Values()))
 			f := frame{kind: "other", accept: true}
 			switch name {

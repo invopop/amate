@@ -622,7 +622,7 @@ func (r *Resolver) pageStyle(sel PageSelector, rootStyle *Style) *PageStyle {
 		sub := *d.d
 		sub.Value = substitute(sub.Value, st.Custom, 0)
 		d.d = &sub
-		switch stripVendor(d.d.Name) {
+		switch StripVendor(d.d.Name) {
 		case "marks":
 			ps.MarksCrop, ps.MarksCross = false, false
 			for _, tk := range d.d.Value {

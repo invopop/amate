@@ -11,8 +11,15 @@ import (
 
 // Form controls are drawn as the reference draws them: as styled
 // inline-blocks whose content comes from the element's attributes (the
-// user agent stylesheet has the borders, padding and backgrounds). They
-// are not fillable PDF fields; the reference's output has none either.
+// user agent stylesheet has the borders, padding and backgrounds). Text
+// and signature inputs that pdf-form enables also become PDF form fields.
+
+// Field is a PDF form field: a signature field, else a text field holding Value, at most MaxLen long (0 for any).
+type Field struct {
+	Signature   bool
+	Name, Value string
+	MaxLen      int
+}
 
 // controlUnits measures 1ch (the advance of "0") and 1lh (the used line
 // height) of a style, the units form control sizes are given in.
@@ -40,7 +47,7 @@ func (b *builder) formControl(n *html.Node, box *Box) bool {
 	}
 	switch n.Data {
 	case "input":
-		switch strings.ToLower(attr(n, "type")) {
+		switch css.StripVendor(strings.ToLower(attr(n, "type"))) {
 		case "checkbox", "radio", "hidden", "image", "file":
 			return false // the stylesheet's content rules apply
 		case "submit", "reset", "button":
@@ -50,27 +57,44 @@ func (b *builder) formControl(n *html.Node, box *Box) bool {
 			}
 			box.add(&Box{Kind: TextBox, Text: []rune(label), Style: st, Node: n})
 			return true
+		case "pdf-signature":
+			// An empty box, a signature field when pdf-form enables it.
+			if st.PDFForm {
+				box.Field = &Field{Signature: true, Name: attr(n, "name")}
+			}
+			box.add(&Box{Kind: TextBox, Text: []rune(" "), Style: st, Node: n})
 		case "password":
 			// Shown blank, as the reference shows it.
 			box.add(&Box{Kind: TextBox, Text: []rune(" "), Style: st, Node: n})
 		default:
-			// Text-like: the value, in a box as wide as size characters.
+			// Text-like: the value, in a box as wide as size characters, a text field when pdf-form enables it.
 			v := attr(n, "value")
+			if st.PDFForm {
+				box.Field = &Field{Name: attr(n, "name"), Value: v, MaxLen: attrInt(n, "maxlength", 0)}
+			}
 			if v == "" {
 				v = " "
 			}
 			box.add(&Box{Kind: TextBox, Text: []rune(v), Style: st, Node: n})
 		}
-		size := attrInt(n, "size", 20)
+		// The stylesheet's width and height win over the attributes, as in the reference.
 		st = st.Clone()
-		st.Width = css.Pt(float64(size) * ch)
-		st.Height = css.Pt(lh)
+		if st.Width.IsAuto() {
+			st.Width = css.Pt(float64(attrInt(n, "size", 20)) * ch)
+		}
+		if st.Height.IsAuto() {
+			st.Height = css.Pt(lh)
+		}
 		box.Style = st
 		return true
 	case "textarea":
 		st = st.Clone()
-		st.Width = css.Pt(float64(attrInt(n, "cols", 20)) * ch)
-		st.Height = css.Pt(float64(attrInt(n, "rows", 2)) * lh)
+		if st.Width.IsAuto() {
+			st.Width = css.Pt(float64(attrInt(n, "cols", 20)) * ch)
+		}
+		if st.Height.IsAuto() {
+			st.Height = css.Pt(float64(attrInt(n, "rows", 2)) * lh)
+		}
 		box.Style = st
 		return false // its text is its content
 	case "select":

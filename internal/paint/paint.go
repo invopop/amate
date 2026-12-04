@@ -26,6 +26,7 @@ type Painter struct {
 	// Current page context.
 	page           *pdf.Page
 	offX, offY     float64 // flow → page translation
+	markX, markY   float64 // the room printer's marks add around the page, which annotations are moved by too
 	visTop, visBot float64 // visible flow range for culling
 	clipToVisible  bool
 	skipPinned     bool // body pass: page floats are painted in their own pass
@@ -40,6 +41,14 @@ type Painter struct {
 	// placed records the boxes whose anchor and bookmark are written,
 	// so a box continued over pages registers once, where it starts.
 	placed map[*layout.Box]bool
+	// fields records the boxes whose form field is written.
+	fields map[*layout.Box]bool
+	// textFields is whether text inputs can become text fields, off in PDF/A whose fonts must be embedded.
+	textFields bool
+	// layered counts the transforms and opacity groups open, which a field's appearance would leave out.
+	layered int
+	// ctm is the transforms open, in the flow's space, which a signature field's rectangle follows.
+	ctm [6]float64
 	// deferred holds the boxes a stacking context paints in its layers
 	// (stack.go), which the tree-order walk passes over.
 	deferred map[*layout.Fragment]bool
@@ -95,7 +104,7 @@ type imageKey struct {
 // New creates a painter for a document.
 func New(doc *pdf.Document) *Painter {
 	return &Painter{doc: doc, images: map[imageKey]*pdf.Image{}, svgs: map[*layout.Image]*svg.Image{},
-		tagged: doc.Tagged(), elems: map[*layout.Box]*structEntry{}, placed: map[*layout.Box]bool{}, deferred: map[*layout.Fragment]bool{}, pending: map[*layout.Box][]layer{}}
+		tagged: doc.Tagged(), elems: map[*layout.Box]*structEntry{}, placed: map[*layout.Box]bool{}, fields: map[*layout.Box]bool{}, textFields: !doc.PDFA(), ctm: identity, deferred: map[*layout.Fragment]bool{}, pending: map[*layout.Box][]layer{}}
 }
 
 // Render draws every page of the layout result. Pages streamed during
@@ -134,6 +143,7 @@ func (pt *Painter) Body(pg *layout.Page, pinned []*layout.Fragment) *pdf.Page {
 	ml, mt := pg.Margins[css.Left], pg.Margins[css.Top]
 	ch := pg.H - mt - pg.Margins[css.Bottom]
 	extraX, extraY, bleed := marksExtra(pg)
+	pt.markX, pt.markY = extraX, extraY
 	p := pt.doc.AddPage(pg.W+2*extraX, pg.H+2*extraY)
 	pt.page = p
 	if pg.Streamed {
@@ -240,6 +250,7 @@ func (pt *Painter) Extras(p *pdf.Page, pg *layout.Page) {
 	p.BeginArtifact("Pagination")
 	defer p.EndArtifact()
 	extraX, extraY, bleed := marksExtra(pg)
+	pt.markX, pt.markY = extraX, extraY
 	if extraX > 0 {
 		p.Save()
 		p.Transform(1, 0, 0, 1, extraX, extraY)
@@ -323,30 +334,59 @@ func (pt *Painter) overlay(f *layout.Fragment) {
 }
 
 // applyTransform multiplies the transform list into the page's matrix
-// about the fragment's transform origin (percentages of its box).
-func (pt *Painter) applyTransform(list []css.Transform, f *layout.Fragment, origin [2]css.Value) {
-	p := pt.page
+// about the fragment's transform origin (percentages of its box), and
+// returns the matrix they make together.
+func (pt *Painter) applyTransform(list []css.Transform, f *layout.Fragment, origin [2]css.Value) [6]float64 {
+	m := identity
+	apply := func(n [6]float64) {
+		pt.page.Transform(n[0], n[1], n[2], n[3], n[4], n[5])
+		m = concat(n, m)
+	}
 	cx := f.X + origin[0].Resolve(f.W, 0)
 	cy := f.Y + origin[1].Resolve(f.H, 0)
-	p.Transform(1, 0, 0, 1, cx, cy)
+	apply([6]float64{1, 0, 0, 1, cx, cy})
 	for _, tr := range list {
 		switch tr.Kind {
 		case "rotate":
 			a := tr.Deg * math.Pi / 180
-			p.Transform(math.Cos(a), math.Sin(a), -math.Sin(a), math.Cos(a), 0, 0)
+			apply([6]float64{math.Cos(a), math.Sin(a), -math.Sin(a), math.Cos(a), 0, 0})
 		case "scale":
 			if len(tr.Args) == 2 {
-				p.Transform(tr.Args[0].V, 0, 0, tr.Args[1].V, 0, 0)
+				apply([6]float64{tr.Args[0].V, 0, 0, tr.Args[1].V, 0, 0})
 			}
 		case "translate":
 			if len(tr.Args) == 2 {
-				p.Transform(1, 0, 0, 1, tr.Args[0].Resolve(f.W, 0), tr.Args[1].Resolve(f.H, 0))
+				apply([6]float64{1, 0, 0, 1, tr.Args[0].Resolve(f.W, 0), tr.Args[1].Resolve(f.H, 0)})
 			}
 		case "matrix":
-			p.Transform(tr.M[0], tr.M[1], tr.M[2], tr.M[3], tr.M[4], tr.M[5])
+			apply(tr.M)
 		}
 	}
-	p.Transform(1, 0, 0, 1, -cx, -cy)
+	apply([6]float64{1, 0, 0, 1, -cx, -cy})
+	return m
+}
+
+// identity is the matrix that changes nothing.
+var identity = [6]float64{1, 0, 0, 1, 0, 0}
+
+// concat returns the matrix that applies m and then n, as a page's matrix takes one more.
+func concat(m, n [6]float64) [6]float64 {
+	return [6]float64{
+		m[0]*n[0] + m[1]*n[2], m[0]*n[1] + m[1]*n[3],
+		m[2]*n[0] + m[3]*n[2], m[2]*n[1] + m[3]*n[3],
+		m[4]*n[0] + m[5]*n[2] + n[4], m[4]*n[1] + m[5]*n[3] + n[5],
+	}
+}
+
+// through returns the box around the rectangle once the open transforms have moved it.
+func (pt *Painter) through(x, y, w, h float64) (float64, float64, float64, float64) {
+	m := pt.ctm
+	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for _, c := range [4][2]float64{{x, y}, {x + w, y}, {x, y + h}, {x + w, y + h}} {
+		px, py := c[0]*m[0]+c[1]*m[2]+m[4], c[0]*m[1]+c[1]*m[3]+m[5]
+		x0, y0, x1, y1 = math.Min(x0, px), math.Min(y0, py), math.Max(x1, px), math.Max(y1, py)
+	}
+	return x0, y0, x1 - x0, y1 - y0
 }
 
 func col(c css.Color) pdf.Color { return pdf.Color{R: c.R, G: c.G, B: c.B, A: c.A} }
@@ -432,14 +472,22 @@ func (pt *Painter) fragment(f *layout.Fragment) {
 		// Transforms §1).
 		pt.page.Save()
 		defer pt.page.Restore()
-		pt.applyTransform(f.Box.Style.Transform, f, f.Box.Style.TransformOrigin)
-		bounds := pt.bounds
-		pt.bounds = nil
-		defer func() { pt.bounds = bounds }()
+		m := pt.applyTransform(f.Box.Style.Transform, f, f.Box.Style.TransformOrigin)
+		bounds, ctm := pt.bounds, pt.ctm
+		pt.bounds, pt.ctm = nil, concat(m, pt.ctm)
+		pt.layered++
+		defer func() { pt.bounds, pt.ctm = bounds, ctm; pt.layered-- }()
 	}
 	if f.Box != nil && f.Box.Style.Opacity < 1 {
 		pt.page.BeginGroup(f.Box.Style.Opacity)
-		defer pt.page.EndGroup()
+		pt.layered++
+		defer func() { pt.page.EndGroup(); pt.layered-- }()
+	}
+	// A text field's drawing becomes its appearance (not in PDF/A, nor under a transform or opacity the appearance would lose).
+	field := f.Box != nil && f.Box.Field != nil && pt.visible(f)
+	drawn := field && !f.Box.Field.Signature && pt.textFields && pt.layered == 0
+	if drawn {
+		pt.page.BeginField()
 	}
 	if pt.visible(f) && pt.inBounds(f) {
 		pt.decoration(f, true)
@@ -456,9 +504,84 @@ func (pt *Painter) fragment(f *layout.Fragment) {
 		pt.page.Restore()
 		pt.bounds = bounds
 	}
+	if drawn {
+		pt.field(f, pt.page.EndField())
+	} else if field {
+		pt.field(f, nil)
+	}
 	if pt.visible(f) {
 		pt.link(f)
 	}
+}
+
+// field adds the form field of f's box, once as the box's fragment is painted more than once: a signature field, or a text field drawn as data (none without it, in PDF/A or under a transform or opacity).
+func (pt *Painter) field(f *layout.Fragment, data []byte) {
+	b := f.Box
+	if pt.fields[b] {
+		return
+	}
+	pt.fields[b] = true
+	x, y := f.X+pt.offX+pt.markX, f.Y+pt.offY+pt.markY
+	if b.Field.Signature {
+		// A widget's rectangle is outside the page's matrix, so it is moved here.
+		sx, sy, sw, sh := pt.through(f.X, f.Y, f.W, f.H)
+		pt.page.SignatureField(sx+pt.offX+pt.markX, sy+pt.offY+pt.markY, sw, sh, b.Field.Name)
+		return
+	}
+	if data == nil {
+		return
+	}
+	st := b.Style
+	tf := pdf.TextField{Name: b.Field.Name, Value: b.Field.Value, MaxLen: b.Field.MaxLen, FontSize: st.FontSize, Color: col(st.Color), Font: fieldFont(st.FontFamily)}
+	rtl := st.Direction == css.RTL
+	switch st.TextAlign {
+	case css.AlignCenter:
+		tf.Align = 1
+	case css.AlignRight:
+		tf.Align = 2
+	case css.AlignEnd:
+		if !rtl {
+			tf.Align = 2
+		}
+	case css.AlignStart:
+		if rtl {
+			tf.Align = 2
+		}
+	}
+	// A viewer redraws one width, colour and style: four sides alike (solid, dashed or dotted) or a solid bottom alone, else none.
+	side, bw := st.Border[css.Bottom], st.BorderWidth(css.Bottom)
+	switch {
+	case bw == 0:
+	case st.Border[css.Top] == side && st.Border[css.Right] == side && st.Border[css.Left] == side:
+		switch side.Style {
+		case css.BorderSolid:
+			tf.Border = "S"
+		case css.BorderDashed:
+			tf.Border, tf.BorderDash = "D", []float64{bw * 3, bw * 3}
+		case css.BorderDotted:
+			tf.Border, tf.BorderDash = "D", []float64{bw, bw}
+		}
+	case side.Style == css.BorderSolid && st.BorderWidth(css.Top) == 0 && st.BorderWidth(css.Right) == 0 && st.BorderWidth(css.Left) == 0:
+		tf.Border = "U"
+	}
+	tf.BorderWidth, tf.BorderColor = bw, col(side.Color)
+	pt.page.TextField(x, y, f.W, f.H, f.X, f.Y, tf, data)
+}
+
+// fieldFont is the standard font closest to the first family it recognises, which a viewer types an edited value in.
+func fieldFont(families []string) string {
+	for _, fam := range families {
+		fam = strings.ToLower(fam)
+		switch {
+		case strings.Contains(fam, "mono") || strings.Contains(fam, "courier"):
+			return "Courier"
+		case strings.Contains(fam, "sans") || strings.Contains(fam, "arial") || strings.Contains(fam, "helvetica"):
+			return "Helvetica"
+		case strings.Contains(fam, "serif") || strings.Contains(fam, "times") || strings.Contains(fam, "georgia"):
+			return "Times-Roman"
+		}
+	}
+	return "Helvetica"
 }
 
 // canvasBox is the box whose background paints the page area of every
@@ -927,12 +1050,12 @@ func (pt *Painter) link(f *layout.Fragment) {
 	if len(href) == 0 {
 		return
 	}
-	x := f.X + pt.offX
-	y := f.Y + pt.offY
+	x := f.X + pt.offX + pt.markX
+	y := f.Y + pt.offY + pt.markY
 	if pt.clipToVisible {
 		// Trim to the visible page range.
-		top := pt.visTop + pt.offY
-		bot := pt.visBot + pt.offY
+		top := pt.visTop + pt.offY + pt.markY
+		bot := pt.visBot + pt.offY + pt.markY
 		if y+f.H < top || y > bot {
 			return
 		}
@@ -965,9 +1088,9 @@ func (pt *Painter) place(f *layout.Fragment) {
 		return
 	}
 	pt.placed[b] = true
-	x, y := f.X+pt.offX, f.Y+pt.offY
+	x, y := f.X+pt.offX+pt.markX, f.Y+pt.offY+pt.markY
 	if pt.clipToVisible && f.Y < pt.visTop {
-		y = pt.visTop + pt.offY
+		y = pt.visTop + pt.offY + pt.markY
 	}
 	for _, a := range b.Node.Attr {
 		if a.Key == "id" || (a.Key == "name" && b.Node.Data == "a") {

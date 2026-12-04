@@ -43,7 +43,7 @@ func isGradient(t Token) bool {
 	if t.Type != TokFunction {
 		return false
 	}
-	switch strings.ToLower(stripVendor(t.Text)) {
+	switch strings.ToLower(StripVendor(t.Text)) {
 	case "linear-gradient", "radial-gradient":
 		return true
 	}
@@ -55,7 +55,7 @@ func isGradient(t Token) bool {
 // than one colour).
 func (c *ctx) parseGradient(t Token, cur Color) *Gradient {
 	g := &Gradient{Angle: 180, Size: "farthest-corner", Position: [2]Value{Pct(50), Pct(50)}}
-	g.Radial = strings.EqualFold(stripVendor(t.Text), "radial-gradient")
+	g.Radial = strings.EqualFold(StripVendor(t.Text), "radial-gradient")
 	groups := splitArgs(t.Args)
 	if len(groups) == 0 {
 		return nil

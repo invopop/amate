@@ -261,6 +261,9 @@ func parseXMP(packet []byte) ([]xmpProp, map[string]string, error) {
 	return props, ns, nil
 }
 
+// PDFA reports whether the document conforms to a PDF/A level.
+func (d *Document) PDFA() bool { return d.opts.PDFA != "" }
+
 // pdfaLevel splits Options.PDFA ("3B") into part and conformance.
 func (d *Document) pdfaLevel() (part, conformance string) {
 	if d.opts.PDFA == "" {

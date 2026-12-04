@@ -8,7 +8,8 @@ it implements the layout those templates use and the paged-media CSS that
 longer documents need: `@page` with margins, named pages and margin
 boxes, running headers and footers, page counters and cross-references,
 links and PDF bookmarks,
-footnotes, page floats and multi-column layout.
+footnotes, page floats and multi-column layout. Inputs that `pdf-form:
+enable` applies to become fillable text and signature fields.
 
 The name is that of amate, the bark paper made in Mexico since before the
 Spanish conquest, on which the codices were painted.

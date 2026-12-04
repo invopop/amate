@@ -190,7 +190,7 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 	if len(v) == 0 {
 		return
 	}
-	name = stripVendor(name)
+	name = StripVendor(name)
 	if c.applyLogical(st, name, v) {
 		return
 	}
@@ -214,7 +214,7 @@ func (c *ctx) apply(st *Style, name string, v []Token) {
 	t := v[0]
 	word := ""
 	if t.Type == TokIdent {
-		word = stripVendor(strings.ToLower(t.Text))
+		word = StripVendor(strings.ToLower(t.Text))
 	}
 	for _, group := range [...]func(*Style, string, []Token, Token, string) bool{
 		c.applyDisplay, c.applyEffects, c.applySize, c.applyBorder, c.applyBackground, c.applyFont, c.applyText, c.applyWrap, c.applyFlex, c.applyGrid, c.applyColumns, c.applyPage,
@@ -258,7 +258,7 @@ func (c *ctx) applyDisplay(st *Style, name string, v []Token, t Token, word stri
 			if tk.Type != TokIdent {
 				continue
 			}
-			switch stripVendor(strings.ToLower(tk.Text)) {
+			switch StripVendor(strings.ToLower(tk.Text)) {
 			case "none":
 				st.Float = FloatNone
 			case "left", "inline-start":
@@ -342,7 +342,7 @@ func (c *ctx) applyEffects(st *Style, name string, v []Token, t Token, word stri
 			if tk.Type != TokIdent {
 				continue
 			}
-			if o, ok := overflowWord(stripVendor(strings.ToLower(tk.Text))); ok {
+			if o, ok := overflowWord(StripVendor(strings.ToLower(tk.Text))); ok {
 				vals = append(vals, o)
 			}
 		}
@@ -391,7 +391,7 @@ func (c *ctx) applyEffects(st *Style, name string, v []Token, t Token, word stri
 	case "transform-origin":
 		var vals []Value
 		for _, tk := range v {
-			switch stripVendor(strings.ToLower(tk.Text)) {
+			switch StripVendor(strings.ToLower(tk.Text)) {
 			case "left", "top":
 				vals = append(vals, Pct(0))
 			case "center":
@@ -921,7 +921,7 @@ func (c *ctx) applyText(st *Style, name string, v []Token, t Token, word string)
 	case "text-decoration", "text-decoration-line":
 		var d TextDecoration
 		for _, tk := range v {
-			switch stripVendor(strings.ToLower(tk.Text)) {
+			switch StripVendor(strings.ToLower(tk.Text)) {
 			case "underline":
 				d |= DecorationUnderline
 			case "line-through":
@@ -1199,7 +1199,7 @@ func (c *ctx) applyGrid(st *Style, name string, v []Token, t Token, word string)
 	case "grid-auto-flow":
 		st.GridAutoFlowColumn, st.GridAutoFlowDense = false, false
 		for _, tk := range v {
-			switch stripVendor(strings.ToLower(tk.Text)) {
+			switch StripVendor(strings.ToLower(tk.Text)) {
 			case "column":
 				st.GridAutoFlowColumn = true
 			case "dense":
@@ -1443,6 +1443,8 @@ func (c *ctx) applyPage(st *Style, name string, v []Token, t Token, word string)
 		}
 	case "page-group":
 		st.PageGroupStart = word == "start"
+	case "pdf-form":
+		st.PDFForm = word == "enable"
 	case "bookmark-level":
 		st.BookmarkLevel = 0
 		if t.Type == TokNumber && t.Num >= 1 {
@@ -1785,7 +1787,7 @@ func parseContent(v []Token) ([]ContentItem, bool) {
 		case TokURL:
 			items = append(items, ContentItem{Kind: ContentURL, Text: tk.Text})
 		case TokIdent:
-			switch stripVendor(strings.ToLower(tk.Text)) {
+			switch StripVendor(strings.ToLower(tk.Text)) {
 			case "open-quote":
 				items = append(items, ContentItem{Kind: ContentOpenQuote})
 			case "close-quote":
@@ -1797,7 +1799,7 @@ func parseContent(v []Token) ([]ContentItem, bool) {
 			}
 		case TokFunction:
 			args := withoutCommas(tk.Args)
-			switch stripVendor(strings.ToLower(tk.Text)) {
+			switch StripVendor(strings.ToLower(tk.Text)) {
 			case "counter":
 				if len(args) > 0 {
 					it := ContentItem{Kind: ContentCounter, Text: args[0].Text, Style: "decimal"}
@@ -1920,7 +1922,7 @@ func parseBgPosition(v []Token, c *ctx) [2]Value {
 	var free []Value
 	for _, tk := range v {
 		if tk.Type == TokIdent {
-			switch stripVendor(strings.ToLower(tk.Text)) {
+			switch StripVendor(strings.ToLower(tk.Text)) {
 			case "left":
 				xs = append(xs, Pct(0))
 			case "right":
@@ -2132,6 +2134,8 @@ func copyProp(dst, src *Style, name string) {
 		dst.BookmarkLevel = src.BookmarkLevel
 	case "bookmark-label":
 		dst.BookmarkLabel = src.BookmarkLabel
+	case "pdf-form":
+		dst.PDFForm = src.PDFForm
 	case "font-variant", "font-variant-caps":
 		dst.FontVariantCaps, dst.FontFeatures = src.FontVariantCaps, src.FontFeatures
 	case "font-variant-numeric", "font-variant-ligatures", "font-feature-settings", "font-kerning":
