@@ -1,0 +1,104 @@
+version: 2
+
+before:
+  hooks:
+    - go mod download
+    # Go's loader for the WebAssembly modules, published alongside them.
+    - mkdir -p bin
+    - sh -c 'cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" bin/wasm_exec.js'
+
+builds:
+  - id: amate
+    main: ./cmd/amate
+    binary: amate
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Tag }}
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+
+  - id: wasm
+    main: ./cmd/amate-wasm
+    binary: amate
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    goos:
+      - js
+    goarch:
+      - wasm
+
+  - id: wasm-noscript
+    main: ./cmd/amate-wasm
+    binary: amate-noscript
+    flags:
+      - -trimpath
+    tags:
+      - noscript
+    ldflags:
+      - -s -w
+    goos:
+      - js
+    goarch:
+      - wasm
+
+archives:
+  - id: amate
+    ids:
+      - amate
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    name_template: "amate_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    wrap_in_directory: true
+    files:
+      - README.md
+      - LICENSE
+      - NOTICE
+
+  - id: wasm
+    ids:
+      - wasm
+    formats:
+      - gz
+    name_template: "amate.wasm"
+    files:
+      - none*
+
+  - id: wasm-noscript
+    ids:
+      - wasm-noscript
+    formats:
+      - gz
+    name_template: "amate-noscript.wasm"
+    files:
+      - none*
+
+release:
+  github:
+    owner: invopop
+    name: amate
+  prerelease: auto
+  extra_files:
+    - glob: bin/wasm_exec.js
+
+checksum:
+  name_template: "checksums.txt"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^Merge "

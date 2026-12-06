@@ -42,6 +42,24 @@ The remaining document differs only in how the text extractor splits an Arabic a
 
 Beyond invoices, the reference renderer's public sample gallery (a thesis, a textbook, a newsletter, catalogues, forms, a dictionary, novels) renders page for page in most cases. [DESIGN.md](DESIGN.md) lists what was measured to get there and what is still missing: continuous named flows, MathML and colour emoji (emoji are drawn in monochrome).
 
+## Install
+
+Download a ready-to-run binary for Linux, macOS or Windows from the [latest release](https://github.com/invopop/amate/releases/latest), unpack it and run:
+
+```
+amate invoice.html invoice.pdf
+```
+
+Or install it with Go:
+
+```
+go install github.com/invopop/amate/cmd/amate@latest
+```
+
+Each release also carries the WebAssembly modules (`amate.wasm.gz`, `amate-noscript.wasm.gz`) and Go's `wasm_exec.js` loader (see [WebAssembly](#webassembly)).
+
+Releases are automatic: every merge to `main` publishes the next patch version. To release a minor or major version, run the Release workflow by hand from the Actions tab and choose the bump.
+
 ## Build
 
 Needs Go 1.26 and [mage](https://magefile.org)
@@ -111,7 +129,8 @@ early. The options that matter:
 ## Command line
 
 ```
-bin/amate [-scripting] [-fonts dir]... [-no-system-fonts] [-debug] in.html out.pdf
+amate [-scripting] [-fonts dir]... [-no-system-fonts] [-debug] in.html out.pdf
+amate -version
 ```
 
 Relative references resolve against the input file's directory. The

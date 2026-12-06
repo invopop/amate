@@ -1,0 +1,71 @@
+#
+# Release amate on every push to main. The next tag comes from
+# .github/scripts/next-version.sh: a patch bump by default, or a minor or
+# major bump when the workflow is run by hand with that input. GoReleaser
+# then builds the command-line tool for Linux, macOS and Windows and the
+# WebAssembly modules, and publishes them as GitHub Release assets.
+#
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version component to increase"
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+        default: patch
+
+permissions:
+  contents: write # create tags and releases
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: local
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: "0" # all commits and tags, for the version and changelog
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: "go.mod"
+
+      - name: Test
+        run: go test ./...
+
+      - name: Derive and push release tag
+        env:
+          BUMP: ${{ inputs.bump || 'patch' }}
+        run: |
+          next="$(.github/scripts/next-version.sh "$BUMP")"
+          echo "Releasing $next"
+          git -c user.name=github-actions \
+              -c user.email=github-actions@github.com \
+              tag -a "$next" -m "$next"
+          git push origin "refs/tags/$next"
+
+      - name: Run GoReleaser
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

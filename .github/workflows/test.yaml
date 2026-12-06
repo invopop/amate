@@ -4,6 +4,12 @@ jobs:
   test-build:
     name: Test, Build
     runs-on: ubuntu-latest
+    env:
+      # Build with the Go version go.mod names, which setup-go installs,
+      # rather than letting the go command download a newer patch release
+      # part-way through, which mixes two toolchains when building coverage.
+      GOTOOLCHAIN: local
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
     steps:
       - name: Check out code
@@ -20,7 +26,13 @@ jobs:
       - name: Test
         run: go test -race -coverprofile=coverage.out -covermode=atomic ./...
 
+      - name: Coverage summary
+        run: go tool cover -func=coverage.out | tail -1 >> "$GITHUB_STEP_SUMMARY"
+
+      # Skipped, keeping the build green, until the repository is enabled on
+      # Codecov and a CODECOV_TOKEN secret is added.
       - name: Upload coverage reports to Codecov
+        if: env.CODECOV_TOKEN != ''
         uses: codecov/codecov-action@v5.1.2
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
+          token: ${{ env.CODECOV_TOKEN }}
