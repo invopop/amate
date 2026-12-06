@@ -1,47 +1,44 @@
 # amate
 
-amate renders HTML and CSS to PDF. It is a Go library and a command-line
-tool with no external processes or C dependencies. It was written to
-produce the invoices and receipts that
-[gobl.html](https://github.com/invopop/gobl.html) templates describe, so
-it implements the layout those templates use and the paged-media CSS that
-longer documents need: `@page` with margins, named pages and margin
-boxes, running headers and footers, page counters and cross-references,
-links and PDF bookmarks,
-footnotes, page floats and multi-column layout. Inputs that `pdf-form:
-enable` applies to become fillable text and signature fields.
+Pure Go HTML and CSS to PDF renderer, built for invoices, receipts and other paged documents.
 
-The name is that of amate, the bark paper made in Mexico since before the
-Spanish conquest, on which the codices were painted.
+Released under the [Apache License Version 2.0](LICENSE), Copyright 2026 [Invopop S.L.](https://invopop.com). Third-party components and their licences are listed in [NOTICE](NOTICE).
 
-Copyright [Invopop S.L.](https://invopop.com) 2026. Released publicly under the
-[Apache License Version 2.0](LICENSE). For commercial licenses, please contact
-the [dev team at invopop](mailto:dev@invopop.com). To accept contributions to
-this library, we require transferring copyrights to Invopop S.L. Third-party
-components and their licences are listed in [NOTICE](NOTICE).
+[![Lint](https://github.com/invopop/amate/actions/workflows/lint.yaml/badge.svg)](https://github.com/invopop/amate/actions/workflows/lint.yaml)
+[![Test Go](https://github.com/invopop/amate/actions/workflows/test.yaml/badge.svg)](https://github.com/invopop/amate/actions/workflows/test.yaml)
+[![Go Report Card](https://goreportcard.com/badge/github.com/invopop/amate)](https://goreportcard.com/report/github.com/invopop/amate)
+[![codecov](https://codecov.io/gh/invopop/amate/graph/badge.svg)](https://codecov.io/gh/invopop/amate)
+[![GoDoc](https://godoc.org/github.com/invopop/amate?status.svg)](https://godoc.org/github.com/invopop/amate)
+![Latest Tag](https://img.shields.io/github/v/tag/invopop/amate)
+
+## Introduction
+
+amate turns HTML and CSS into PDF documents. It's available as a Go library, a command-line tool and a WebAssembly module, and needs no headless browser, external processes or C dependencies: just `go get` and render.
+
+Alongside everyday CSS layout, amate supports the paged-media features that longer documents rely on:
+
+- `@page` rules with margins, named pages and margin boxes
+- Running headers and footers, page counters and cross-references
+- Links and PDF bookmarks
+- Footnotes, page floats and multi-column layout
+- Fillable text and signature fields for inputs marked with `pdf-form: enable`
+- PDF/A-3 output with embedded attachments, ideal for e-invoicing
+- Streaming output, so even very long documents render in bounded memory
+
+The name comes from _amate_, the bark paper made in Mexico since before the Spanish conquest, on which the codices were painted.
 
 ## Status
 
-Against the production renderer's output for the same HTML, measured by a
-harness that compares text, word positions, pagination, fonts and
-rasterised ink:
+amate's output is checked against an established production renderer using a harness that compares text, word positions, pagination, fonts and rasterised ink. The [gobl.html](https://github.com/invopop/gobl.html) invoice templates served as one of the main references while it was being built:
 
 | corpus | passing |
 |---|---|
 | gobl.html examples | 129 of 129 |
 | production invoices | 400 of 401 |
 
-The remaining document differs only in how the text extractor splits an
-Arabic amount. The median word drift is 0.06 pt. A 10,000-row table
-renders in about 2 s, and long documents stream pages out of the layout and
-into the file as they become final, so memory stays bounded. The harness and its corpus
-hold customer documents and live outside this repository.
+The remaining document differs only in how the text extractor splits an Arabic amount. The median word drift is 0.06 pt. A 10,000-row table renders in about 2 s, and long documents stream pages out of the layout and into the file as they become final. The harness and its corpus hold customer documents, so they live outside this repository.
 
-Beyond invoices, the production renderer's public sample gallery (a
-thesis, a textbook, a newsletter, catalogues, forms, a dictionary, novels)
-renders page for page in most cases. `DESIGN.md` lists what was measured
-to get there and what is still missing: continuous named flows, MathML
-and colour emoji (emoji are drawn in monochrome).
+Beyond invoices, the reference renderer's public sample gallery (a thesis, a textbook, a newsletter, catalogues, forms, a dictionary, novels) renders page for page in most cases. [DESIGN.md](DESIGN.md) lists what was measured to get there and what is still missing: continuous named flows, MathML and colour emoji (emoji are drawn in monochrome).
 
 ## Build
 
@@ -98,8 +95,8 @@ early. The options that matter:
   URL. Without it a document can only reach `data:` and http(s) URLs,
   which is the right default for a service.
 - `Scripting` runs the document's scripts and their post-layout hooks,
-  which gobl.html's multipage template uses for its "carried forward"
-  blocks.
+  for templates that adjust themselves once the pages are known, such as
+  "carried forward" totals.
 - `FontDirs` and `Fonts` add your own font files ahead of the bundled
   Liberation, Noto Sans Arabic and Noto Emoji faces; `SystemFonts` allows the
   machine's fonts as a last resort, which the scripts the bundled faces
