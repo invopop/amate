@@ -58,7 +58,7 @@ go install github.com/invopop/amate/cmd/amate@latest
 
 Each release also carries the WebAssembly modules (`amate.wasm.gz`, `amate-noscript.wasm.gz`) and Go's `wasm_exec.js` loader (see [WebAssembly](#webassembly)).
 
-Releases are automatic: every merge to `main` publishes the next patch version. To release a minor or major version, run the Release workflow by hand from the Actions tab and choose the bump.
+Releases are automatic: every merge to `main` publishes the next minor version. Put `#patch` or `#major` in the merge commit message for a different bump, or `#none` to skip the release.
 
 ## Build
 

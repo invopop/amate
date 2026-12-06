@@ -1,7 +1,7 @@
 #
-# Release amate on every push to main. The next tag comes from
-# .github/scripts/next-version.sh: a patch bump by default, or a minor or
-# major bump when the workflow is run by hand with that input. GoReleaser
+# Release amate on every merge to main. github-tag-action tags the next
+# version: a minor bump by default, or the one a merge commit message asks
+# for with #major, #minor or #patch (#none skips the release). GoReleaser
 # then builds the command-line tool for Linux, macOS and Windows and the
 # WebAssembly modules, and publishes them as GitHub Release assets.
 #
@@ -11,16 +11,8 @@ on:
   push:
     branches:
       - main
-  workflow_dispatch:
-    inputs:
-      bump:
-        description: "Version component to increase"
-        type: choice
-        options:
-          - patch
-          - minor
-          - major
-        default: patch
+    paths-ignore:
+      - "README.md"
 
 permissions:
   contents: write # create tags and releases
@@ -50,18 +42,18 @@ jobs:
       - name: Test
         run: go test ./...
 
-      - name: Derive and push release tag
+      - name: Bump version and push tag
+        id: tag
+        uses: anothrNick/github-tag-action@1.75.0
         env:
-          BUMP: ${{ inputs.bump || 'patch' }}
-        run: |
-          next="$(.github/scripts/next-version.sh "$BUMP")"
-          echo "Releasing $next"
-          git -c user.name=github-actions \
-              -c user.email=github-actions@github.com \
-              tag -a "$next" -m "$next"
-          git push origin "refs/tags/$next"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WITH_V: true
+          DEFAULT_BUMP: minor
 
+      # Tags pushed with GITHUB_TOKEN start no other workflows, so the
+      # binaries are built here, from the tag just created.
       - name: Run GoReleaser
+        if: steps.tag.outputs.new_tag != steps.tag.outputs.old_tag
         uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser
