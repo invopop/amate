@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="40 40 690 590" role="img" aria-labelledby="title description">
+  <title id="title">Amate Codex Gopher</title>
+  <desc id="description">A teal gopher peeks over an accordion-fold bark-paper manuscript Inspired by the Go Gopher created by Renée French.</desc>
+  <defs>
+    <path id="s-body" d="M225 310C190 271 183 224 202 189C174 175 185 128 210 108C231 90 256 87 275 106C347 65 454 64 520 106C543 89 572 94 590 114C615 140 605 172 584 188C602 226 595 282 572 312L389 356Z"/>
+    <path id="s-codex" d="M90 307C134 313 190 326 270 310C309 317 356 335 396 344C440 328 482 316 535 307C589 313 638 316 679 308Q691 308 686 325C680 357 685 379 681 407C678 445 683 471 679 499C675 525 684 547 682 578C637 566 590 538 535 532C483 540 441 554 400 574Q392 578 379 572C339 551 305 539 270 531C214 542 161 560 93 578Q81 583 84 568C90 538 86 514 85 492C84 459 90 440 87 412C84 383 89 371 87 349Q81 321 90 307Z"/>
+    <path id="s-paw-l" d="M126 305C128 278 154 258 181 261C206 264 224 282 225 305C225 323 211 335 183 339C155 342 126 331 126 305Z"/>
+    <path id="s-paw-r" d="M545 295C546 269 569 251 594 255C623 259 645 280 643 307C642 325 619 332 592 330C566 328 543 318 545 295Z"/>
+    <g id="silhouette">
+      <use xlink:href="#s-body"/>
+      <use xlink:href="#s-codex"/>
+      <use xlink:href="#s-paw-l"/>
+      <use xlink:href="#s-paw-r"/>
+    </g>
+  </defs>
+  <g id="sticker" stroke-linejoin="round" stroke-linecap="round">
+    <use xlink:href="#silhouette" transform="translate(0 6)" fill="#271910" stroke="#271910" stroke-width="56" opacity="0.18"/>
+    <use xlink:href="#silhouette" fill="#ffffff" stroke="#ffffff" stroke-width="52"/>
+  </g>
+  <g stroke="#271910" stroke-linecap="round" stroke-linejoin="round">
+    <g id="gopher">
+      <use xlink:href="#s-body" fill="#56afaf" stroke-width="12"/>
+      <path fill="none" stroke-width="8" d="m222 133 16 5-10 14m346-13-15 3 10 12"/>
+      <path fill="#fff9ee" stroke-width="10" d="M369 195C365 239 328 266 294 253C266 242 239 213 247 172C254 136 287 123 320 130C351 136 375 159 369 195Z"/>
+      <path fill="#fff9ee" stroke-width="10" d="M430 184C433 146 463 121 499 125C536 128 557 154 552 190C548 226 520 253 487 250C453 248 427 221 430 184Z"/>
+      <g fill="#21150f" stroke="none">
+        <circle cx="333" cy="210" r="15"/>
+        <circle cx="501" cy="209" r="15"/>
+      </g>
+      <path fill="#fff9ee" stroke-width="8" d="M365 260L429 260L426 304Q424 320 407 318Q400 318 397 311Q391 321 379 318Q367 315 366 304Z"/>
+      <path fill="none" stroke-width="7" d="m399 266-2 45"/>
+      <path fill="#f3ce96" stroke-width="7" d="M393 225C405 224 411 230 424 232C438 234 450 246 446 258C443 273 417 277 398 265C380 278 353 274 347 261C341 247 353 234 367 231C379 229 383 225 393 225Z"/>
+      <path fill="#21150f" stroke="none" d="M373 226C374 207 414 203 422 221C429 236 408 247 391 243C381 241 373 235 373 226Z"/>
+    </g>
+    <g id="codex">
+      <use xlink:href="#s-codex" fill="#efb76f" stroke-width="12"/>
+      <path fill="#f5c382" stroke="none" d="M276 317C321 328 355 341 396 350C442 333 485 322 529 314L526 528C474 538 438 551 395 570C351 549 317 536 275 526Z"/>
+      <path fill="none" stroke-width="9" d="M270 313C268 375 272 439 270 531M535 310C533 372 528 452 535 532"/>
+      <path fill="none" stroke="#985c2b" stroke-width="9" d="m141 427 40-30m438 64 34-25"/>
+    </g>
+    <g id="paws" fill="#56afaf" stroke-width="11">
+      <use xlink:href="#s-paw-l"/>
+      <use xlink:href="#s-paw-r"/>
+    </g>
+  </g>
+</svg>

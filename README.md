@@ -1,5 +1,7 @@
 # amate
 
+<img src="amate-logo.svg" width="240" alt="amate logo: a gopher peeking over a bark-paper codex">
+
 Pure Go HTML and CSS to PDF renderer, built for invoices, receipts and other paged documents.
 
 Released under the [Apache License Version 2.0](LICENSE), Copyright 2026 [Invopop S.L.](https://invopop.com). Third-party components and their licences are listed in [NOTICE](NOTICE).

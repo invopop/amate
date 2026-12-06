@@ -109,3 +109,8 @@ Data files:
   file per language with its own copyright and licence in its header
   (MIT, BSD 3-Clause, LPPL or a free-copying notice; see README.md
   there)
+
+The logo (amate-logo.svg) is based on the Go gopher, designed by Renée
+French (https://reneefrench.blogspot.com) and licensed under the
+Creative Commons Attribution 4.0 License
+(https://creativecommons.org/licenses/by/4.0/).
