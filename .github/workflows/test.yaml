@@ -4,19 +4,15 @@ jobs:
   test-build:
     name: Test, Build
     runs-on: ubuntu-latest
-    env:
-      # Build with the Go version go.mod names, which setup-go installs,
-      # rather than letting the go command download a newer patch release
-      # part-way through, which mixes two toolchains when building coverage.
-      GOTOOLCHAIN: local
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
     steps:
       - name: Check out code
         uses: actions/checkout@v4
 
+      # setup-go v6 and later install the version go.mod's toolchain
+      # directive names, falling back to its go directive.
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: "go.mod"
 
@@ -29,10 +25,44 @@ jobs:
       - name: Coverage summary
         run: go tool cover -func=coverage.out | tail -1 >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Keep coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.out
+          if-no-files-found: error
+
+  # A separate job, so the Codecov token is never in reach of the build and
+  # tests, which run the repository's code.
+  coverage:
+    name: Upload coverage
+    needs: test-build
+    runs-on: ubuntu-latest
+
+    steps:
       # Skipped, keeping the build green, until the repository is enabled on
       # Codecov and a CODECOV_TOKEN secret is added.
+      - name: Check for a Codecov token
+        id: token
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        run: echo "present=${CODECOV_TOKEN:+true}" >> "$GITHUB_OUTPUT"
+
+      # Codecov maps the report onto the repository's files; checking out
+      # runs none of its code.
+      - name: Check out code
+        if: steps.token.outputs.present == 'true'
+        uses: actions/checkout@v4
+
+      - name: Fetch coverage report
+        if: steps.token.outputs.present == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage
+
       - name: Upload coverage reports to Codecov
-        if: env.CODECOV_TOKEN != ''
+        if: steps.token.outputs.present == 'true'
         uses: codecov/codecov-action@v5.1.2
         with:
-          token: ${{ env.CODECOV_TOKEN }}
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.out

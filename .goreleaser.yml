@@ -65,6 +65,7 @@ archives:
     wrap_in_directory: true
     files:
       - README.md
+      - amate-logo.svg
       - LICENSE
       - NOTICE
 
@@ -91,6 +92,8 @@ release:
     owner: invopop
     name: amate
   prerelease: auto
+  # A re-run after a failed upload replaces what the first attempt left.
+  replace_existing_artifacts: true
   extra_files:
     - glob: bin/wasm_exec.js
 
