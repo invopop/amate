@@ -1,0 +1,73 @@
+#
+# Release amate on every merge to main. github-tag-action tags the next
+# version: a minor bump by default, or the one a merge commit message asks
+# for with #major, #minor or #patch (#none skips the release). GoReleaser
+# then builds the command-line tool for Linux, macOS and Windows and the
+# WebAssembly modules, and publishes them as GitHub Release assets.
+#
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "README.md"
+
+permissions:
+  contents: write # create tags and releases
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: "0" # all commits and tags, for the version and changelog
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: "go.mod"
+
+      - name: Test
+        run: go test ./...
+
+      - name: Bump version and push tag
+        id: tag
+        uses: anothrNick/github-tag-action@1.75.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WITH_V: true
+          DEFAULT_BUMP: minor
+
+      # Release whenever this commit carries a version tag: the one just
+      # made, or, when a failed run is re-run, the one the first attempt
+      # made (the tag action then finds no new commits and adds none). A
+      # #none merge leaves the commit untagged and skips the release.
+      - name: Find release tag
+        id: release
+        run: |
+          git fetch --tags --force
+          tag="$(git tag --points-at HEAD 'v*' | sort -V | tail -n1)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Release tag: ${tag:-none}"
+
+      # Tags pushed with GITHUB_TOKEN start no other workflows, so the
+      # binaries are built here.
+      - name: Run GoReleaser
+        if: steps.release.outputs.tag != ''
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

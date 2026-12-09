@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"runtime/pprof"
 	"strings"
 	"time"
@@ -35,8 +36,24 @@ type job struct {
 	Creator    string `json:"creator"`
 }
 
+// version is set at release time with -ldflags "-X main.version=...".
+var version = ""
+
+// buildVersion reports the release version, or the module version when the
+// binary was built with go install, or "devel" for a local build.
+func buildVersion() string {
+	if version != "" {
+		return version
+	}
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+		return bi.Main.Version
+	}
+	return "devel"
+}
+
 func main() {
-	debug := flag.Bool("debug", false, "dump the fragment tree to stderr")
+	dbg := flag.Bool("debug", false, "dump the fragment tree to stderr")
+	showVersion := flag.Bool("version", false, "print the version and exit")
 	noSys := flag.Bool("no-system-fonts", false, "do not fall back to system fonts")
 	scripting := flag.Bool("scripting", false, "run the document's JavaScript (post-layout hooks)")
 	var fontDirs multiFlag
@@ -44,6 +61,10 @@ func main() {
 	cpuProfile := flag.String("cpuprofile", "", "write a CPU profile to this file")
 	memProfile := flag.String("memprofile", "", "write an allocation profile to this file at the end")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println("amate", buildVersion())
+		return
+	}
 	if *cpuProfile != "" {
 		pf, err := os.Create(*cpuProfile)
 		if err != nil {
@@ -65,7 +86,7 @@ func main() {
 			opts.FontDirs = append(opts.FontDirs, d)
 		}
 	}
-	if *debug {
+	if *dbg {
 		opts.Debug = os.Stderr
 	}
 	var src []byte
@@ -120,7 +141,7 @@ func main() {
 	if err := os.WriteFile(out, pdf, 0o644); err != nil {
 		fail(err)
 	}
-	if *debug {
+	if *dbg {
 		fmt.Fprintf(os.Stderr, "wrote %s (%d bytes) in %s\n", out, len(pdf), time.Since(start).Round(time.Millisecond))
 	}
 	if *memProfile != "" {
