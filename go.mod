@@ -5,7 +5,7 @@ go 1.26.0
 toolchain go1.26.2
 
 require (
-	github.com/andybalholm/brotli v1.2.2
+	github.com/andybalholm/brotli v1.2.7
 	github.com/andybalholm/cascadia v1.3.5
 	github.com/dop251/goja v0.0.0-20261110204830-f493a2b600d6
 	github.com/go-text/typesetting v0.3.6-0.20261110181507-bafa8730d77e
